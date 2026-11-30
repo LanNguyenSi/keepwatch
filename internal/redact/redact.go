@@ -197,6 +197,8 @@ func Default() *Redactor { return defaultRedactor }
 // patterns. Each extra pattern must pass ValidatePattern, and there may be at
 // most MaxPatterns of them. An extra pattern with a capturing group redacts
 // only the text of its first group; without one it redacts the whole match.
+// Text that already is "[REDACTED]" is left as it is, so Redact stays a fixed
+// point whatever the patterns match.
 func New(extra []string) (*Redactor, error) {
 	if len(extra) > MaxPatterns {
 		return nil, fmt.Errorf("%d redaction patterns, the limit is %d", len(extra), MaxPatterns)
@@ -227,9 +229,29 @@ func (r *Redactor) Redact(s string) string {
 // replaceExtra replaces the first capturing group of each match of re, or the
 // whole match when re has no group (or the group did not take part). An empty
 // match is left alone.
+//
+// Text that already is the replacement stays as it is: a pattern that can
+// match inside "[REDACTED]" ("E", "D\]") would otherwise rewrite it on every
+// pass and Redact would never settle. The part of a match that lies outside
+// such an occurrence is still replaced, so a match that runs from a
+// replacement into new text redacts the new text, and a match that lies
+// wholly inside replacements changes nothing.
+//
+// Known limit: a pattern that can start inside "[REDACTED]" and run past its
+// end ("D\]x") matches again, in the next pass, from inside the replacement
+// this pass wrote, and takes one more adjacent character each time. Nothing
+// the pattern matches stays in clear, but Redact is a fixed point only once
+// the text the pattern can reach is used up. Such patterns should not be used.
 func replaceExtra(re *regexp.Regexp, s string) string {
+	occ := replacementSpans(s)
 	var sb strings.Builder
 	last := 0
+	redact := func(from, to int) {
+		sb.WriteString(s[last:from])
+		sb.WriteString(Replacement)
+		last = to
+	}
+	j := 0 // first occurrence that ends after the current match starts
 	for _, m := range re.FindAllStringSubmatchIndex(s, -1) {
 		start, end := m[0], m[1]
 		if len(m) >= 4 && m[2] >= 0 {
@@ -238,12 +260,40 @@ func replaceExtra(re *regexp.Regexp, s string) string {
 		if end <= start {
 			continue
 		}
-		sb.WriteString(s[last:start])
-		sb.WriteString(Replacement)
-		last = end
+		for j < len(occ) && occ[j][1] <= start {
+			j++
+		}
+		pos := start
+		for k := j; pos < end; k++ {
+			if k == len(occ) || occ[k][0] >= end {
+				redact(pos, end)
+				break
+			}
+			if occ[k][0] > pos {
+				redact(pos, occ[k][0])
+			}
+			if occ[k][1] > pos {
+				pos = occ[k][1]
+			}
+		}
 	}
 	sb.WriteString(s[last:])
 	return sb.String()
+}
+
+// replacementSpans returns the [start, end) byte ranges of the occurrences of
+// Replacement in s, in order. They cannot overlap each other: Replacement has
+// one "[", at its start.
+func replacementSpans(s string) [][2]int {
+	var spans [][2]int
+	for off := 0; ; {
+		i := strings.Index(s[off:], Replacement)
+		if i < 0 {
+			return spans
+		}
+		spans = append(spans, [2]int{off + i, off + i + len(Replacement)})
+		off += i + len(Replacement)
+	}
 }
 
 // Clean returns s as safe to show: redacted, escaped (see Escape), redacted

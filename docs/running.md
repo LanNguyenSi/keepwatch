@@ -442,5 +442,5 @@ the configuration is loaded: at most 32 patterns of at most 256 bytes, none may
 match the empty string or compile to a program of more than 1000 instructions
 (a large repeat such as `(a|b|c|d|e){1000}` does; the text of a pattern is
 short, but its cost is paid on every byte of every field that is shown), and a
-bad one is a configuration error with file and line. Lists in `conf.d` files are appended to the main file's list. The redaction
+bad one is a configuration error with file and line. Text that is already `[REDACTED]` is kept as it is; a match that overlaps it redacts only the rest. A pattern that can match from inside the `[REDACTED]` text into the text after it (such as `D\]x`) may redact one more adjacent character on each later pass over the same text; such patterns should not be used. Lists in `conf.d` files are appended to the main file's list. The redaction
 function (`redact.Redactor.Clean`) is what the notification code uses as well.
