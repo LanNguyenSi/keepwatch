@@ -2,6 +2,10 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+## 2026-11-30
+
+- 2026-11-30T17:41:48Z, re-stamped invariant-single-transformation.md, limit-known-limits.md, overview-run.md after the extra-pattern redaction change; claims re-verified
+
 ## 2026-11-24
 
 - Re-verified and re-stamped `invariant-single-transformation.md`,
