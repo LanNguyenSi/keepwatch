@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-11-24T11:28:36Z
+timestamp: 2026-11-30T17:41:48Z
 sources:
   - internal/cli/report.go
   - internal/config/walk.go
