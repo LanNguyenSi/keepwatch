@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/LanNguyenSi/keepwatch/internal/event"
@@ -215,6 +218,23 @@ type wireItem struct {
 	NotifiedAt  time.Time `json:"notified_at"`
 }
 
+// fileKeys and wireItemKeys are the keys of the incident file, spelled
+// exactly: those of the top-level object and those of one object of the
+// incidents array. The latter are derived from the json tags of wireItem, so
+// the two cannot drift apart.
+var (
+	fileKeys = map[string]bool{"schema_version": true, "incidents": true, "retired_ids": true}
+
+	wireItemKeys = func() map[string]bool {
+		rt := reflect.TypeOf(wireItem{})
+		m := make(map[string]bool, rt.NumField())
+		for i := 0; i < rt.NumField(); i++ {
+			m[rt.Field(i).Tag.Get("json")] = true
+		}
+		return m
+	}()
+)
+
 func toWire(in Incident) wireItem {
 	return wireItem{
 		ID: in.ID, Fingerprint: string(in.Fingerprint), RuleID: in.RuleID,
@@ -240,10 +260,13 @@ func fromWire(w wireItem) Incident {
 // inconsistent is an error and is never replaced: the caller decides what to
 // do with it. An unknown schema_version returns an error wrapping ErrSchema,
 // invalid content one wrapping ErrCorrupt. Invalid content is: an unknown
-// state or severity, a negative count, an empty, over-long or repeated id, a
+// state or severity, a negative count, an empty, over-long or repeated id, an
+// id holding a control character or bytes that are not valid UTF-8, a
 // fingerprint that is not lowercase hex of at most 64 characters, a repeated
 // fingerprint, text beyond its bound, a retired id that is repeated or in
-// use, or more than MaxIncidents incidents or MaxRetiredIDs retired ids.
+// use, a top-level or incident key that is unknown or not spelled exactly, a
+// key repeated at either level, or more than MaxIncidents incidents or
+// MaxRetiredIDs retired ids.
 func Open(dir *securefile.Dir, opts ...Option) (*Store, error) {
 	if dir == nil {
 		return nil, errors.New("incident store: no state directory")
@@ -285,6 +308,11 @@ func decode(b []byte) ([]Incident, []string, error) {
 	if *head.SchemaVersion != SchemaVersion {
 		return nil, nil, fmt.Errorf("%w: file has %d, this keepwatch reads %d", ErrSchema, *head.SchemaVersion, SchemaVersion)
 	}
+	// After the version, so that a later format with keys this one does not
+	// know is still reported as ErrSchema.
+	if err := checkFileKeys(b); err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
 	var doc fileDoc
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -312,6 +340,9 @@ func decode(b []byte) ([]Incident, []string, error) {
 		if w.ID == "" || len(w.ID) > MaxIDLen {
 			return nil, nil, fmt.Errorf("%w: incident %d has an empty or over-long id", ErrCorrupt, i)
 		}
+		if hasControlRune(w.ID) {
+			return nil, nil, fmt.Errorf("%w: incident %d has an id with a control character", ErrCorrupt, i)
+		}
 		if !validFingerprint(event.Fingerprint(w.Fingerprint)) {
 			return nil, nil, fmt.Errorf("%w: incident %d has an invalid fingerprint", ErrCorrupt, i)
 		}
@@ -332,6 +363,9 @@ func decode(b []byte) ([]Incident, []string, error) {
 		if id == "" || len(id) > MaxIDLen {
 			return nil, nil, fmt.Errorf("%w: retired id %d is empty or over-long", ErrCorrupt, i)
 		}
+		if hasControlRune(id) {
+			return nil, nil, fmt.Errorf("%w: retired id %d has a control character", ErrCorrupt, i)
+		}
 		if seen[id] || ids[id] {
 			return nil, nil, fmt.Errorf("%w: retired id %d is repeated or in use", ErrCorrupt, i)
 		}
@@ -339,6 +373,143 @@ func decode(b []byte) ([]Incident, []string, error) {
 	}
 	return out, append([]string(nil), doc.RetiredIDs...), nil
 }
+
+// checkFileKeys walks the JSON object in b and refuses a key of the
+// top-level object that is not exactly one of fileKeys, a key of an incident
+// object that is not exactly one of wireItemKeys, and a repeated key at
+// either level. The decoder alone matches a key whatever its case and keeps
+// the last of two equal keys, so such a file could say one thing to a strict
+// JSON reader and another to keepwatch. It also refuses raw id values whose
+// bytes are not valid UTF-8, which the decoder would otherwise turn into the
+// replacement character. The message names the incident index or the key
+// position, never the key or id text, so no control byte reaches a log.
+func checkFileKeys(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return errors.New("not a JSON object")
+	}
+	seen := map[string]bool{}
+	for pos := 0; dec.More(); pos++ {
+		t, err := dec.Token()
+		if err != nil {
+			return errors.New("not a JSON object")
+		}
+		key, _ := t.(string)
+		if !fileKeys[key] {
+			return fmt.Errorf("the key at position %d is unknown or not spelled exactly", pos)
+		}
+		if seen[key] {
+			return fmt.Errorf("the key at position %d is repeated", pos)
+		}
+		seen[key] = true
+		switch key {
+		case "incidents":
+			if err := checkIncidentKeys(dec); err != nil {
+				return err
+			}
+		case "retired_ids":
+			if err := checkRetiredIDKeys(dec); err != nil {
+				return err
+			}
+		default:
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return errors.New("not a JSON object")
+			}
+		}
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return errors.New("not a JSON object")
+	}
+	return nil
+}
+
+// checkIncidentKeys walks the incidents array at the current position of
+// dec: every element must be an object whose keys are wireItemKeys spelled
+// exactly and not repeated, and whose raw id value is valid UTF-8.
+func checkIncidentKeys(dec *json.Decoder) error {
+	t, err := dec.Token()
+	if err != nil || (t != nil && t != json.Delim('[')) {
+		return errors.New("incidents is not an array")
+	}
+	if t == nil { // a null decodes to no incidents, as it did before
+		return nil
+	}
+	for i := 0; dec.More(); i++ {
+		if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+			return fmt.Errorf("incident %d is not an object", i)
+		}
+		seen := map[string]bool{}
+		for pos := 0; dec.More(); pos++ {
+			t, err := dec.Token()
+			if err != nil {
+				return fmt.Errorf("incident %d is not an object", i)
+			}
+			key, _ := t.(string)
+			if !wireItemKeys[key] {
+				return fmt.Errorf("incident %d has a key at position %d that is unknown or not spelled exactly", i, pos)
+			}
+			if seen[key] {
+				return fmt.Errorf("incident %d has a key at position %d that is repeated", i, pos)
+			}
+			seen[key] = true
+			var raw json.RawMessage
+			if err := dec.Decode(&raw); err != nil {
+				return fmt.Errorf("incident %d is not an object", i)
+			}
+			if key == "id" && !rawStringIsUTF8(raw) {
+				return fmt.Errorf("incident %d has an id whose bytes are not valid UTF-8", i)
+			}
+		}
+		if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+			return fmt.Errorf("incident %d is not an object", i)
+		}
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim(']') {
+		return errors.New("incidents is not an array")
+	}
+	return nil
+}
+
+// checkRetiredIDKeys walks the retired_ids array at the current position of
+// dec: every element must be valid UTF-8.
+func checkRetiredIDKeys(dec *json.Decoder) error {
+	t, err := dec.Token()
+	if err != nil || (t != nil && t != json.Delim('[')) {
+		return errors.New("retired_ids is not an array")
+	}
+	if t == nil { // a null decodes to no retired ids, as it did before
+		return nil
+	}
+	for i := 0; dec.More(); i++ {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return errors.New("retired_ids is not an array")
+		}
+		if !rawStringIsUTF8(raw) {
+			return fmt.Errorf("retired id %d has bytes that are not valid UTF-8", i)
+		}
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim(']') {
+		return errors.New("retired_ids is not an array")
+	}
+	return nil
+}
+
+// rawStringIsUTF8 reports whether a raw JSON value is a string whose bytes
+// are valid UTF-8. The decoder replaces such bytes with the replacement
+// character, so the file itself has to be looked at to refuse them. A value
+// that is not a string is passed: the struct decode refuses it as the wrong
+// type.
+func rawStringIsUTF8(raw json.RawMessage) bool {
+	return len(raw) < 2 || raw[0] != '"' || utf8.Valid(raw[1:len(raw)-1])
+}
+
+// hasControlRune reports whether s holds a control rune (a C0 character
+// including tab and newline, DEL, or a C1 character). The store never puts
+// one in an id, and an id is displayed, so a file that carries one is
+// corrupt.
+func hasControlRune(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
 
 func (s *Store) save(list []Incident, retired []string) error {
 	doc := fileDoc{SchemaVersion: SchemaVersion, Incidents: make([]wireItem, 0, len(list)), RetiredIDs: append([]string{}, retired...)}
