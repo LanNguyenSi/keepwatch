@@ -39,7 +39,7 @@ const (
 
 func rawSubjectCases() []subjectCase {
 	expiredCert := func(t *testing.T, frag string) probes.Outcome {
-		files := map[string]string{"/opt/certs/" + frag + ".pem": pemCert(t, "site.example.test", time.Now().Add(-days(3)))}
+		files := map[string]string{"/opt/certs/" + frag + ".pem": pemCert(t, "site.example.test", t0.Add(-days(3)))}
 		p := certProbe(t, map[string]any{"paths": []any{}, "globs": []any{"/opt/certs/*.pem"}})
 		o := execCert(p, certFS(files))
 		wantStatus(t, o, result.Fail)
@@ -205,7 +205,7 @@ func TestRawSubjectsAreRedactedAndEscapedForDisplay(t *testing.T) {
 // A partial result names the failing items it confirmed in its summary, as the
 // host gave them; the report escapes them.
 func TestPartialSummaryKeepsTheSubjectAsItIs(t *testing.T) {
-	files := map[string]string{"/opt/certs/a\x1b[31m\n.pem": pemCert(t, "site.example.test", time.Now().Add(-days(3)))}
+	files := map[string]string{"/opt/certs/a\x1b[31m\n.pem": pemCert(t, "site.example.test", t0.Add(-days(3)))}
 	p := certProbe(t, map[string]any{"paths": []any{"/opt/certs/missing.pem"}, "globs": []any{"/opt/certs/*.pem"}})
 	o := execCert(p, certFS(files))
 	wantStatus(t, o, result.Error)

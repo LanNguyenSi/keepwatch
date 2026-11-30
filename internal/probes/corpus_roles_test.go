@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
@@ -51,8 +50,8 @@ var (
 func certPEMs(t *testing.T) (expired, valid string) {
 	t.Helper()
 	pemOnce.Do(func() {
-		pemExpired = pemCert(t, "site.example.test", time.Now().Add(-days(3)))
-		pemOK = pemCert(t, "site.example.test", time.Now().Add(days(200)))
+		pemExpired = pemCert(t, "site.example.test", t0.Add(-days(3)))
+		pemOK = pemCert(t, "site.example.test", t0.Add(days(200)))
 	})
 	return pemExpired, pemOK
 }
@@ -151,7 +150,7 @@ func corpusRoles() []corpusRole {
 			return execCert(certProbe(t, map[string]any{"paths": []any{}, "globs": []any{"/opt/certs/*.pem"}}), fsys)
 		}},
 		{name: "cert common name", kind: "cert_expiry", status: result.Fail, run: func(t *testing.T, f string) probes.Outcome {
-			cn := pemCert(t, f, time.Now().Add(-days(3)))
+			cn := pemCert(t, f, t0.Add(-days(3)))
 			return execCert(certProbe(t, map[string]any{"paths": []any{"/opt/cn.pem"}, "globs": []any{}}), certFS(map[string]string{"/opt/cn.pem": cn}))
 		}},
 
