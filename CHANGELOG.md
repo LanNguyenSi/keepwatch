@@ -55,6 +55,16 @@ report.
   before (the posture path of the watch daemon, where the state file is
   input) changes nothing and can show neither more nor less than the first
   clean.
+- Redaction: an extra pattern (`redact.patterns`) that matches inside
+  `[REDACTED]` ("E", `D\]`, `\[`) no longer rewrites a replacement on every
+  pass. Text that is already `[REDACTED]` is kept as it is, and a match that
+  overlaps it redacts only the rest (`[A-Z\]]+` on `[REDACTED]SECRET` gives
+  `[REDACTED][REDACTED]`). Known limit, as before this change: a pattern whose
+  match can run into or out of `[REDACTED]` (`D\]x`, `\w\[`, `x\[`) or that
+  depends on context (`\b`, `\B`, an optional group) may take more text on
+  each later pass, and a cut at the length limit inside such a replacement can
+  change on the next clean; avoid such patterns. Nothing a pattern matched is
+  left in clear.
 
 ## [0.2.0] - 2026-11-13
 

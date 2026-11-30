@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -365,6 +366,174 @@ func TestExtraPatternThatCanMatchEmptyDoesNotMangleText(t *testing.T) {
 	}
 }
 
+// fixedPointExtraPatterns are extra patterns that can match inside the
+// replacement text or rebuild a match around it. None of them can start
+// inside the replacement text and run past its end: that class is a known
+// limit, pinned by TestExtraPatternThatCrossesTheReplacementBoundaryIsAKnownLimit.
+var fixedPointExtraPatterns = []string{
+	`E`, `RED`, `D\]`, `\[`, `\]`, `[A-Z\]]+`, `\[REDACTED\]\w+`, `(E)D`,
+}
+
+// fixedPointExtraInputs are texts with replacements in them, next to text the
+// patterns above match, plus cuts at MaxFieldRunes right next to a replacement.
+func fixedPointExtraInputs() []string {
+	pem := "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----"
+	return []string{
+		"[REDACTED]", "x[REDACTED]x", "[REDACTED]xx", "[REDACTED]SECRET",
+		"[REDACTED][REDACTED]", "E[REDACTED]E", "password=hunter2 E",
+		pem, "tab\there", "before " + pem + " after E",
+		strings.Repeat("a", MaxFieldRunes-len(Replacement)) + Replacement + "tail",
+		strings.Repeat("a", MaxFieldRunes) + Replacement + "tail",
+		strings.Repeat("a", MaxFieldRunes-len(Replacement)-1) + Replacement + "Dx",
+	}
+}
+
+func TestCleanIsAFixedPointWithExtraPatterns(t *testing.T) {
+	for _, pattern := range fixedPointExtraPatterns {
+		r, err := New([]string{pattern})
+		if err != nil {
+			t.Fatalf("pattern %q: %v", pattern, err)
+		}
+		for _, in := range fixedPointExtraInputs() {
+			once := r.Clean(in)
+			if twice := r.Clean(once); twice != once {
+				t.Errorf("pattern %q: Clean is not a fixed point on %.60q:\nonce  %.120q\ntwice %.120q", pattern, in, once, twice)
+			}
+			red := r.Redact(in)
+			if again := r.Redact(red); again != red {
+				t.Errorf("pattern %q: Redact is not a fixed point on %.60q:\nonce  %.120q\ntwice %.120q", pattern, in, red, again)
+			}
+		}
+	}
+}
+
+func TestExtraPatternsKeepExistingReplacementsAndRedactTheRest(t *testing.T) {
+	cases := []struct {
+		pattern, in, want string
+	}{
+		// Wholly inside a replacement: nothing changes.
+		{`E`, "[REDACTED]", "[REDACTED]"},
+		{`RED`, "x[REDACTED]x", "x[REDACTED]x"},
+		{`\[`, "[REDACTED][REDACTED]", "[REDACTED][REDACTED]"},
+		// A match that runs out of a replacement redacts the new text.
+		{`[A-Z\]]+`, "[REDACTED]SECRET", "[REDACTED][REDACTED]"},
+		{`\[REDACTED\]\w+`, "[REDACTED]tail", "[REDACTED][REDACTED]"},
+		// A match that runs into a replacement redacts the text before it.
+		{`\w+\[`, "abc[REDACTED]", "[REDACTED][REDACTED]"},
+		// Text next to a replacement that the pattern matches on its own.
+		{`corp-[0-9]{4}`, "[REDACTED]corp-1234", "[REDACTED][REDACTED]"},
+		{`corp-[0-9]{4}`, "corp-1234[REDACTED]corp-5678", "[REDACTED][REDACTED][REDACTED]"},
+		// Both ends outside, a replacement in the middle: two pieces.
+		{`\w+\[REDACTED\]\w+`, "ab[REDACTED]cd", "[REDACTED][REDACTED][REDACTED]"},
+		// Several replacements inside one match.
+		{`[A-Z\[\]]+`, "[REDACTED]X[REDACTED]Y", "[REDACTED][REDACTED][REDACTED][REDACTED]"},
+		// A group: only the group is replaced, and replacements inside it stay.
+		{`k=(\S+)`, "k=[REDACTED]tail", "k=[REDACTED][REDACTED]"},
+		// Text without a replacement is unchanged by the overlap handling.
+		{`E`, "TEST E", "T[REDACTED]ST [REDACTED]"},
+	}
+	for _, c := range cases {
+		r, err := New([]string{c.pattern})
+		if err != nil {
+			t.Fatalf("pattern %q: %v", c.pattern, err)
+		}
+		if got := r.Redact(c.in); got != c.want {
+			t.Errorf("pattern %q: Redact(%q) = %q, want %q", c.pattern, c.in, got, c.want)
+		}
+	}
+}
+
+// A pattern whose match can run into or out of "[REDACTED]", or that depends
+// on context, is a known limit of the extra patterns (docs/running.md). One Redact pass
+// replaces only the text outside the existing replacements, so the text it
+// matches is never left in clear; but the new replacement ends in the same
+// way the old one does, so the next pass can match from inside it again and
+// takes one more adjacent character. Redact is then not a fixed point after
+// one pass; it settles once the text the pattern can reach is used up.
+func TestExtraPatternThatCrossesTheReplacementBoundaryIsAKnownLimit(t *testing.T) {
+	cases := []struct {
+		pattern, in string
+		passes      []string // the result of the first, second, ... Redact pass
+	}{
+		{`D\]x`, "[REDACTED]xx", []string{
+			"[REDACTED][REDACTED]x",
+			"[REDACTED][REDACTED][REDACTED]",
+		}},
+		{`\w\[`, "ab[REDACTED]", []string{
+			"a[REDACTED][REDACTED]",
+			"[REDACTED][REDACTED][REDACTED]",
+		}},
+		{`x\[`, "xx[REDACTED]", []string{
+			"x[REDACTED][REDACTED]",
+			"[REDACTED][REDACTED][REDACTED]",
+		}},
+		// No replacement in the input: a word boundary that the replacement
+		// written by the pass creates ("]x"), one more character per pass.
+		{`\bx`, "xxxxx", []string{
+			"[REDACTED]xxxx",
+			"[REDACTED][REDACTED]xxx",
+			"[REDACTED][REDACTED][REDACTED]xx",
+			"[REDACTED][REDACTED][REDACTED][REDACTED]x",
+			"[REDACTED][REDACTED][REDACTED][REDACTED][REDACTED]",
+		}},
+	}
+	for _, c := range cases {
+		r, err := New([]string{c.pattern})
+		if err != nil {
+			t.Fatalf("pattern %q: %v", c.pattern, err)
+		}
+		got := c.in
+		for i, want := range c.passes {
+			got = r.Redact(got)
+			if got != want {
+				t.Errorf("pattern %q: pass %d of %q = %q, want %q", c.pattern, i+1, c.in, got, want)
+			}
+		}
+		if again := r.Redact(got); again != got {
+			t.Errorf("pattern %q: %q is not settled after %d passes: %q", c.pattern, c.in, len(c.passes), again)
+		}
+	}
+
+	// Every pass takes exactly one more character of the run: the limit is
+	// one adjacent character per pass, never more, and nothing is left in
+	// clear once the passes are used up.
+	r, err := New([]string{`D\]x`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const run = 5
+	got := "[REDACTED]" + strings.Repeat("x", run)
+	for pass := 1; pass <= run; pass++ {
+		got = r.Redact(got)
+		if want := run - pass; strings.Count(got, "x") != want {
+			t.Fatalf("pass %d: %d x left in %q, want %d", pass, strings.Count(got, "x"), got, want)
+		}
+	}
+	if want := strings.Repeat(Replacement, run+1); got != want {
+		t.Errorf("settled text = %q, want %q", got, want)
+	}
+}
+
+func TestExtraPatternsLeaveNoSecretNextToAReplacement(t *testing.T) {
+	cases := []struct{ pattern, in, secret string }{
+		{`[A-Z\]]+`, "[REDACTED]SECRET", "SECRET"},
+		{`\[REDACTED\]\w+`, "[REDACTED]tail", "tail"},
+		{`corp-[0-9]{4}`, "[REDACTED]corp-1234", "corp-1234"},
+		{`corp-[0-9]{4}`, "corp-1234[REDACTED]", "corp-1234"},
+	}
+	for _, c := range cases {
+		r, err := New([]string{c.pattern})
+		if err != nil {
+			t.Fatalf("pattern %q: %v", c.pattern, err)
+		}
+		for name, out := range map[string]string{"Redact": r.Redact(c.in), "Clean": r.Clean(c.in)} {
+			if strings.Contains(out, c.secret) {
+				t.Errorf("pattern %q: %s(%q) = %q still holds %q", c.pattern, name, c.in, out, c.secret)
+			}
+		}
+	}
+}
+
 func TestValidatePattern(t *testing.T) {
 	bad := map[string]string{
 		"":                                   "must not be empty",
@@ -428,6 +597,41 @@ func TestRedactionRunsInLinearTime(t *testing.T) {
 	out := r.Redact(big)
 	if strings.Contains(out, strings.Repeat("a", 50)) {
 		t.Error("secret survived in a large text")
+	}
+}
+
+// replaceExtra keeps the occurrences of the replacement in a sorted list and
+// walks it once; a search from the start of the list for every match would
+// make a text with many replacements and many matches quadratic. The time for
+// four times the text is compared with the time for the text, best of several
+// runs: linear is about 4, quadratic about 16, and the limit leaves room for
+// a loaded machine.
+func TestReplaceExtraRunsInLinearTimeWithManyReplacements(t *testing.T) {
+	re := mustCompile(t, `x`)
+	best := func(n int) time.Duration {
+		text := strings.Repeat("[REDACTED]x", n)
+		want := strings.Repeat("[REDACTED][REDACTED]", n)
+		var min time.Duration
+		for i := 0; i < 5; i++ {
+			start := time.Now()
+			got := replaceExtra(re, text)
+			d := time.Since(start)
+			if got != want {
+				t.Fatalf("n=%d: wrong result, %d bytes, want %d", n, len(got), len(want))
+			}
+			if i == 0 || d < min {
+				min = d
+			}
+		}
+		return min
+	}
+	const n = 8000
+	small, large := best(n), best(4*n)
+	if small < time.Millisecond {
+		small = time.Millisecond
+	}
+	if ratio := float64(large) / float64(small); ratio > 10 {
+		t.Errorf("%d replacements took %v, %d took %v: ratio %.1f, linear is about 4", n, small, 4*n, large, ratio)
 	}
 }
 

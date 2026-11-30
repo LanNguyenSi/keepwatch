@@ -61,7 +61,14 @@ adjacent ones stop short.
 - **Redaction is shape-matching.** It knows the listed shapes and "cannot
   know a secret that has none" (`internal/redact/redact.go:19-20#"it cannot know a secret"`);
   extra patterns are RE2 only, bounded and checked at load time
-  (`internal/redact/redact.go:55-59#"func ValidatePattern"`). The first line
+  (`internal/redact/redact.go:55-59#"func ValidatePattern"`); text that is
+  already `[REDACTED]` is kept by an extra pattern, but one whose match can
+  run into or out of it (`D\]x`, `\w\[`, `x\[`) or that depends on context
+  (`\b`, `\B`, an optional group) may take more text on each later pass, and a
+  cut at `MaxFieldRunes` inside a replacement such a pattern wrote can change on
+  the next `Clean`, so the result is not a fixed point after one pass
+  (`internal/redact/redact_test.go#"TestExtraPatternThatCrossesTheReplacementBoundaryIsAKnownLimit"`).
+  The first line
   of defense stays the probes printing fingerprints and counts, never file
   contents. The shapes it leaves out on purpose are pinned by
   `TestShapesLeftOutOnPurpose` in `internal/redact/redact_test.go`, because

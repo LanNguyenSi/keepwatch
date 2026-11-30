@@ -50,3 +50,34 @@ func FuzzCleanIdempotent(f *testing.F) {
 		}
 	})
 }
+
+// FuzzCleanIdempotentExtraPatterns is FuzzCleanIdempotent with extra patterns
+// that can match inside the replacement text. None of its patterns can start
+// inside the replacement and run past its end: that class converges by one
+// character per pass and is pinned by
+// TestExtraPatternThatCrossesTheReplacementBoundaryIsAKnownLimit. go test runs
+// the seed corpus.
+func FuzzCleanIdempotentExtraPatterns(f *testing.F) {
+	r, err := New([]string{`E`, `RED`, `D\]`, `\[`, `\]`, `[A-Z\]]+`, `\[REDACTED\]\w+`, `(E)D`})
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, s := range []string{
+		"", "[REDACTED]", "x[REDACTED]x", "[REDACTED]xx", "[REDACTED]SECRET",
+		"password=hunter2 E", "tab\there", "[REDACTED][REDACTED]D]x",
+		strings.Repeat("a", MaxFieldRunes-len(Replacement)) + Replacement + "tail",
+		strings.Repeat("a", MaxFieldRunes) + Replacement,
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		once := r.Clean(s)
+		if twice := r.Clean(once); twice != once {
+			t.Fatalf("Clean is not idempotent on %q:\nonce  %q\ntwice %q", s, once, twice)
+		}
+		red := r.Redact(s)
+		if again := r.Redact(red); again != red {
+			t.Fatalf("Redact is not idempotent on %q:\nonce  %q\ntwice %q", s, red, again)
+		}
+	})
+}
