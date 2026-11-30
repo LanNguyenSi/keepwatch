@@ -17,6 +17,16 @@ report.
   verifies after the link that the target is the file it checked) and
   `Remove`, so a path swapped in after start can no longer receive the copy
   or make the start keep going without one.
+- The incident loader now refuses an incident file that holds control
+  characters (a newline, a tab, an escape, a NUL, a DEL or a C1 character)
+  or bytes that are not valid UTF-8 in an incident or retired id, and a key
+  that is not spelled exactly as the store writes it or is repeated at the
+  top level or inside an incident, so a hand-edited or damaged file can no
+  longer carry a control character or a lone surrogate escape into a
+  displayed id or mean one thing to a strict JSON reader and another to
+  keepwatch. The refusal is ErrCorrupt and
+  leaves the file alone. Files keepwatch writes are unaffected, and no
+  operator action is needed.
 
 ### Changed
 

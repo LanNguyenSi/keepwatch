@@ -398,6 +398,13 @@ func TestOpenReportsProblemsAndLeavesFileAlone(t *testing.T) {
 		{"duplicate id", mustJSON(fileDoc{SchemaVersion: SchemaVersion, Incidents: []wireItem{item("a", fp(1), StateOpen, t0), item("a", fp(2), StateOpen, t0)}}), ErrCorrupt},
 		{"duplicate fingerprint", mustJSON(fileDoc{SchemaVersion: SchemaVersion, Incidents: []wireItem{item("a", fp(1), StateOpen, t0), item("b", fp(1), StateOpen, t0)}}), ErrCorrupt},
 		{"over the cap", mustJSON(fileDoc{SchemaVersion: SchemaVersion, Incidents: many}), ErrCorrupt},
+		{"version key not spelled exactly", []byte(`{"Schema_Version":2,"incidents":[]}`), ErrCorrupt},
+		{"incidents key not spelled exactly", []byte(`{"schema_version":2,"INCIDENTS":[]}`), ErrCorrupt},
+		{"retired_ids key not spelled exactly", []byte(`{"schema_version":2,"incidents":[],"Retired_IDs":[]}`), ErrCorrupt},
+		{"incident id key not spelled exactly", []byte(`{"schema_version":2,"incidents":[{"ID":"a","fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}]}`), ErrCorrupt},
+		{"incident fingerprint key not spelled exactly", []byte(`{"schema_version":2,"incidents":[{"id":"a","Fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}]}`), ErrCorrupt},
+		{"top-level key repeated", []byte(`{"schema_version":2,"incidents":[],"incidents":[]}`), ErrCorrupt},
+		{"incident key repeated", []byte(`{"schema_version":2,"incidents":[{"id":"a","fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","state":"closed","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}]}`), ErrCorrupt},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1478,5 +1485,108 @@ func TestSweepFailedSaveLeavesStoreUnchanged(t *testing.T) {
 	}
 	if in, _ := s.Get(id); in.State != StateOpen {
 		t.Fatalf("state = %s", in.State)
+	}
+}
+
+func TestOpenRefusesControlCharactersInIDs(t *testing.T) {
+	withID := func(id string) string {
+		return `{"id":` + id + `,"fingerprint":"ab12","rule_id":"r","severity":"medium",` +
+			`"state":"open","title":"t","summary":"s","count":1,` +
+			`"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}`
+	}
+	doc := func(incidents, retired string) []byte {
+		return []byte(`{"schema_version":2,"incidents":[` + incidents + `],"retired_ids":[` + retired + `]}`)
+	}
+	refused := []struct{ name, id string }{
+		{"a newline", `"a\nb"`},
+		{"an escape", `"a\u001bb"`},
+		{"a tab", `"a\tb"`},
+		{"a nul", `"a\u0000b"`},
+		{"a del", `"a\u007fb"`},
+		{"a C1 next line", `"a\u0085b"`},
+		{"bytes that are not valid UTF-8", "\"a\xffb\""},
+		{"a lone surrogate escape", `"a\ud800b"`},
+		{"a replacement character", `"a\ufffdb"`},
+	}
+	for _, c := range refused {
+		for _, where := range []string{"incident", "retired"} {
+			t.Run(where+" id with "+c.name, func(t *testing.T) {
+				d, p := openDir(t)
+				raw := doc(withID(c.id), "")
+				if where == "retired" {
+					raw = doc("", c.id)
+				}
+				writeRaw(t, p, raw)
+				if _, err := Open(d); !errors.Is(err, ErrCorrupt) {
+					t.Fatalf("err = %v", err)
+				}
+			})
+		}
+	}
+	// Only the bytes are refused, not the shape: an id with a space or a
+	// non-ASCII letter is accepted, in an incident and in the retired list.
+	for _, c := range []struct{ inc, ret string }{
+		{`"a b"`, `"x y"`},
+		{`"ä"`, `"ö"`},
+	} {
+		d, p := openDir(t)
+		writeRaw(t, p, doc(withID(c.inc), c.ret))
+		if _, err := Open(d); err != nil {
+			t.Fatalf("ids %s and %s: %v", c.inc, c.ret, err)
+		}
+	}
+	// A null incident list and a null retired list still load as empty, as
+	// they did before the key pass.
+	{
+		d, p := openDir(t)
+		writeRaw(t, p, []byte(`{"schema_version":2,"incidents":null,"retired_ids":null}`))
+		s, err := Open(d)
+		if err != nil {
+			t.Fatalf("null lists: %v", err)
+		}
+		if len(s.List()) != 0 {
+			t.Fatalf("null lists loaded %d incidents", len(s.List()))
+		}
+	}
+	// A file the store wrote itself reloads through these rules: one with
+	// three incidents...
+	d, _ := openDir(t)
+	s, err := Open(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		mustApply(t, s, sig(fp(i), false, t0.Add(time.Duration(i)*time.Second)), disp)
+	}
+	s2, err := Open(d)
+	if err != nil {
+		t.Fatalf("reload of three incidents: %v", err)
+	}
+	if len(s2.List()) != 3 {
+		t.Fatalf("reloaded %d incidents", len(s2.List()))
+	}
+	// ...and one at the cap, where two evictions retired two ids.
+	d3, p3 := openDir(t)
+	items := make([]wireItem, MaxIncidents-2)
+	for i := range items {
+		items[i] = item(fmt.Sprintf("seed%03d", i), fp(i+1), StateClosed, t0.Add(time.Hour))
+	}
+	writeDoc(t, p3, SchemaVersion, items)
+	s3, err := Open(d3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		mustApply(t, s3, sig(fp(400000+i), false, t0.Add(time.Duration(i)*time.Second)), disp)
+	}
+	if len(s3.retired) != 2 {
+		t.Fatalf("retired = %v", s3.retired)
+	}
+	s4, err := Open(d3)
+	if err != nil {
+		t.Fatalf("reload of a file with two retired ids: %v", err)
+	}
+	if len(s4.List()) != MaxIncidents || len(s4.retired) != 2 {
+		t.Fatalf("reloaded %d incidents, %d retired", len(s4.List()), len(s4.retired))
 	}
 }
