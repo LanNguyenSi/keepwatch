@@ -22,8 +22,9 @@ report.
   or bytes that are not valid UTF-8 in an incident or retired id, and a key
   that is not spelled exactly as the store writes it or is repeated at the
   top level or inside an incident, so a hand-edited or damaged file can no
-  longer carry invisible text into a displayed id or mean one thing to a
-  strict JSON reader and another to keepwatch. The refusal is ErrCorrupt and
+  longer carry a control character or a lone surrogate escape into a
+  displayed id or mean one thing to a strict JSON reader and another to
+  keepwatch. The refusal is ErrCorrupt and
   leaves the file alone. Files keepwatch writes are unaffected, and no
   operator action is needed.
 

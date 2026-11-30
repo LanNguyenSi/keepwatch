@@ -506,10 +506,13 @@ func rawStringIsUTF8(raw json.RawMessage) bool {
 }
 
 // hasControlRune reports whether s holds a control rune (a C0 character
-// including tab and newline, DEL, or a C1 character). The store never puts
-// one in an id, and an id is displayed, so a file that carries one is
+// including tab and newline, DEL, or a C1 character) or U+FFFD, which is what
+// a lone surrogate escape such as \ud800 decodes to. The store never puts
+// either in an id, and an id is displayed, so a file that carries one is
 // corrupt.
-func hasControlRune(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
+func hasControlRune(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r == utf8.RuneError || unicode.IsControl(r) })
+}
 
 func (s *Store) save(list []Incident, retired []string) error {
 	doc := fileDoc{SchemaVersion: SchemaVersion, Incidents: make([]wireItem, 0, len(list)), RetiredIDs: append([]string{}, retired...)}

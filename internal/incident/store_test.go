@@ -1505,6 +1505,8 @@ func TestOpenRefusesControlCharactersInIDs(t *testing.T) {
 		{"a del", `"a\u007fb"`},
 		{"a C1 next line", `"a\u0085b"`},
 		{"bytes that are not valid UTF-8", "\"a\xffb\""},
+		{"a lone surrogate escape", `"a\ud800b"`},
+		{"a replacement character", `"a\ufffdb"`},
 	}
 	for _, c := range refused {
 		for _, where := range []string{"incident", "retired"} {
@@ -1531,6 +1533,19 @@ func TestOpenRefusesControlCharactersInIDs(t *testing.T) {
 		writeRaw(t, p, doc(withID(c.inc), c.ret))
 		if _, err := Open(d); err != nil {
 			t.Fatalf("ids %s and %s: %v", c.inc, c.ret, err)
+		}
+	}
+	// A null incident list and a null retired list still load as empty, as
+	// they did before the key pass.
+	{
+		d, p := openDir(t)
+		writeRaw(t, p, []byte(`{"schema_version":2,"incidents":null,"retired_ids":null}`))
+		s, err := Open(d)
+		if err != nil {
+			t.Fatalf("null lists: %v", err)
+		}
+		if len(s.List()) != 0 {
+			t.Fatalf("null lists loaded %d incidents", len(s.List()))
 		}
 	}
 	// A file the store wrote itself reloads through these rules: one with
