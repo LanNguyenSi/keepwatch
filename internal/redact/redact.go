@@ -197,8 +197,8 @@ func Default() *Redactor { return defaultRedactor }
 // patterns. Each extra pattern must pass ValidatePattern, and there may be at
 // most MaxPatterns of them. An extra pattern with a capturing group redacts
 // only the text of its first group; without one it redacts the whole match.
-// Text that already is "[REDACTED]" is left as it is, so Redact stays a fixed
-// point whatever the patterns match.
+// Text that already is "[REDACTED]" is left as it is; see replaceExtra for
+// the patterns whose later passes can still take more text.
 func New(extra []string) (*Redactor, error) {
 	if len(extra) > MaxPatterns {
 		return nil, fmt.Errorf("%d redaction patterns, the limit is %d", len(extra), MaxPatterns)
@@ -237,11 +237,15 @@ func (r *Redactor) Redact(s string) string {
 // replacement into new text redacts the new text, and a match that lies
 // wholly inside replacements changes nothing.
 //
-// Known limit: a pattern that can start inside "[REDACTED]" and run past its
-// end ("D\]x") matches again, in the next pass, from inside the replacement
-// this pass wrote, and takes one more adjacent character each time. Nothing
-// the pattern matches stays in clear, but Redact is a fixed point only once
-// the text the pattern can reach is used up. Such patterns should not be used.
+// Known limit: a pattern whose match can run into or out of "[REDACTED]"
+// ("D\]x", "\w\[", "x\["), or that depends on the character next to one or
+// on context (\b, \B, an optional group as in "(x)?y"), can match again in
+// the next pass, against the replacement this pass wrote, and take more text
+// each time; this already held for those classes before replacements were
+// kept. Nothing a pattern matched stays in clear, but Redact is a fixed point
+// only once the text such a pattern can reach is used up. A cut at
+// MaxFieldRunes inside a replacement an extra pattern wrote can also change
+// on the next Clean. Such patterns should be avoided.
 func replaceExtra(re *regexp.Regexp, s string) string {
 	occ := replacementSpans(s)
 	var sb strings.Builder

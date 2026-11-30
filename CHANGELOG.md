@@ -57,12 +57,14 @@ report.
   clean.
 - Redaction: an extra pattern (`redact.patterns`) that matches inside
   `[REDACTED]` ("E", `D\]`, `\[`) no longer rewrites a replacement on every
-  pass, so `Clean` stays a fixed point with such patterns. Text that is
-  already `[REDACTED]` is kept as it is, and a match that overlaps it
-  redacts only the rest (`[A-Z\]]+` on `[REDACTED]SECRET` gives
-  `[REDACTED][REDACTED]`). Known limit: a pattern that can start inside
-  `[REDACTED]` and run past its end (`D\]x`) may still redact one more
-  adjacent character on each later pass; do not use such patterns.
+  pass. Text that is already `[REDACTED]` is kept as it is, and a match that
+  overlaps it redacts only the rest (`[A-Z\]]+` on `[REDACTED]SECRET` gives
+  `[REDACTED][REDACTED]`). Known limit, as before this change: a pattern whose
+  match can run into or out of `[REDACTED]` (`D\]x`, `\w\[`, `x\[`) or that
+  depends on context (`\b`, `\B`, an optional group) may take more text on
+  each later pass, and a cut at the length limit inside such a replacement can
+  change on the next clean; avoid such patterns. Nothing a pattern matched is
+  left in clear.
 
 ## [0.2.0] - 2026-11-13
 

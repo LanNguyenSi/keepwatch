@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -442,8 +443,8 @@ func TestExtraPatternsKeepExistingReplacementsAndRedactTheRest(t *testing.T) {
 	}
 }
 
-// A pattern that can start inside "[REDACTED]" and run past its end is a
-// known limit of the extra patterns (docs/running.md). One Redact pass
+// A pattern whose match can run into or out of "[REDACTED]", or that depends
+// on context, is a known limit of the extra patterns (docs/running.md). One Redact pass
 // replaces only the text outside the existing replacements, so the text it
 // matches is never left in clear; but the new replacement ends in the same
 // way the old one does, so the next pass can match from inside it again and
@@ -461,6 +462,19 @@ func TestExtraPatternThatCrossesTheReplacementBoundaryIsAKnownLimit(t *testing.T
 		{`\w\[`, "ab[REDACTED]", []string{
 			"a[REDACTED][REDACTED]",
 			"[REDACTED][REDACTED][REDACTED]",
+		}},
+		{`x\[`, "xx[REDACTED]", []string{
+			"x[REDACTED][REDACTED]",
+			"[REDACTED][REDACTED][REDACTED]",
+		}},
+		// No replacement in the input: a word boundary that the replacement
+		// written by the pass creates ("]x"), one more character per pass.
+		{`\bx`, "xxxxx", []string{
+			"[REDACTED]xxxx",
+			"[REDACTED][REDACTED]xxx",
+			"[REDACTED][REDACTED][REDACTED]xx",
+			"[REDACTED][REDACTED][REDACTED][REDACTED]x",
+			"[REDACTED][REDACTED][REDACTED][REDACTED][REDACTED]",
 		}},
 	}
 	for _, c := range cases {
@@ -583,6 +597,41 @@ func TestRedactionRunsInLinearTime(t *testing.T) {
 	out := r.Redact(big)
 	if strings.Contains(out, strings.Repeat("a", 50)) {
 		t.Error("secret survived in a large text")
+	}
+}
+
+// replaceExtra keeps the occurrences of the replacement in a sorted list and
+// walks it once; a search from the start of the list for every match would
+// make a text with many replacements and many matches quadratic. The time for
+// four times the text is compared with the time for the text, best of several
+// runs: linear is about 4, quadratic about 16, and the limit leaves room for
+// a loaded machine.
+func TestReplaceExtraRunsInLinearTimeWithManyReplacements(t *testing.T) {
+	re := mustCompile(t, `x`)
+	best := func(n int) time.Duration {
+		text := strings.Repeat("[REDACTED]x", n)
+		want := strings.Repeat("[REDACTED][REDACTED]", n)
+		var min time.Duration
+		for i := 0; i < 5; i++ {
+			start := time.Now()
+			got := replaceExtra(re, text)
+			d := time.Since(start)
+			if got != want {
+				t.Fatalf("n=%d: wrong result, %d bytes, want %d", n, len(got), len(want))
+			}
+			if i == 0 || d < min {
+				min = d
+			}
+		}
+		return min
+	}
+	const n = 8000
+	small, large := best(n), best(4*n)
+	if small < time.Millisecond {
+		small = time.Millisecond
+	}
+	if ratio := float64(large) / float64(small); ratio > 10 {
+		t.Errorf("%d replacements took %v, %d took %v: ratio %.1f, linear is about 4", n, small, 4*n, large, ratio)
 	}
 }
 
