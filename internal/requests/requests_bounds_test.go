@@ -412,8 +412,8 @@ func TestKeysMustBeExactAndUnique(t *testing.T) {
 // ownerSequence answers the owner question for the directories below the state
 // directory by call number: the state directory takes calls 1 and 2, then the
 // requests directory is looked at by open (call 3), by securefile twice (4, 5)
-// and by open again on the root (6). foreign names the calls that answer with a
-// foreign uid.
+// and by open again on the opened directory's own look at itself (6). foreign
+// names the calls that answer with a foreign uid.
 func ownerSequence(t *testing.T, foreign ...int) *int {
 	t.Helper()
 	calls := new(int)
@@ -506,15 +506,15 @@ func TestRequestsDirModeChangedWhileOpening(t *testing.T) {
 }
 
 func TestRequestsDirSwappedForUntrustedWhileOpening(t *testing.T) {
-	// A trusted directory is swapped for a group-writable one after the
-	// securefile directory was opened on the trusted one.
+	// A trusted directory is swapped for a group-writable one after the path
+	// passed the first look and before the securefile directory is opened.
 	state := newState(t)
 	rd := reqDir(t, state)
 	plant(t, state, fname(1), goodBody, 0o600)
-	old := afterDirOpen
-	t.Cleanup(func() { afterDirOpen = old })
-	afterDirOpen = func() {
-		afterDirOpen = func() {}
+	old := afterDirLook
+	t.Cleanup(func() { afterDirLook = old })
+	afterDirLook = func() {
+		afterDirLook = func() {}
 		if err := os.Rename(rd, rd+".old"); err != nil {
 			t.Fatal(err)
 		}
@@ -911,10 +911,216 @@ func TestSweepTempToleranceEdge(t *testing.T) {
 	}
 }
 
-func TestRootsOwnLookIsJudged(t *testing.T) {
-	// The root is opened by path. A group-writable directory is swapped in
-	// before the root is opened and the trusted one is put back right after,
-	// so a look at the path (not at what the root holds) finds nothing wrong.
+func TestUntrustedDirSwappedInIsNeverWrittenTo(t *testing.T) {
+	// A group-writable directory is put at the requests path, once before the
+	// directory is opened and once after. Before the open it is the directory
+	// that gets opened and it is refused; after the open it is not reached at
+	// all, because every step goes through the directory that was opened.
+	ops := map[string]func(string) error{
+		"Submit":    func(s string) error { _, err := Submit(s, Request{Action: ActionAck, IncidentID: "a1"}); return err },
+		"Pending":   func(s string) error { _, err := Pending(s); return err },
+		"Remove":    func(s string) error { return Remove(s, fname(1)) },
+		"SweepTemp": func(s string) error { _, err := SweepTemp(s, time.Hour); return err },
+	}
+	swapIn := func(t *testing.T, rd string) {
+		if err := os.Rename(rd, rd+".trusted"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(rd, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(rd, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, op := range ops {
+		t.Run(name+"/before the open", func(t *testing.T) {
+			state := newState(t)
+			rd := reqDir(t, state)
+			plant(t, state, fname(1), goodBody, 0o600)
+			old := afterDirLook
+			t.Cleanup(func() { afterDirLook = old })
+			afterDirLook = func() {
+				afterDirLook = func() {}
+				swapIn(t, rd)
+			}
+			if err := op(state); !errors.Is(err, securefile.ErrUntrusted) {
+				t.Fatalf("got %v, want ErrUntrusted", err)
+			}
+			if ents, _ := os.ReadDir(rd); len(ents) != 0 {
+				t.Fatalf("the untrusted directory was written to: %v", ents)
+			}
+			if _, err := os.Stat(filepath.Join(rd+".trusted", fname(1))); err != nil {
+				t.Fatalf("the request was touched: %v", err)
+			}
+		})
+		t.Run(name+"/after the open", func(t *testing.T) {
+			state := newState(t)
+			rd := reqDir(t, state)
+			plant(t, state, fname(1), goodBody, 0o600)
+			plant(t, state, securefile.TempPrefix+"old", "x", 0o600)
+			if err := os.Chtimes(filepath.Join(rd, securefile.TempPrefix+"old"), time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+				t.Fatal(err)
+			}
+			old := afterDirOpen
+			t.Cleanup(func() { afterDirOpen = old })
+			afterDirOpen = func() {
+				afterDirOpen = func() {}
+				swapIn(t, rd)
+			}
+			if err := op(state); err != nil {
+				t.Fatalf("got %v, want the call to work on the directory it opened", err)
+			}
+			if ents, _ := os.ReadDir(rd); len(ents) != 0 {
+				t.Fatalf("the untrusted directory was written to: %v", ents)
+			}
+		})
+	}
+}
+
+// swapForOther is an afterDirOpen hook that renames the requests directory
+// away (keeping it as rd+".opened") and puts another trusted directory with
+// other entries at its path, once.
+func swapForOther(t *testing.T, rd, other string) {
+	t.Helper()
+	old := afterDirOpen
+	t.Cleanup(func() { afterDirOpen = old })
+	afterDirOpen = func() {
+		afterDirOpen = func() {}
+		if err := os.Rename(rd, rd+".opened"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(other, rd); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// otherDir makes a second trusted directory next to the requests directory,
+// holding a request of the same name as the opened one (but another incident
+// and another mode), a request of another name, a stray file and a fresh
+// temporary file.
+func otherDir(t *testing.T, state string) string {
+	t.Helper()
+	other := filepath.Join(state, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	decoy := strings.Replace(goodBody, "ab12cd34", "decoy000", 1)
+	for _, n := range []string{fname(1), fname(2)} {
+		if err := os.WriteFile(filepath.Join(other, n), []byte(decoy), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Looked at by path, this request would be rejected for its mode, and the
+	// temporary file below would look fresh.
+	if err := os.Chmod(filepath.Join(other, fname(1)), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "decoy.stray"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, securefile.TempPrefix+"old"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
+func TestSwapToAnotherTrustedDirAfterOpenChangesNothing(t *testing.T) {
+	// After the directory is opened its path is swapped for another trusted
+	// directory with entries of its own. Every step of the call still goes
+	// through the opened directory, and the other one is not touched.
+	setup := func(t *testing.T) (state, rd, other string) {
+		state = newState(t)
+		rd = reqDir(t, state)
+		plant(t, state, fname(1), goodBody, 0o600)
+		plant(t, state, fname(3), goodBody, 0o600)
+		plant(t, state, securefile.TempPrefix+"old", "x", 0o600)
+		if err := os.Chtimes(filepath.Join(rd, securefile.TempPrefix+"old"), time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+			t.Fatal(err)
+		}
+		other = otherDir(t, state)
+		swapForOther(t, rd, other)
+		return state, rd, other
+	}
+	untouched := func(t *testing.T, rd string, want ...string) {
+		t.Helper()
+		got := map[string]bool{}
+		ents, err := os.ReadDir(rd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range ents {
+			got[e.Name()] = true
+		}
+		if len(got) != len(want) {
+			t.Fatalf("the swapped-in directory holds %v, want %v", got, want)
+		}
+		for _, n := range want {
+			if !got[n] {
+				t.Fatalf("the swapped-in directory lost %s: %v", n, got)
+			}
+		}
+	}
+	decoyNames := []string{fname(1), fname(2), "decoy.stray", securefile.TempPrefix + "old"}
+
+	t.Run("Pending lists and reads the opened directory only", func(t *testing.T) {
+		state, rd, _ := setup(t)
+		b := pending(t, state)
+		// The names come from the opened directory (it has request 3, which
+		// the swapped-in one lacks, and no stray file), and the content of
+		// request 1 from the opened directory too.
+		if len(b.Items) != 2 || b.Items[0].Name != fname(1) || b.Items[1].Name != fname(3) || len(b.Stray) != 0 {
+			t.Fatalf("got items %+v stray %+v, want the opened directory's requests 1 and 3", b.Items, b.Stray)
+		}
+		for _, it := range b.Items {
+			if !it.Accepted() || it.Request.IncidentID != "ab12cd34" {
+				t.Fatalf("got %+v, want the opened directory's content", it)
+			}
+		}
+		untouched(t, rd, decoyNames...)
+	})
+	t.Run("Remove deletes in the opened directory", func(t *testing.T) {
+		state, rd, _ := setup(t)
+		if err := Remove(state, fname(1)); err != nil {
+			t.Fatal(err)
+		}
+		untouched(t, rd, decoyNames...)
+		if _, err := os.Lstat(filepath.Join(rd+".opened", fname(1))); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("the opened directory's request is still there: %v", err)
+		}
+	})
+	t.Run("SweepTemp sweeps the opened directory", func(t *testing.T) {
+		state, rd, _ := setup(t)
+		n, err := SweepTemp(state, time.Hour)
+		if err != nil || n != 1 {
+			t.Fatalf("removed %d, err %v; want 1", n, err)
+		}
+		untouched(t, rd, decoyNames...)
+		if _, err := os.Lstat(filepath.Join(rd+".opened", securefile.TempPrefix+"old")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("the opened directory's temp file is still there: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(rd+".opened", fname(1))); err != nil {
+			t.Fatalf("the opened directory's request was removed: %v", err)
+		}
+	})
+	t.Run("Submit writes into the opened directory", func(t *testing.T) {
+		state, rd, _ := setup(t)
+		name, err := Submit(state, Request{Action: ActionAck, IncidentID: "a1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		untouched(t, rd, decoyNames...)
+		if _, err := os.Stat(filepath.Join(rd+".opened", name)); err != nil {
+			t.Fatalf("the new request is not in the opened directory: %v", err)
+		}
+	})
+}
+
+func TestSwapToAnotherTrustedDirBetweenLookAndOpenIsRefused(t *testing.T) {
+	// The path is swapped for another trusted directory after the first look
+	// and before the open. The securefile open passes (the other directory is
+	// trusted too), so only the comparison with the first look catches it.
 	for name, op := range map[string]func(string) error{
 		"Submit":    func(s string) error { _, err := Submit(s, Request{Action: ActionAck, IncidentID: "a1"}); return err },
 		"Pending":   func(s string) error { _, err := Pending(s); return err },
@@ -925,38 +1131,102 @@ func TestRootsOwnLookIsJudged(t *testing.T) {
 			state := newState(t)
 			rd := reqDir(t, state)
 			plant(t, state, fname(1), goodBody, 0o600)
-			oldDir, oldRoot := afterDirOpen, afterRootOpen
-			t.Cleanup(func() { afterDirOpen, afterRootOpen = oldDir, oldRoot })
-			afterDirOpen = func() {
-				afterDirOpen = func() {}
-				if err := os.Rename(rd, rd+".trusted"); err != nil {
+			other := otherDir(t, state)
+			old := afterDirLook
+			t.Cleanup(func() { afterDirLook = old })
+			afterDirLook = func() {
+				afterDirLook = func() {}
+				if err := os.Rename(rd, rd+".looked"); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.Mkdir(rd, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(rd, 0o777); err != nil {
-					t.Fatal(err)
-				}
-			}
-			afterRootOpen = func() {
-				afterRootOpen = func() {}
-				if err := os.Rename(rd, rd+".bad"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(rd+".trusted", rd); err != nil {
+				if err := os.Rename(other, rd); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if err := op(state); !errors.Is(err, securefile.ErrUntrusted) {
 				t.Fatalf("got %v, want ErrUntrusted", err)
 			}
-			if ents, _ := os.ReadDir(rd + ".bad"); len(ents) != 0 {
-				t.Fatalf("the untrusted directory was written to: %v", ents)
+			if ents, _ := os.ReadDir(rd); len(ents) != 4 {
+				t.Fatalf("the swapped-in directory was changed: %v", ents)
 			}
-			if _, err := os.Stat(filepath.Join(rd, fname(1))); err != nil {
-				t.Fatalf("the request was touched: %v", err)
+			if _, err := os.Stat(filepath.Join(rd+".looked", fname(1))); err != nil {
+				t.Fatalf("the looked-at directory was changed: %v", err)
 			}
 		})
+	}
+}
+
+func TestModeChangedBetweenLookAndOpenIsRejected(t *testing.T) {
+	// The look at the entry finds a 0600 file; before it is read the file
+	// gets a mode bit beyond 0600. The rule is judged again on the file that
+	// was opened, so the file is rejected, not accepted. Which input decides:
+	// the mode of the opened file wins over the earlier look.
+	cases := []struct {
+		label string
+		mode  os.FileMode
+		want  Reason // "" means accepted
+	}{
+		{"unchanged", 0o600, ""},
+		{"read-only owner", 0o400, ""},
+		{"group read", 0o640, ReasonMode},
+		{"other read", 0o604, ReasonMode},
+		{"group execute", 0o610, ReasonMode},
+		{"setuid", 0o600 | os.ModeSetuid, ReasonMode},
+		{"sticky", 0o600 | os.ModeSticky, ReasonMode},
+		{"group write (securefile refuses it first)", 0o620, ReasonUntrusted},
+	}
+	for _, c := range cases {
+		t.Run(c.label, func(t *testing.T) {
+			state := newState(t)
+			p := plant(t, state, fname(1), goodBody, 0o600)
+			old := afterLook
+			t.Cleanup(func() { afterLook = old })
+			afterLook = func() {
+				afterLook = func() {}
+				if err := os.Chmod(p, c.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b := pending(t, state)
+			if c.want == "" {
+				if len(b.Items) != 1 || !b.Items[0].Accepted() {
+					t.Fatalf("got %+v, want the request accepted", b.Items)
+				}
+				return
+			}
+			wantReject(t, b, fname(1), c.want)
+		})
+	}
+}
+
+func TestModeBeyondTheLookIsRejectedWithoutTheHook(t *testing.T) {
+	// The first look alone still rejects an entry whose mode is wrong, and
+	// reports the same reason as the second.
+	for _, mode := range []os.FileMode{0o640, 0o604, 0o644, 0o600 | os.ModeSetuid} {
+		state := newState(t)
+		plant(t, state, fname(1), goodBody, mode)
+		wantReject(t, pending(t, state), fname(1), ReasonMode)
+	}
+}
+
+func TestSwappedFileIsJudgedByTheOpenedFilesOwner(t *testing.T) {
+	// The first look finds a trusted owner; the file that is opened has a
+	// foreign one (a swap between the two, simulated by the owner function
+	// answering by call number). Whichever look finds it, it is rejected.
+	state := newState(t)
+	plant(t, state, fname(1), goodBody, 0o600)
+	calls := 0
+	setOwner(t, func(fi fs.FileInfo) (int, error) {
+		if fi.Name() == fname(1) {
+			calls++
+			if calls >= 2 {
+				return os.Getuid() + 4242, nil
+			}
+		}
+		return securefile.DefaultOwnerOf(fi)
+	})
+	b := pending(t, state)
+	if len(b.Items) != 1 || b.Items[0].Accepted() {
+		t.Fatalf("got %+v, want a rejection", b.Items)
 	}
 }

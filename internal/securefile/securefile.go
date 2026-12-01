@@ -234,6 +234,24 @@ func validName(name string) error {
 	return nil
 }
 
+// validEntry accepts the name of any entry of the directory: a single path
+// component that is not empty, not "." or "..", and holds no separator and no
+// NUL. Unlike validName it allows a leading dot, so that an entry nobody
+// should have made (a leftover temporary file, a stray ".x") can be looked at
+// and removed. It is the rule for Lstat and RemoveAll only; the methods that
+// read or write a file keep validName.
+func validEntry(name string) error {
+	switch {
+	case name == "":
+		return fmt.Errorf("%w: empty", ErrInvalidName)
+	case name == "." || name == "..":
+		return fmt.Errorf("%w: %q is not an entry of the directory", ErrInvalidName, name)
+	case strings.ContainsAny(name, "/\x00"):
+		return fmt.Errorf("%w: %q is not a single path component", ErrInvalidName, name)
+	}
+	return nil
+}
+
 func (d *Dir) filePath(name string) string { return d.path + string(os.PathSeparator) + name }
 
 // checkFile applies the file rules to an opened file's info.
@@ -467,29 +485,71 @@ func (d *Dir) openChecked(name string, flag int, perm os.FileMode) (f *os.File, 
 // the new one. ErrChanged may be returned when the file keeps being replaced;
 // the caller retries.
 func (d *Dir) ReadCapped(name string, maxSize int64) ([]byte, error) {
+	b, _, err := d.ReadCappedInfo(name, maxSize)
+	return b, err
+}
+
+// ReadCappedInfo is ReadCapped that also returns the FileInfo of the file it
+// opened and read (taken from the open file, not from the path), so the caller
+// can apply a stricter rule than the ones above, for example "no permission
+// bit beyond 0600", to the very file whose bytes it got instead of to an
+// earlier look at the name. The info is returned only together with the
+// bytes: whenever err is not nil, so is neither.
+func (d *Dir) ReadCappedInfo(name string, maxSize int64) ([]byte, fs.FileInfo, error) {
 	if err := validName(name); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkMax(maxSize); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f, fi, _, err := d.openChecked(name, os.O_RDONLY, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	if fi.Size() > maxSize {
-		return nil, fmt.Errorf("%s is %d bytes, larger than the limit %d: %w", d.filePath(name), fi.Size(), maxSize, ErrTooLarge)
+		return nil, nil, fmt.Errorf("%s is %d bytes, larger than the limit %d: %w", d.filePath(name), fi.Size(), maxSize, ErrTooLarge)
 	}
 	d.hooks.afterStat()
 	b, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", d.filePath(name), err)
+		return nil, nil, fmt.Errorf("cannot read %s: %w", d.filePath(name), err)
 	}
 	if int64(len(b)) > maxSize {
-		return nil, fmt.Errorf("%s grew beyond the limit %d while being read: %w", d.filePath(name), maxSize, ErrTooLarge)
+		return nil, nil, fmt.Errorf("%s grew beyond the limit %d while being read: %w", d.filePath(name), maxSize, ErrTooLarge)
 	}
-	return b, nil
+	return b, fi, nil
+}
+
+// OpenSelf opens the directory itself, read-only, through the directory that
+// was opened and checked (never by its path, so what is listed is what the
+// trust checks saw even if the path has been renamed or replaced since). The
+// caller reads the entry names with ReadDir or Readdirnames, in chunks if the
+// directory may be large, and closes the file. The entries are not looked at
+// here: use Lstat for that.
+func (d *Dir) OpenSelf() (*os.File, error) { return d.root.Open(".") }
+
+// Lstat describes the entry name of the directory without following a
+// symlink: a link is reported as a link. name is any single path component
+// except "." and ".." (see validEntry), a leading dot included. A missing name
+// is an error for which errors.Is(err, fs.ErrNotExist) holds.
+func (d *Dir) Lstat(name string) (fs.FileInfo, error) {
+	if err := validEntry(name); err != nil {
+		return nil, err
+	}
+	return d.root.Lstat(name)
+}
+
+// RemoveAll removes the entry name of the directory through the opened
+// directory, and everything below it if it is a directory. A symlink is
+// removed itself, never its target. name follows the rule of Lstat. An entry
+// that does not exist is not an error, so a repeated call is harmless. The
+// directory is not flushed here.
+func (d *Dir) RemoveAll(name string) error {
+	if err := validEntry(name); err != nil {
+		return err
+	}
+	return d.root.RemoveAll(name)
 }
 
 // OpenAppend opens name for appending (O_APPEND|O_CREATE, mode 0600, links

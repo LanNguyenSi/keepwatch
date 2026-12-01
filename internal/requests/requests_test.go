@@ -915,8 +915,9 @@ func TestRemoveBackslashName(t *testing.T) {
 }
 
 func TestRequestsDirSwappedWhileOpening(t *testing.T) {
-	// The directory is replaced by another one after it passed the trust
-	// check: the second look notices and nothing is read or written.
+	// The directory is replaced by another one after the path passed the first
+	// look and before it is opened: the opened directory is not the one that
+	// was looked at, and nothing is read or written.
 	for name, op := range map[string]func(string) error{
 		"Submit":  func(s string) error { _, err := Submit(s, Request{Action: ActionAck, IncidentID: "a1"}); return err },
 		"Pending": func(s string) error { _, err := Pending(s); return err },
@@ -926,10 +927,10 @@ func TestRequestsDirSwappedWhileOpening(t *testing.T) {
 			state := newState(t)
 			rd := reqDir(t, state)
 			plant(t, state, fname(1), goodBody, 0o600)
-			old := afterDirOpen
-			t.Cleanup(func() { afterDirOpen = old })
-			afterDirOpen = func() {
-				afterDirOpen = func() {}
+			old := afterDirLook
+			t.Cleanup(func() { afterDirLook = old })
+			afterDirLook = func() {
+				afterDirLook = func() {}
 				if err := os.Rename(rd, rd+".old"); err != nil {
 					t.Fatal(err)
 				}
@@ -1056,7 +1057,7 @@ func TestReadErrorsAreMapped(t *testing.T) {
 			state := newState(t)
 			plant(t, state, fname(1), goodBody, 0o600)
 			old := readCapped
-			readCapped = func(*securefile.Dir, string) ([]byte, error) { return []byte(goodBody), c.err }
+			readCapped = func(*securefile.Dir, string) ([]byte, fs.FileInfo, error) { return []byte(goodBody), nil, c.err }
 			t.Cleanup(func() { readCapped = old })
 			b := pending(t, state)
 			if c.skip {
