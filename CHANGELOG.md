@@ -19,6 +19,14 @@ report.
   state directory or audit log exits 3, so `Restart=on-failure` starts it
   again only after a failure. Entries of `authorized_keys.expected` the
   login rule cannot use are told on stderr at start.
+- `keepwatch incidents [--state open|acked|closed|all] [--format text|json]`
+  and `keepwatch incident show|ack|close <id>` read the incidents of the
+  watch daemon. The incident file is only read. `ack` and `close` check the
+  id and the state against it, then hand a request (with `--note`) to the
+  daemon through the requests spool; the running `keepwatch watch` applies it
+  within about 30 seconds and records it in the audit log. Text output
+  escapes control characters; an unknown id exits 1 and an unusable state
+  directory or incident file exits 3.
 
 ### Security
 
