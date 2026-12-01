@@ -125,7 +125,7 @@ for rel in "${releases[@]}"; do
     continue
   fi
   if [ "$asked" -ne 0 ] || grep -q '^FAIL' "$out/product.txt"; then
-    echo "systemd: FAIL $rel: keepwatch does not refuse what the sandbox hides:" >&2
+    echo "systemd: FAIL $rel: a check failed (a path the sandbox hides, or the watch service):" >&2
     grep '^FAIL' "$out/product.txt" >&2 || cat "$out/container.log" >&2
     status=1
   else

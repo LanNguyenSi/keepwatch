@@ -281,7 +281,7 @@ are about the file system); what differs, and why:
 | `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. Five starts within 300 seconds leave the unit failed instead |
 | `CapabilityBoundingSet=` (empty) | the watcher reads the journal through `journalctl` and writes only below `state_dir`; it needs no capability. As root without capabilities it reads what the file modes give the owner root, and nothing of other users that their modes keep from it |
 | `ProtectHome=read-only` | the watcher reads nothing below `/home` or `/root` (the login rule knows keys from `authorized_keys.expected` in the configuration, not from the key files). `yes` would still be wrong: `install` places the binary, the configuration and `state_dir` by one rule for every service, which allows them below `/home` and `/root`, and `yes` would hide them from the watch service alone, which would then fail to start |
-| `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` | `AF_UNIX` for `journalctl` and the journal, `AF_INET` and `AF_INET6` for notifications. No `AF_NETLINK`: the watcher runs `journalctl` and nothing else, and neither opens a netlink socket |
+| `RestrictAddressFamilies=AF_INET AF_INET6` | `AF_INET` and `AF_INET6` for notifications, nothing else. No `AF_UNIX`: `journalctl` reads the journal files and opens no socket, and the service's own output goes to a descriptor systemd hands it. Without unix sockets the watcher also cannot reach systemd over `/run/systemd/private`, where a process of the sandbox could otherwise have systemd start an unconfined unit as root. No `AF_NETLINK`: the watcher runs `journalctl` and nothing else, and neither opens a netlink socket |
 | `MemoryMax=256M`, `MemorySwapMax=0`, `Environment=GOMEMLIMIT=64MiB` | the target is less than 100 MiB while idle. `GOMEMLIMIT` is below it, so that the Go collector works before the limit does; `MemoryMax` is the ceiling (the kernel kills the service and `Restart` starts it again), and without swap growth past it cannot go to swap instead |
 | `CPUQuota=25%` | a burst of journal lines, or a runaway loop, must not starve the services it watches |
 
@@ -290,7 +290,8 @@ unit on Ubuntu 22.04 and 24.04: an incident from failed ssh logins (a stand-in
 `ssh.service`, because the rules believe only lines journald attributes to the ssh
 service as root), a growing audit log, a notification attempt that reaches
 `connect`, memory below 100 MiB while idle and at the peak after a burst of 20000
-lines, and the restart cases below.
+lines, a unit with the same sandbox that tries `systemd-run` and is refused, and the
+restart cases below.
 
 What systemd does when the watcher ends:
 
@@ -302,12 +303,18 @@ What systemd does when the watcher ends:
   progress does the watcher stop with exit 1, and systemd starts it again.
 - SIGTERM or SIGINT to the main process, or `systemctl stop`: exit 0, not started
   again.
+- SIGHUP or SIGPIPE to the main process ends the watcher too, and systemd shows
+  the end as a success and does not start it again: after such a signal the watcher
+  stays down until someone starts it.
 - A start that always fails: after five starts within 300 seconds the unit is
   `failed` (systemd logs "Start request repeated too quickly"; `Result` stays
   `exit-code` on Ubuntu 22.04 and 24.04), and `systemctl start` is refused. Fix the
   cause (`journalctl -u keepwatch-watch.service` has the reason), then run
-  `systemctl reset-failed keepwatch-watch.service` before `systemctl start
-  keepwatch-watch.service`; `keepwatch install` does not reset the limit. The
+  `systemctl reset-failed keepwatch-watch.service`, then `systemctl start
+  keepwatch-watch.service`, then check with `systemctl is-active
+  keepwatch-watch.service`. Do not use `keepwatch install` to recover: on Ubuntu
+  22.04 it starts the service again, on 24.04 it leaves it failed and still
+  reports that it runs. The
   limit is reached when a sixth start falls within 300 seconds, so it catches a
   service that fails within about 50 seconds of each start: one that crashes after
   running for longer each time is started again every time.

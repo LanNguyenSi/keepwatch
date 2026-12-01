@@ -83,8 +83,8 @@ watch service, which shares the sandbox lines except its own `ProtectHome` and
 `RestrictAddressFamilies` lines) in
 both directions (an option that hides paths needs an
 entry, an entry needs an option that is actually set)
-(`internal/install/units_test.go:590#"func TestSandboxPathsFollowTheHardening"`,
-`internal/install/units.go:449#"serviceHardening = "`), and
+(`internal/install/units_test.go:593#"func TestSandboxPathsFollowTheHardening"`,
+`internal/install/units.go:454#"serviceHardening = "`), and
 `TestSandboxPathsFollowTheMeasuredSandbox` binds it to what a real sandbox
 was measured to hide in `test/systemd/`, also both directions
 (`internal/install/measured_test.go:114#"func TestSandboxPathsFollowTheMeasuredSandbox"`).

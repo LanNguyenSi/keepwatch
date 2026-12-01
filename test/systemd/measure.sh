@@ -278,13 +278,16 @@ done < <(grep -v '^#' "$out/measured.txt" | awk '{ print $2 }' | sort -u)
 # _UID=0.
 wunit=keepwatch-watch.service
 state=/var/lib/keepwatch
+audit=$state/audit.jsonl
 watch_ok() { echo "ok   watch: $1" >>"$out/product.txt"; }
 watch_fail() {
   echo "FAIL watch: $1" >>"$out/product.txt"
   fail=1
 }
 prop() { systemctl show "$wunit" -p "$1" --value; }
-# within SECONDS CMD...: true as soon as CMD succeeds, false after SECONDS.
+# within SECONDS FUNCTION [ARG...]: true as soon as FUNCTION succeeds, false
+# after SECONDS. FUNCTION is called anew each time, so the whole condition is
+# polled; pass a function, never "$(...)", which would be expanded only once.
 within() {
   local n=$1
   shift
@@ -297,8 +300,18 @@ within() {
 is() { [ "$(prop "$1")" = "$2" ]; }
 has() { grep -qF -- "$2" "$1" 2>/dev/null; }
 size() { stat -c %s "$1" 2>/dev/null || echo 0; }
+# records KIND: how many audit records of KIND there are.
+records() {
+  local n
+  n=$(grep -c "\"kind\":\"$1\"" "$audit" 2>/dev/null)
+  echo "${n:-0}"
+}
 # shellcheck disable=SC2329 # called through within
 grows() { [ "$(size "$1")" -gt "$2" ]; }
+# opened IP: the ssh_brute_force rule (not another one) opened an incident for
+# IP; the audit summary of incident_open names the rule and the source.
+# shellcheck disable=SC2329 # called through within
+opened() { has "$audit" "ssh_brute_force: $1:"; }
 # journal_child prints the pid of the journalctl the watcher runs (the image
 # has no procps).
 journal_child() {
@@ -306,6 +319,8 @@ journal_child() {
   main=$(prop MainPID)
   awk -v p="$main" '$4 == p && $2 == "(journalctl)" && $3 != "Z" { print $1 }' /proc/[0-9]*/stat 2>/dev/null | head -1
 }
+# shellcheck disable=SC2329 # called through within
+have_child() { [ -n "$(journal_child)" ]; }
 # cgroup_file NAME prints the cgroup file NAME of the running watcher.
 cgroup_file() { cat "/sys/fs/cgroup$(cut -d: -f3 "/proc/$(prop MainPID)/cgroup")/$1"; }
 mib() { echo "$(($1 / 1048576))"; }
@@ -325,13 +340,18 @@ EOF
   systemctl start ssh.service
 }
 # fresh_start: start the service and wait until it follows the journal; a
-# signal before then would meet the Go runtime before its handler is set.
+# signal before then would meet the process before keepwatch runs.
 fresh_start() {
   systemctl reset-failed "$wunit" 2>/dev/null || true
   systemctl start "$wunit"
-  within 10 is ActiveState active && within 10 test -n "$(journal_child)"
+  within 10 have_child
 }
-uptime_s() { echo "$(($(cut -d. -f1 /proc/uptime) - $(prop ActiveEnterTimestampMonotonic) / 1000000))"; }
+# shellcheck disable=SC2329 # called through within
+# stopped_clean STOPS: inactive, Result=success, exit 0, and a daemon_stop
+# record more than STOPS.
+stopped_clean() {
+  is ActiveState inactive && is Result success && is ExecMainStatus 0 && [ "$(records daemon_stop)" -gt "$1" ]
+}
 
 # The watch block goes after the notify strip at the top. The notification
 # goes to a loopback port nothing listens on: the attempt shows that the
@@ -345,6 +365,7 @@ notify:
     topic: kwwatch
 EOF
 keepwatch install >/dev/null
+started=$(date +%s)
 echo "watch service:" >>"$out/log.txt"
 if within 10 is ActiveState active && [ "$(systemctl is-enabled "$wunit")" = enabled ]; then
   watch_ok "install with watch.enabled true leaves the service enabled and active"
@@ -363,36 +384,55 @@ else
 fi
 
 # An incident from five failed logins of one source.
-audit0=$(size "$state/audit.jsonl")
+audit0=$(size "$audit")
 t0=$(date +%s%N)
 fake_ssh 'for i in 1 2 3 4 5 6; do echo "Failed password for root from 203.0.113.7 port 2222 ssh2"; done'
-if within 30 has "$state/incidents.json" 203.0.113.7; then
+if within 30 opened 203.0.113.7; then
   echo "  time to incident: $((($(date +%s%N) - t0) / 1000000)) ms" >>"$out/log.txt"
-  watch_ok "failed logins from the fake ssh.service open an incident"
+  watch_ok "failed logins from the fake ssh.service open an ssh_brute_force incident"
 else
-  watch_fail "no incident for 203.0.113.7 within 30 s"
+  watch_fail "no ssh_brute_force incident for 203.0.113.7 within 30 s"
 fi
-if within 10 grows "$state/audit.jsonl" "$audit0" && within 10 has "$state/audit.jsonl" '"incident_open"'; then
-  watch_ok "the audit log grows and records the incident"
+if grows "$audit" "$audit0" && has "$state/incidents.json" 203.0.113.7; then
+  watch_ok "the audit log grows and incidents.json holds the incident"
 else
-  watch_fail "the audit log did not record the incident"
+  watch_fail "the audit log did not grow, or incidents.json lacks 203.0.113.7"
 fi
 # The notification is attempted: refused by the port, not by the sandbox.
-if within 30 has "$state/audit.jsonl" '"notify_failed"' && ! has "$state/audit.jsonl" 'address family'; then
+if within 30 has "$audit" '"notify_failed"' && ! has "$audit" 'address family'; then
   watch_ok "the notification reaches connect (AF_INET is allowed)"
 else
-  watch_fail "no notify_failed record, or the socket was refused: $(grep -o '"summary":"notification failed[^"]*' "$state/audit.jsonl" | head -1)"
+  watch_fail "no notify_failed record, or the socket was refused: $(grep -o '"summary":"notification failed[^"]*' "$audit" | head -1)"
 fi
+
+# The sandbox has no unix sockets, so nothing in it can ask systemd (over
+# /run/systemd/private) to start a unit outside it. The probe is the installed
+# watch service with systemd-run as its program.
+sed -e 's#^ExecStart=.*#ExecStart=/usr/bin/systemd-run --wait -q /usr/bin/touch /etc/kwescaped#' \
+  -e 's#^Description=.*#Description=keepwatch watch sandbox escape probe#' \
+  -e 's#^Type=simple$#Type=oneshot#' -e 's#^Restart=on-failure$#Restart=no#' \
+  "$units/$wunit" >"$units/kwescape.service"
+systemctl daemon-reload
+since=$(date '+%Y-%m-%d %H:%M:%S')
+systemctl start kwescape.service 2>/dev/null || true
+if [ ! -e /etc/kwescaped ] && [ "$(systemctl show kwescape.service -p ExecMainStatus --value)" != 0 ] &&
+  journalctl -u kwescape.service --since "$since" --no-pager -q | grep -q 'Address family not supported'; then
+  watch_ok "a process with the watch sandbox cannot reach systemd (no unix sockets)"
+else
+  watch_fail "a process with the watch sandbox reached systemd: $(journalctl -u kwescape.service --since "$since" --no-pager -q | tail -1)"
+fi
+rm -f "$units/kwescape.service" /etc/kwescaped
+systemctl daemon-reload
 
 # A burst: 20000 lines the rules ignore, then five that open an incident.
 t0=$(date +%s%N)
 # shellcheck disable=SC2016 # the script is expanded by sh in the service
 fake_ssh 'i=0; while [ $i -lt 20000 ]; do echo "kwburst line $i"; i=$((i+1)); done; for i in 1 2 3 4 5; do echo "Failed password for root from 203.0.113.8 port 2222 ssh2"; done'
-if within 120 has "$state/incidents.json" 203.0.113.8; then
+if within 120 opened 203.0.113.8; then
   echo "  burst of 20005 lines: time to incident $((($(date +%s%N) - t0) / 1000000)) ms" >>"$out/log.txt"
-  watch_ok "after a burst of 20000 lines the next incident opens"
+  watch_ok "after a burst of 20000 lines the next ssh_brute_force incident opens"
 else
-  watch_fail "no incident for 203.0.113.8 within 120 s of the burst"
+  watch_fail "no ssh_brute_force incident for 203.0.113.8 within 120 s of the burst"
 fi
 peak=$(cgroup_file memory.peak 2>/dev/null || prop MemoryPeak)
 {
@@ -406,23 +446,30 @@ else
 fi
 
 # A crash after the service has been up for longer than the start limit can
-# see (about 50 s, docs/install.md): started again.
-while [ "$(uptime_s)" -lt 60 ]; do sleep 1; done
-echo "  uptime before the crash: $(uptime_s) s" >>"$out/log.txt"
+# see (about 50 s, docs/install.md): started again. Up since install, by the
+# wall clock, and never restarted in between.
+while [ $(($(date +%s) - started)) -lt 60 ]; do sleep 1; done
+echo "  up since install before the crash: $(($(date +%s) - started)) s, NRestarts $(prop NRestarts)" >>"$out/log.txt"
 main=$(prop MainPID)
 restarts=$(prop NRestarts)
-kill -KILL "$main"
-if within 20 is ActiveState active && [ "$(prop MainPID)" != "$main" ] && [ "$(prop NRestarts)" -eq $((restarts + 1)) ]; then
-  watch_ok "a crash (SIGKILL) is restarted"
+# shellcheck disable=SC2329 # called through within
+restarted_after_crash() { is ActiveState active && [ "$(prop MainPID)" != "$main" ] && [ "$(prop NRestarts)" -eq 1 ]; }
+if [ "$restarts" -eq 0 ]; then
+  kill -KILL "$main"
+  if within 20 restarted_after_crash; then
+    watch_ok "a crash (SIGKILL) after 60 s up is restarted"
+  else
+    watch_fail "after SIGKILL: $(prop ActiveState), NRestarts $(prop NRestarts) (was 0)"
+  fi
 else
-  watch_fail "after SIGKILL: $(prop ActiveState), NRestarts $(prop NRestarts) (was $restarts)"
+  watch_fail "the service was restarted $restarts times before the crash"
 fi
 
 # The journalctl child dies: the watcher starts it again itself, and the
 # next failed logins still open an incident.
+within 10 have_child || true
 main=$(prop MainPID)
 restarts=$(prop NRestarts)
-within 10 test -n "$(journal_child)" || true
 child=$(journal_child)
 # shellcheck disable=SC2329 # called through within
 new_child() { [ -n "$(journal_child)" ] && [ "$(journal_child)" != "$child" ]; }
@@ -434,10 +481,10 @@ else
   watch_fail "after killing journalctl ($child): $(prop ActiveState), child $(journal_child), MainPID $(prop MainPID) (was $main), NRestarts $(prop NRestarts) (was $restarts)"
 fi
 fake_ssh 'for i in 1 2 3 4 5; do echo "Failed password for root from 203.0.113.9 port 2222 ssh2"; done'
-if within 30 has "$state/incidents.json" 203.0.113.9; then
-  watch_ok "after the new journalctl failed logins still open an incident"
+if within 30 opened 203.0.113.9; then
+  watch_ok "after the new journalctl failed logins still open an ssh_brute_force incident"
 else
-  watch_fail "no incident for 203.0.113.9 within 30 s of the new journalctl"
+  watch_fail "no ssh_brute_force incident for 203.0.113.9 within 30 s of the new journalctl"
 fi
 rm -f "$units/ssh.service"
 systemctl daemon-reload
@@ -446,11 +493,12 @@ systemctl daemon-reload
 for sig in INT TERM; do
   fresh_start || true
   restarts=$(prop NRestarts)
+  stops=$(records daemon_stop)
   kill "-$sig" "$(prop MainPID)"
-  if within 15 is ActiveState inactive && is Result success && is ExecMainStatus 0 && [ "$(prop NRestarts)" = "$restarts" ]; then
-    watch_ok "SIG$sig of the main process ends it with exit 0, not restarted"
+  if within 15 stopped_clean "$stops" && [ "$(prop NRestarts)" = "$restarts" ]; then
+    watch_ok "SIG$sig of the main process ends it with exit 0 and daemon_stop, not restarted"
   else
-    watch_fail "after SIG$sig: $(prop ActiveState)/$(prop SubState), Result $(prop Result), status $(prop ExecMainStatus)"
+    watch_fail "after SIG$sig: $(prop ActiveState)/$(prop SubState), Result $(prop Result), status $(prop ExecMainStatus), daemon_stop $(records daemon_stop) (was $stops)"
   fi
 done
 
@@ -463,8 +511,12 @@ t0=$(date +%s)
 since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl reset-failed "$wunit" 2>/dev/null || true
 systemctl start "$wunit" || true
-limited() { journalctl -u "$wunit" --since "$since" --no-pager -q | grep -q 'Start request repeated too quickly'; }
-if within 120 is ActiveState failed && limited && [ "$(prop NRestarts)" -eq 5 ]; then
+# shellcheck disable=SC2329 # called through within
+limit_hit() {
+  is ActiveState failed && [ "$(prop NRestarts)" -eq 5 ] &&
+    journalctl -u "$wunit" --since "$since" --no-pager -q | grep -q 'Start request repeated too quickly'
+}
+if within 120 limit_hit; then
   echo "  start limit hit after $(($(date +%s) - t0)) s, NRestarts $(prop NRestarts), Result $(prop Result)" >>"$out/log.txt"
   watch_ok "a start that always fails reaches failed through the start limit after five starts"
 else
@@ -476,17 +528,29 @@ if systemctl start "$wunit" 2>/dev/null; then
 else
   watch_ok "start is refused while the start limit is hit"
 fi
+# Recovery: reset-failed and start give a watcher that runs: it follows the
+# journal, has written daemon_start, and is not restarted a few seconds later.
+starts=$(records daemon_start)
 systemctl reset-failed "$wunit"
-if systemctl start "$wunit" && within 10 is ActiveState active; then
-  watch_ok "reset-failed and start bring it back"
+systemctl start "$wunit" || true
+if within 10 have_child && [ "$(records daemon_start)" -gt "$starts" ]; then
+  main=$(prop MainPID)
+  restarts=$(prop NRestarts)
+  sleep 3
+  if is ActiveState active && [ "$(prop MainPID)" = "$main" ] && [ "$(prop NRestarts)" = "$restarts" ] && have_child; then
+    watch_ok "reset-failed and start bring back a running watcher"
+  else
+    watch_fail "after reset-failed and start the watcher did not stay up: $(prop ActiveState), NRestarts $(prop NRestarts) (was $restarts)"
+  fi
 else
-  watch_fail "after reset-failed and start: $(prop ActiveState), Result $(prop Result)"
+  watch_fail "after reset-failed and start no running watcher: $(prop ActiveState), Result $(prop Result), daemon_start $(records daemon_start) (was $starts)"
 fi
+stops=$(records daemon_stop)
 systemctl stop "$wunit"
-if is Result success && is ActiveState inactive; then
-  watch_ok "systemctl stop ends it with Result=success"
+if within 10 stopped_clean "$stops"; then
+  watch_ok "systemctl stop ends it with exit 0, Result=success and daemon_stop"
 else
-  watch_fail "after stop: $(prop ActiveState), Result $(prop Result)"
+  watch_fail "after stop: $(prop ActiveState), Result $(prop Result), status $(prop ExecMainStatus), daemon_stop $(records daemon_stop) (was $stops)"
 fi
 
 exit "$fail"

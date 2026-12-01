@@ -133,6 +133,17 @@ borne out by a line. So the table cannot claim that the sandbox hides a director
 it does not hide, and a directory that a new systemd hides makes `make systemd` fail
 until the table knows it.
 
+After step 2 the harness enables the watch service (`watch.enabled: true`, and a
+notification to a closed loopback port) and checks it under the installed unit: an
+incident from failed logins of a stand-in `ssh.service`, the audit log, the
+notification attempt, memory below 100 MiB while idle and after a burst of 20000
+lines, a unit with the watch sandbox whose `systemd-run` must be refused, and the
+ways it ends (a crash, a killed `journalctl`, SIGINT, SIGTERM, the start limit,
+recovery with `reset-failed`, `systemctl stop`). Its results are lines of the same
+answer files, without numbers; the numbers (memory, CPU throttling, time to
+incident) are in `log.txt` of the work directory, kept with `-keep`. The phase
+waits for restarts and the start limit, so a run takes several minutes per release.
+
 The measurement depends on the kernel and the container runtime as well (`/proc` counts
 as hidden because `ProtectKernelTunables=yes` and `ProtectControlGroups=yes` imply
 `MountAPIVFS=yes`, which gives the service its own instance of it).

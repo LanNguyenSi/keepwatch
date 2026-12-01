@@ -131,13 +131,16 @@ func TestRenderWatch(t *testing.T) {
 	}
 	// Its own lines: the socket families without netlink, and the comments
 	// say nothing that is only true of the check service.
-	for _, want := range []string{"ProtectHome=read-only", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6"} {
+	for _, want := range []string{"ProtectHome=read-only", "RestrictAddressFamilies=AF_INET AF_INET6"} {
 		if !d[want] {
 			t.Errorf("the watch unit has no line %q", want)
 		}
 	}
+	// AF_UNIX would let code in the watcher reach systemd over its private
+	// socket and have it start an unconfined unit; test/systemd checks that
+	// the sandbox refuses that.
 	for l := range d {
-		for _, only := range []string{"AF_NETLINK", "docker.sock", "fail2ban", "authorized_keys", " ss", "nft"} {
+		for _, only := range []string{"AF_UNIX", "AF_NETLINK", "docker.sock", "fail2ban", "authorized_keys", " ss", "nft"} {
 			if strings.Contains(l, only) {
 				t.Errorf("the watch unit has the line %q, which names %q of the check service", l, only)
 			}

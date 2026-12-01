@@ -31,9 +31,12 @@ report.
 
 ### Security
 
-- The watch service unit no longer allows netlink sockets
-  (`RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`): the watcher runs only
-  `journalctl` and opens none. It keeps `ProtectHome=read-only`, like the check
+- The watch service unit allows internet sockets only
+  (`RestrictAddressFamilies=AF_INET AF_INET6`, no unix or netlink sockets):
+  the watcher needs them for notifications alone, since `journalctl` reads the
+  journal files and the service's output is an inherited descriptor. Without
+  unix sockets code in the watcher cannot ask systemd over its private socket
+  to start an unconfined unit. It keeps `ProtectHome=read-only`, like the check
   and report services.
 - The watch daemon's set-aside of an untrusted login baseline no longer
   opens the state directory a second time by its path. The state directory

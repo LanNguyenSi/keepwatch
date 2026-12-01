@@ -376,7 +376,7 @@ const (
 	cpuQuota             = "50%"
 	timeoutStartSec      = "10min"
 	addressFamilies      = "AF_UNIX AF_INET AF_INET6 AF_NETLINK"
-	watchAddressFamilies = "AF_UNIX AF_INET AF_INET6"
+	watchAddressFamilies = "AF_INET AF_INET6"
 	watchMemoryMax       = "256M"
 	watchGoMemLimit      = "64MiB"
 	watchCPUQuota        = "25%"
@@ -424,12 +424,17 @@ RestrictAddressFamilies=` + addressFamilies + `
 	// configuration), but install places the binary, the configuration and
 	// state_dir by one rule for every service, which allows them there; yes
 	// would hide them from this service alone, which would then fail to start.
-	// It opens no netlink socket (it runs journalctl and nothing else, and
-	// journalctl reads the journal files), so AF_NETLINK is left out.
+	// It needs internet sockets for notifications and nothing else: it runs
+	// journalctl and nothing else, journalctl reads the journal files and opens
+	// no socket, and the service's output goes to an inherited descriptor. No
+	// unix socket also means no way to systemd's own sockets
+	// (/run/systemd/private), through which a process in the sandbox could
+	// have systemd start an unconfined one.
 	watchSandbox = sandboxHead + `# read-only, not yes: install allows the binary, the configuration and
 # state_dir below /home and /root, which yes would hide from this service.
 ProtectHome=read-only
-` + sandboxBody + `# AF_UNIX: the journal. AF_INET, AF_INET6: notifications. No netlink.
+` + sandboxBody + `# Notifications only. journalctl reads the journal files; no unix socket,
+# so no way to systemd's own sockets; no netlink.
 RestrictAddressFamilies=` + watchAddressFamilies + `
 `
 	// checkResources: the limits of a check or report run.
