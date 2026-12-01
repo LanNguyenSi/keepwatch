@@ -36,6 +36,14 @@ report.
   within about 30 seconds and records it in the audit log. Text output
   escapes control characters; an unknown id exits 1 and an unusable state
   directory or incident file exits 3.
+- `keepwatch audit verify` checks the hash chain of `state_dir/audit.jsonl`
+  (exit 0 with the record count and last hash, exit 1 with the first broken
+  seq and the reason, exit 3 when the log cannot be read) and says that
+  truncation at the end of the log is not detected. `keepwatch audit show
+  [--kind K] [--incident ID] [--since T] [--format text|json]` prints the
+  records, escaped for the terminal in text. Both only read a snapshot of the
+  log up to its last complete line, so a record the running daemon is writing
+  is never reported as a broken chain, and neither repairs the log.
 
 ### Security
 
