@@ -31,7 +31,7 @@ func TestNoArgsExits2(t *testing.T) {
 }
 
 func TestBadFlagExits2(t *testing.T) {
-	for _, args := range [][]string{{"check", "--nope"}, {"version", "--nope"}, {"config", "check", "--nope"}, {"check", "extra"}, {"watch", "--nope"}, {"watch", "extra"}} {
+	for _, args := range [][]string{{"check", "--nope"}, {"version", "--nope"}, {"config", "check", "--nope"}, {"check", "extra"}, {"watch", "--nope"}, {"watch", "extra"}, {"incidents", "--nope"}, {"incidents", "extra"}} {
 		if code, _, stderr := run(args...); code != 2 || stderr == "" {
 			t.Errorf("%v: exit = %d stderr = %q, want 2 with message", args, code, stderr)
 		}
@@ -39,7 +39,7 @@ func TestBadFlagExits2(t *testing.T) {
 }
 
 func TestConfigSubcommandErrors(t *testing.T) {
-	for _, args := range [][]string{{"config"}, {"config", "bogus"}} {
+	for _, args := range [][]string{{"config"}, {"config", "bogus"}, {"incident"}, {"incident", "bogus"}} {
 		if code, _, _ := run(args...); code != 2 {
 			t.Errorf("%v: exit = %d, want 2", args, code)
 		}
@@ -85,6 +85,9 @@ func TestHelpListsCommands(t *testing.T) {
 				continue
 			}
 			at += i + 1
+		}
+		if !strings.Contains(stdout, "  report     the weekly report (report --weekly)\n  incidents  list incidents (--state, --format)\n  incident   show, ack or close one incident\n  config") {
+			t.Errorf("%s: incidents and incident do not follow report:\n%s", h, stdout)
 		}
 		if !strings.Contains(stdout, "  check      run the checks and report findings\n  watch      follow the journal") {
 			t.Errorf("%s: watch does not follow check:\n%s", h, stdout)
