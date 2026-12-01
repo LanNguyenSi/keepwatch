@@ -28,6 +28,22 @@ report.
   `state_dir` (incidents, audit log, journal cursor, login baseline, requests
   and lock), and `keepwatch doctor` reads and judges the watch unit file like
   the other services.
+- `keepwatch incidents [--state open|acked|closed|all] [--format text|json]`
+  and `keepwatch incident show|ack|close <id>` read the incidents of the
+  watch daemon. The incident file is only read. `ack` and `close` check the
+  id and the state against it, then hand a request (with `--note`) to the
+  daemon through the requests spool; the running `keepwatch watch` applies it
+  within about 30 seconds and records it in the audit log. Text output
+  escapes control characters; an unknown id exits 1 and an unusable state
+  directory or incident file exits 3.
+- `keepwatch audit verify` checks the hash chain of `state_dir/audit.jsonl`
+  (exit 0 with the record count and last hash, exit 1 with the first broken
+  seq and the reason, exit 3 when the log cannot be read) and says that
+  truncation at the end of the log is not detected. `keepwatch audit show
+  [--kind K] [--incident ID] [--since T] [--format text|json]` prints the
+  records, escaped for the terminal in text. Both only read a snapshot of the
+  log up to its last complete line, so a record the running daemon is writing
+  is never reported as a broken chain, and neither repairs the log.
 
 ### Security
 

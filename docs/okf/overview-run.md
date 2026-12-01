@@ -20,7 +20,7 @@ sources:
   - docs/running.md
 ---
 
-The command line is a thin dispatcher (`internal/cli/cli.go:52#"func dispatch"`);
+The command line is a thin dispatcher (`internal/cli/cli.go:55#"func dispatch"`);
 a whole run is assembled in one function (`internal/cli/check.go:78#"func runCheck"`).
 What no single file states is why the stages come in this order: every
 failure point is placed so that the stored state of the last run stays
