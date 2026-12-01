@@ -30,6 +30,7 @@ type command struct {
 // commands lists the top-level commands in help order.
 var commands = []command{
 	{"check", "run the checks and report findings"},
+	{"watch", "follow the journal and report incidents (the daemon)"},
 	{"report", "the weekly report (report --weekly)"},
 	{"config", "configuration tools (config check)"},
 	{"doctor", "check that keepwatch will work on this host"},
@@ -66,6 +67,8 @@ func dispatch(e env, args []string, stdout, stderr io.Writer) int {
 		return runInit(rest, stdout, stderr)
 	case "check":
 		return runCheck(e, rest, stdout, stderr)
+	case "watch":
+		return runWatch(e, rest, stdout, stderr)
 	case "report":
 		return runReport(e, rest, stdout, stderr)
 	case "doctor":

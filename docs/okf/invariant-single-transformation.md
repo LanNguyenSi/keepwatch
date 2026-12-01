@@ -86,7 +86,7 @@ boundary:
   `internal/state/state.go:349#"result.SubjectKey(ev.Subject)"`) and the
   display subject only after `clean` (`internal/state/state.go:356#"truncate(clean(ev.Subject)"`);
   the function arrives as a parameter, and `check` passes its own redactor
-  (`internal/cli/check.go:174#"build(results, now, red.Clean)"`), so a run
+  (`internal/cli/check.go:176#"build(results, now, red.Clean)"`), so a run
   with extra `redact.patterns` stores exactly what it would show;
 - the history is built the same way
   (`internal/history/history.go:105#"func FromReport"`, called with

@@ -45,6 +45,8 @@ type env struct {
 	// its retry).
 	notifier   notify.Notifier
 	notifyOpts []notify.Option
+	// streamer replaces the journalctl streamer of `watch`.
+	streamer execx.Streamer
 	// afterSend runs in `report --weekly --notify` after a failed delivery
 	// and before the failure is recorded; tests change the state there, as a
 	// concurrent `check` would.
