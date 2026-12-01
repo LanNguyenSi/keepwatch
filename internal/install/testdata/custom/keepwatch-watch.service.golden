@@ -23,7 +23,8 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/srv/kw/state
-# read-only, not yes: the authorized_keys check reads /home and /root.
+# read-only, not yes: install allows the binary, the configuration and
+# state_dir below /home and /root, which yes would hide from this service.
 ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
@@ -40,8 +41,8 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 RemoveIPC=yes
 SystemCallArchitectures=native
-# AF_UNIX: docker.sock, fail2ban.sock, the journal. AF_NETLINK: ss, nft.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# AF_UNIX: the journal. AF_INET, AF_INET6: notifications. No netlink.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 MemoryMax=256M
 MemorySwapMax=0
 Environment=GOMEMLIMIT=64MiB

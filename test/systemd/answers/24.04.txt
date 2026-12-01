@@ -58,3 +58,19 @@ ok   state_dir below /var/tmp is refused
 ok   binary below /var/tmp is refused
 ok   token_file below /var/tmp is refused
 ok   configuration below /var/tmp is refused
+ok   watch: install with watch.enabled true leaves the service enabled and active
+ok   watch: idle memory is below 100 MiB
+ok   watch: failed logins from the fake ssh.service open an incident
+ok   watch: the audit log grows and records the incident
+ok   watch: the notification reaches connect (AF_INET is allowed)
+ok   watch: after a burst of 20000 lines the next incident opens
+ok   watch: peak memory after the burst is below 100 MiB
+ok   watch: a crash (SIGKILL) is restarted
+ok   watch: a killed journalctl is started again by the watcher, the service stays up
+ok   watch: after the new journalctl failed logins still open an incident
+ok   watch: SIGINT of the main process ends it with exit 0, not restarted
+ok   watch: SIGTERM of the main process ends it with exit 0, not restarted
+ok   watch: a start that always fails reaches failed through the start limit after five starts
+ok   watch: start is refused while the start limit is hit
+ok   watch: reset-failed and start bring it back
+ok   watch: systemctl stop ends it with Result=success

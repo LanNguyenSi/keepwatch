@@ -123,10 +123,24 @@ func TestRenderWatch(t *testing.T) {
 			t.Errorf("the watch unit has the line %q of the oneshot units", line)
 		}
 	}
-	// The sandbox is the one of the check unit, line for line.
-	for _, l := range strings.Split(strings.ReplaceAll(sandboxHardening, "{{state}}", "/var/lib/keepwatch"), "\n") {
+	// The shared sandbox is the one of the check unit, line for line.
+	for _, l := range strings.Split(strings.ReplaceAll(sandboxHead+sandboxBody, "{{state}}", "/var/lib/keepwatch"), "\n") {
 		if !d[l] {
 			t.Errorf("the watch unit lacks the sandbox line %q", l)
+		}
+	}
+	// Its own lines: the socket families without netlink, and the comments
+	// say nothing that is only true of the check service.
+	for _, want := range []string{"ProtectHome=read-only", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6"} {
+		if !d[want] {
+			t.Errorf("the watch unit has no line %q", want)
+		}
+	}
+	for l := range d {
+		for _, only := range []string{"AF_NETLINK", "docker.sock", "fail2ban", "authorized_keys", " ss", "nft"} {
+			if strings.Contains(l, only) {
+				t.Errorf("the watch unit has the line %q, which names %q of the check service", l, only)
+			}
 		}
 	}
 	// The start limit can be reached: with a restart every RestartSec, the
@@ -461,7 +475,7 @@ var hardeningClasses = map[string]optionClass{
 
 	"ReadWritePaths":          {"{{state}}", false, "the one writable path; it hides nothing. That the directory must be there when the service starts is why a place a reboot empties is refused, by entries without an option"},
 	"ProtectSystem":           {"strict", false, "read-only, everything stays visible; the one writable path is ReadWritePaths"},
-	"ProtectHome":             {"read-only", false, "read-only: /home, /root and /run/user stay visible (yes or tmpfs would hide them)"},
+	"ProtectHome":             {"read-only", false, "read-only in every unit: /home, /root and /run/user stay visible (yes or tmpfs would hide them, and sandboxPaths would need an entry that binds every service)"},
 	"ProtectKernelTunables":   {"yes", false, "/proc/sys, /sys and some files of /proc become read-only and stay visible; it implies MountAPIVFS, so the service gets its own /proc (table entry /proc); nothing can be created in a kernel file system anyway"},
 	"ProtectKernelLogs":       {"yes", false, "/proc/kmsg and /dev/kmsg: two kernel files, no directory a path could lie under"},
 	"ProtectControlGroups":    {"yes", false, "/sys/fs/cgroup becomes read-only and stays visible; it implies MountAPIVFS, so the service gets its own /proc (table entry /proc)"},
@@ -477,7 +491,7 @@ var hardeningClasses = map[string]optionClass{
 	"RestrictNamespaces":      {"yes", false, "no path"},
 	"RemoveIPC":               {"yes", false, "System V and POSIX IPC objects, no path"},
 	"SystemCallArchitectures": {"", false, "no path"},
-	"RestrictAddressFamilies": {"", false, "socket families"},
+	"RestrictAddressFamilies": {"", false, "socket families, no path; the value differs per unit and TestRenderWatch pins the watch unit's"},
 	"MemoryMax":               {"", false, "a resource limit"},
 	"Environment":             {"", false, "an environment variable"},
 	"CPUQuota":                {"", false, "a resource limit"},

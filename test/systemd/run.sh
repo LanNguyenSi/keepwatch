@@ -31,6 +31,11 @@
 #      (internal/install) ties that file to the table keepwatch decides by, in
 #      both directions, so a table entry that claims a directory is hidden
 #      without the sandbox hiding it fails there.
+#
+# product.txt also holds the checks of the watch service, which measure.sh
+# runs last under the installed watch unit (incident, burst, memory below
+# 100 MiB, restarts, start limit); its numbers are in log.txt of the work
+# directory (-keep).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

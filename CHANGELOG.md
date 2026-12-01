@@ -31,6 +31,10 @@ report.
 
 ### Security
 
+- The watch service unit no longer allows netlink sockets
+  (`RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`): the watcher runs only
+  `journalctl` and opens none. It keeps `ProtectHome=read-only`, like the check
+  and report services.
 - The watch daemon's set-aside of an untrusted login baseline no longer
   opens the state directory a second time by its path. The state directory
   handle that was opened and checked now does the work: `securefile` gained
