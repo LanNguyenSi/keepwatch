@@ -34,6 +34,7 @@ var commands = []command{
 	{"report", "the weekly report (report --weekly)"},
 	{"incidents", "list incidents (--state, --format)"},
 	{"incident", "show, ack or close one incident"},
+	{"audit", "verify or show the audit log"},
 	{"config", "configuration tools (config check)"},
 	{"doctor", "check that keepwatch will work on this host"},
 	{"init", "write an example configuration"},
@@ -77,6 +78,8 @@ func dispatch(e env, args []string, stdout, stderr io.Writer) int {
 		return runIncidents(e, rest, stdout, stderr)
 	case "incident":
 		return runIncident(e, rest, stdout, stderr)
+	case "audit":
+		return runAudit(e, rest, stdout, stderr)
 	case "doctor":
 		return runDoctor(e, rest, stdout, stderr)
 	case "install":
