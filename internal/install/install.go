@@ -118,9 +118,11 @@ func Preflight(fsys FS, o InstallOptions) ([]File, error) {
 	return files, nil
 }
 
-// Install writes the directories and the four unit files and enables the
-// timers. With DryRun nothing is written or run, except for read-only queries
-// of systemd. It is idempotent: a second run changes nothing and says so.
+// Install writes the directories and the five unit files and enables the
+// timers. It enables and starts the watch service when Spec.Watch is set and
+// stops and disables it when it is not (see watchUnit). With DryRun nothing is
+// written or run, except for read-only queries of systemd. It is idempotent: a
+// second run changes nothing and says so.
 //
 // Once state_dir exists, Install proves that it can be written (WriteProbe,
 // the probe doctor runs) before it writes a unit, and refuses when it cannot.
@@ -202,6 +204,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 		return refuse("%s", StateDirUnusable(o.Spec.StateDir, err))
 	}
 	updatedTimers := map[string]bool{}
+	watchUpdated := false
 	for _, pa := range plan {
 		name := filepath.Join(unitDir, pa.file.Name)
 		if pa.action == "unchanged" {
@@ -217,6 +220,11 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 		}
 		if pa.action == "update" && strings.HasSuffix(pa.file.Name, ".timer") {
 			updatedTimers[pa.file.Name] = true
+		}
+		if pa.file.Name == WatchService {
+			// Created or updated: a service that still runs (its old file
+			// removed by hand, for one) keeps the old text until it restarts.
+			watchUpdated = true
 		}
 	}
 
@@ -242,6 +250,9 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 				}
 			}
 		}
+		if _, err := d.watchUnit(ctx, run, o.Spec.Watch, watchUpdated); err != nil {
+			return err
+		}
 		if o.DryRun {
 			say("dry run: nothing was written or run")
 		} else {
@@ -251,6 +262,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 			} else {
 				say("the scheduled runs do not notify: notify.ntfy is not configured; after adding it run \"keepwatch install\" again, or alerts are consumed and nobody is told")
 			}
+			say("%s", watchSummary(o.Spec.Watch))
 		}
 		return nil
 	}
@@ -264,14 +276,26 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 			ok = false
 		}
 	}
-	if ok {
-		say("already installed, nothing to change")
-		return nil
+	if !ok {
+		if err := run(append([]string{"enable", "--now"}, Timers...)...); err != nil {
+			return err
+		}
 	}
-	if err := run(append([]string{"enable", "--now"}, Timers...)...); err != nil {
+	watchActed, err := d.watchUnit(ctx, run, o.Spec.Watch, false)
+	if err != nil {
 		return err
 	}
-	say("the unit files were up to date; the timers were enabled and started")
+	switch {
+	case ok && !watchActed:
+		say("already installed, nothing to change")
+	case !ok:
+		say("the unit files were up to date; the timers were enabled and started")
+	default:
+		say("the unit files were up to date; the watch service was brought in line with watch.enabled")
+	}
+	if !o.DryRun {
+		say("%s", watchSummary(o.Spec.Watch))
+	}
 	return nil
 }
 

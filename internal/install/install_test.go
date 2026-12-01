@@ -121,8 +121,11 @@ func TestFirstInstall(t *testing.T) {
 	wantLines(t, "writes", writes(r.fs.Log), []string{
 		"mkdir /var/lib/keepwatch",
 		"write " + unitPath(install.CheckService), "write " + unitPath(install.ReportService),
+		"write " + unitPath(install.WatchService),
 		"write " + unitPath(install.CheckTimer), "write " + unitPath(install.ReportTimer),
 	})
+	// watch.enabled is false (the zero Spec.Watch): the watch unit is written
+	// and left alone, since systemd has it neither enabled nor running.
 	wantLines(t, "systemctl", r.sd.Mutations(), []string{
 		"systemctl daemon-reload",
 		"systemctl enable --now keepwatch-check.timer keepwatch-report.timer",
@@ -213,7 +216,13 @@ func TestInstallEnablesTimersThatWereTurnedOff(t *testing.T) {
 		if len(writes(r.fs.Log)) != 0 {
 			t.Errorf("%s: wrote %v", name, r.fs.Log)
 		}
-		wantLines(t, name+": systemctl", r.sd.Mutations(), []string{"systemctl enable --now keepwatch-check.timer keepwatch-report.timer"})
+		want := []string{"systemctl enable --now keepwatch-check.timer keepwatch-report.timer"}
+		if name == "query fails" {
+			// The state of the watch service is unknown too, and watch.enabled
+			// is false: it is stopped and disabled to be sure.
+			want = append(want, "systemctl disable --now keepwatch-watch.service")
+		}
+		wantLines(t, name+": systemctl", r.sd.Mutations(), want)
 		if strings.Contains(r.out.String(), "already installed") {
 			t.Errorf("%s: says it is already installed:\n%s", name, r.out)
 		}
@@ -536,6 +545,7 @@ func TestUninstallRemovesOnlyItsOwnFiles(t *testing.T) {
 	}
 	wantLines(t, "systemctl", r.sd.Mutations(), []string{
 		"systemctl disable --now keepwatch-check.timer", "systemctl disable --now keepwatch-report.timer",
+		"systemctl disable --now keepwatch-watch.service",
 		"systemctl stop keepwatch-check.service", "systemctl stop keepwatch-report.service",
 		"systemctl daemon-reload",
 	})

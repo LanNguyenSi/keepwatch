@@ -34,16 +34,18 @@ keepwatch doctor [--config FILE] [--send-test]
 
 ### install
 
-`install` (run as root) writes four systemd units to `/etc/systemd/system`:
+`install` (run as root) writes five systemd units to `/etc/systemd/system`:
 `keepwatch-check.service` and `.timer`, which run `keepwatch check --config FILE`
-every `--interval`, and `keepwatch-report.service` and `.timer`, which run
-`keepwatch report --weekly --config FILE` at the weekly time. When `notify.ntfy` is
-configured in the configuration file that `install` reads, both commands get
+every `--interval`, `keepwatch-report.service` and `.timer`, which run
+`keepwatch report --weekly --config FILE` at the weekly time, and
+`keepwatch-watch.service`, which runs `keepwatch watch --config FILE` as a
+long-running service. When `notify.ntfy` is
+configured in the configuration file that `install` reads, the three commands get
 `--notify`; without it they do not. The reason is the rule of
 [Notifications](running.md#notifications): a run without `--notify` consumes the alerts it
 finds and nobody is told, and a run with `--notify` and no `notify.ntfy` exits 3.
-So after adding `notify.ntfy` run `install` again (it updates the two services;
-`doctor` reports a problem while they lack `--notify`). It creates `state_dir`
+So after adding `notify.ntfy` run `install` again (it updates the three services and
+restarts a running watch service; `doctor` reports a problem while they lack `--notify`). It creates `state_dir`
 (mode 0700) if it is missing, then proves that the scheduled runs can write there:
 the probe `doctor` runs, one file created and removed inside `state_dir`. A
 `state_dir` on a read-only file system, for example, is refused (exit 2) with the
@@ -54,6 +56,19 @@ created stays, empty, and the next run finds it. The probe runs on every real
 `systemctl enable --now` for both timers, and restarts a timer whose schedule
 changed. The units run the binary that ran `install` (its path is written into
 them), so install it where it stays, for example `/usr/local/bin`.
+
+The watch service file is written on every `install`, whatever the
+configuration says; `watch.enabled` decides whether the service runs, and it
+wins over the state systemd had before. With `watch.enabled: true`, `install`
+runs `systemctl enable --now keepwatch-watch.service` when the service is not
+both enabled and active, and `systemctl restart keepwatch-watch.service` when this
+run wrote its unit file (a new binary path, a new `--notify`, or a file that was
+missing) and the service was running, since a running service keeps its old file until it starts
+again. With `watch.enabled` false (the default), a service that is enabled or
+active is stopped and disabled (`systemctl disable --now`); one that is neither
+is left alone. When systemd cannot be asked about the service, `install` takes the
+step anyway. The last line of the output says which of the two states the
+service is in.
 
 It reads `state_dir`, whether `notify.ntfy` is set and its `token_file` from the
 configuration file. A
@@ -147,7 +162,7 @@ Limits:
 nothing to change` and touches nothing (it still makes sure the timers are
 enabled and active, and enables them if they are not). `--dry-run` lists the
 directories, files and `systemctl` commands, and changes nothing (it asks
-systemd read-only, and works without root). `--print` writes the four unit files
+systemd read-only, and works without root). `--print` writes the five unit files
 to stdout, each after a `# ===== name =====` line, and does nothing else; it wins over `--dry-run`.
 Both refuse what `install` refuses about the configuration and the paths, with the
 same message, so a unit file that is printed is one `install` would write; neither
@@ -247,19 +262,24 @@ evidence subjects as a direct run as root, on Ubuntu 22.04 (systemd 249) and 24.
 
 ### uninstall
 
-`uninstall` (run as root) disables and stops the timers, stops the services,
-removes the four unit files that carry the marker, and runs `systemctl
-daemon-reload`. A file with the name of one of the units that has no marker, or
+`uninstall` (run as root) disables and stops the timers and the watch service,
+stops the other two services, removes the five unit files that carry the marker,
+and runs `systemctl daemon-reload`. A file with the name of one of the units that has no marker, or
 is a symbolic link, is left alone and reported (`left ...`); if disabling a timer
-fails, nothing is removed and a second run continues. Without `--purge`,
+or the watch service fails, nothing is removed and a second run continues. Without `--purge`,
 configuration and state stay. `--dry-run` lists what would be done.
 
 `--purge` additionally removes keepwatch's own files and nothing else:
 
 - in the state directory: `state.json` and `history.json`, leftover
   `.state.json.tmp-*` and `.history.json.tmp-*` files and the probe and temporary files
-  that the write probe (`install`, `doctor`) and the atomic writer leave after a crash, then the directory if it is
-  empty (a test ties this list to the file names the writers use);
+  that the write probe (`install`, `doctor`) and the atomic writer leave after a crash;
+  the files of the watch service: `incidents.json`, the audit log `audit.jsonl`, the
+  journal `cursor`, the login baseline `login-baseline.json` (and
+  `login-baseline.json.bad`, a copy set aside), the lock `watch.lock` and leftover
+  `.kwtmp-*` files; in the `requests` directory the request files (`req-*`) and
+  leftover `.kwtmp-*` files, then `requests` if it is empty; then the state directory if it is
+  empty (tests tie this list to the file names the writers use);
 - the main configuration file, the `*.yaml` files in the `conf.d` directory next to
   it, then `conf.d` and the configuration directory if each is empty.
 
@@ -303,8 +323,8 @@ configuration it examines:
   come out clean. That service is still judged by its own file (it loads, its paths
   pass, `ReadWritePaths` and `--notify` agree with it). Run `doctor` without `--config`
   for the report about the installed units.
-- The two services are meant to run with one file. If a hand edit made them differ,
-  the check service decides and the other one is a problem in the same way.
+- The three services are meant to run with one file. If a hand edit made them differ,
+  the check service decides and each other one is a problem in the same way.
 
 A `--config` in a unit that is not a clean absolute path is a problem and is never
 loaded.
@@ -389,7 +409,7 @@ The questions to systemd are asked only while systemd runs. Limits:
 | notify | a notification channel is configured | none: warn |
 | units, notify | the installed services carry `--notify` exactly when `notify.ntfy` is configured | configured but a service lacks `--notify`: problem (each of its runs consumes the alerts, a loss); `--notify` but not configured: problem (every run exits 3) |
 | state | `state_dir` lies [where the paths must lie](#where-the-paths-must-lie) (its parent directory while it is missing); then it is judged like `check` judges it (a symbolic link, a foreign owner or a directory others can write to is refused), writable (one probe file is created and removed inside it), and the previous state file is usable. A `state_dir` whose path does not pass is not probed: nothing is written through a path that somebody else can redirect | a path that does not pass (under a path the sandbox hides or a reboot empties, or one somebody but root can change), unusable or not writable: problem; missing yet and no unit installed, or a state file that will not be used: warn; missing while the units are installed: problem (the services do not start, status 226/NAMESPACE) |
-| units | the four unit files are installed with the marker; each service file equals what `install` renders from the values it holds, systemd answers for the service, has loaded it from that file and has reloaded it, and no drop-in aims at the unit (one in `service.d` is a warning); the `ExecStart` program lies [where the paths must lie](#where-the-paths-must-lie) (it exists, the sandbox shows it, only root can change it or anything above it); `ReadWritePaths` equals `state_dir` of the configuration the unit runs with; each service runs with the configuration that was examined | missing, foreign, a service file that is not what `install` renders from its own values (changed after install), a drop-in outside `service.d`, a service systemd does not answer for or has not loaded, a unit that systemd loaded from another file or has not reloaded, a program that does not pass, `ReadWritePaths` differing from `state_dir` (the state could not be saved under systemd), no `--config`, or another `--config` than the one examined: problem; a drop-in in `service.d`: warn |
+| units | the five unit files are installed with the marker; each service file (the watch service included) equals what `install` renders from the values it holds; for the check and report services systemd answers, has loaded the service from that file and has reloaded it, and no drop-in aims at the unit (one in `service.d` is a warning); the `ExecStart` program lies [where the paths must lie](#where-the-paths-must-lie) (it exists, the sandbox shows it, only root can change it or anything above it); `ReadWritePaths` equals `state_dir` of the configuration the unit runs with; each service runs with the configuration that was examined | missing, foreign, a service file that is not what `install` renders from its own values (changed after install), a drop-in outside `service.d`, a service systemd does not answer for or has not loaded, a unit that systemd loaded from another file or has not reloaded, a program that does not pass, `ReadWritePaths` differing from `state_dir` (the state could not be saved under systemd), no `--config`, or another `--config` than the one examined: problem; a drop-in in `service.d`: warn |
 | systemd, timers | systemd is running; both timers are loaded, enabled and active (`systemctl show`, read-only) | problem |
 | last run | the last run of each service did not fail (`journalctl -u keepwatch-check.service` has the output; exit 3, 4 and 226 are named); the check service has run since the host booted (the sandbox only shows when it runs) | failed: problem; check service not run yet: warn, with `systemctl start keepwatch-check.service` |
 

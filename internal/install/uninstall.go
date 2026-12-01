@@ -6,19 +6,53 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/LanNguyenSi/keepwatch/internal/audit"
 	"github.com/LanNguyenSi/keepwatch/internal/history"
+	"github.com/LanNguyenSi/keepwatch/internal/incident"
+	"github.com/LanNguyenSi/keepwatch/internal/requests"
+	"github.com/LanNguyenSi/keepwatch/internal/securefile"
 	"github.com/LanNguyenSi/keepwatch/internal/state"
+	"github.com/LanNguyenSi/keepwatch/internal/watch"
 )
 
 // The names keepwatch owns inside the state directory come from the packages
-// that write them (state, history), so a name is written in one place. A test
-// scans those packages for any other file name literal.
+// that write them (state, history, and the watch daemon's incident, audit,
+// watch, lockfile and requests), so a name is written in one place. A test
+// scans state and history for any other file name literal. The daemon's names
+// are the exported constants of incident, audit, watch and securefile, except
+// two that their packages do not export (lockFileName, requestName); a second
+// test runs those two writers (lockfile.Acquire and requests.Submit) and checks
+// that their files are owned. A new file name in incident, audit or watch is
+// not caught by a test: it must be added here.
 var (
-	ownedStateNames    = []string{state.FileName, history.FileName}
-	ownedStatePrefixes = []string{state.TempPrefix, history.TempPrefix, ProbePrefix, tmpWritePrefix}
+	ownedStateNames = []string{
+		state.FileName, history.FileName,
+		incident.FileName, audit.FileName,
+		watch.CursorFile, watch.BaselineFile, watch.BaselineAsideFile,
+		lockFileName,
+	}
+	ownedStatePrefixes = []string{state.TempPrefix, history.TempPrefix, ProbePrefix, tmpWritePrefix, securefile.TempPrefix}
 )
+
+// lockFileName is the lock file of the watch daemon (package lockfile, which
+// does not export the name). A test acquires the real lock and checks that
+// its file has this name.
+const lockFileName = "watch.lock"
+
+// requestName is the name of a request file in the requests directory of
+// state_dir (package requests, which does not export the pattern). A test
+// submits a real request and checks that its name matches.
+var requestName = regexp.MustCompile(`^req-[0-9]{20}-[0-9a-f]{32}$`)
+
+// ownedInRequestsDir reports whether name is a file keepwatch writes in the
+// requests directory: a request, or the temporary file of a submit that was
+// killed before its rename.
+func ownedInRequestsDir(name string) bool {
+	return requestName.MatchString(name) || strings.HasPrefix(name, securefile.TempPrefix)
+}
 
 // ownedInStateDir reports whether name is a file keepwatch writes in state_dir.
 func ownedInStateDir(name string) bool {
@@ -62,8 +96,9 @@ type UninstallOptions struct {
 	StateDirOf func(configPath string) (dir string, found bool, err error)
 }
 
-// Uninstall stops and disables the timers, removes the unit files that carry
-// the marker, and reloads systemd. A file with the name of a unit that does
+// Uninstall stops and disables the timers and the watch service, stops the
+// other services, removes the unit files that carry the marker, and reloads
+// systemd. A file with the name of a unit that does
 // not carry the marker (or that is a link) is left alone and reported. With
 // Purge it then removes keepwatch's own state files, and its configuration
 // files if the configuration provably is keepwatch's, and the directories that
@@ -143,6 +178,14 @@ func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
 			if err := run("disable", "--now", t); err != nil {
 				return err
 			}
+		}
+	}
+	// The watch service runs on its own, not from a timer: it is stopped
+	// and disabled before its file goes, so systemd keeps no running unit
+	// without a file and no enablement link to a removed file.
+	if ours[WatchService] {
+		if err := run("disable", "--now", WatchService); err != nil {
+			return err
 		}
 	}
 	for _, s := range []string{CheckService, ReportService} {
@@ -270,6 +313,16 @@ func (d Deps) purge(o UninstallOptions, rec Installed, say func(string, ...any),
 		}
 	}
 	if stateDir != "" {
+		// The requests spool first, like conf.d below: once it is empty and
+		// gone, the state directory can be empty too.
+		reqDir := filepath.Join(stateDir, requests.DirName)
+		if info, err := d.FS.Lstat(reqDir); err == nil {
+			if info.IsDir() {
+				do(reqDir, "requests", ownedInRequestsDir)
+			} else {
+				say("left %s: not a directory", reqDir)
+			}
+		}
 		do(stateDir, "state", ownedInStateDir)
 	}
 

@@ -31,8 +31,13 @@ func TestRenderGolden(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(files) != 4 {
-			t.Fatalf("%s: %d files, want 4", name, len(files))
+		if len(files) != len(UnitNames) {
+			t.Fatalf("%s: %d files, want %d", name, len(files), len(UnitNames))
+		}
+		for i, f := range files {
+			if f.Name != UnitNames[i] {
+				t.Errorf("%s: file %d is %s, want %s (the order of UnitNames)", name, i, f.Name, UnitNames[i])
+			}
 		}
 		for _, f := range files {
 			golden := filepath.Join("testdata", name, f.Name+".golden")
@@ -159,11 +164,27 @@ func TestRenderWatch(t *testing.T) {
 	if !lines(n)["ExecStart=/usr/local/bin/keepwatch watch --notify --config /etc/keepwatch/keepwatch.yaml"] {
 		t.Error("Notify: no --notify in ExecStart")
 	}
-	// The watch unit is not one of the installed units yet, and a spec that
-	// does not validate renders nothing.
-	for _, n := range UnitNames {
-		if n == WatchService {
-			t.Error("the watch unit is in UnitNames")
+	// The watch unit is one of the installed units: Render returns it as
+	// RenderWatch renders it, whatever Spec.Watch says (install writes the
+	// file either way). A spec that does not validate renders nothing.
+	for _, w := range []bool{false, true} {
+		s := defaultSpec()
+		s.Watch = w
+		files, err := Render(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, rf := range files {
+			if rf.Name == WatchService {
+				found++
+				if !bytes.Equal(rf.Content, f.Content) {
+					t.Errorf("Watch %v: Render's watch unit differs from RenderWatch's", w)
+				}
+			}
+		}
+		if found != 1 {
+			t.Errorf("Watch %v: Render returned the watch unit %d times", w, found)
 		}
 	}
 	bad := defaultSpec()
@@ -315,14 +336,19 @@ func TestRenderLineStructure(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range files {
-		body := strings.ReplaceAll(string(f.Content), "CPUQuota=50%", "") // a percentage, not a specifier
+		body := strings.ReplaceAll(string(f.Content), "CPUQuota="+cpuQuota, "") // a percentage, not a specifier
+		body = strings.ReplaceAll(body, "CPUQuota="+watchCPUQuota, "")
 		if strings.Contains(body, "%") {
 			t.Errorf("%s contains a %% specifier character", f.Name)
 		}
 		if !strings.HasSuffix(f.Name, ".service") {
 			continue
 		}
-		for _, key := range []string{"\nExecStart=", "\nReadWritePaths=", "\n[Service]\n", "\nType=oneshot\n"} {
+		typ := "\nType=oneshot\n"
+		if f.Name == WatchService {
+			typ = "\nType=simple\n"
+		}
+		for _, key := range []string{"\nExecStart=", "\nReadWritePaths=", "\n[Service]\n", typ} {
 			if got := strings.Count(string(f.Content), key); got != 1 {
 				t.Errorf("%s: %q appears %d times, want 1", f.Name, strings.TrimSpace(key), got)
 			}

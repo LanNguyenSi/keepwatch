@@ -37,10 +37,10 @@ adjacent ones stop short.
   nor the placement walk (`internal/install/trustedpath.go:36#"POSIX ACLs and file capabilities are not examined"`)
   reads ACLs, file capabilities or the mount table, so a POSIX ACL or a
   writable bind mount over a checked directory passes
-  (`docs/install.md:137#"bind mounts over a checked directory"`).
+  (`docs/install.md:152#"bind mounts over a checked directory"`).
 - **Trust is a photograph.** The placement walk says who can change a path
   now; it notices no later change, and a failing unit tells nobody until
-  `doctor` or the next run looks   (`docs/install.md:139#"does not notice a change later"`).
+  `doctor` or the next run looks   (`docs/install.md:154#"does not notice a change later"`).
 - **`check` alone trusts fewer ancestors than `install` and `doctor`.** A
   manual run judges `state_dir` itself, not its ancestors; the two commands
   that plan the scheduled root runs do walk them
@@ -131,8 +131,8 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:371#"judged by its existence"`,
-  `internal/doctor/doctor.go:699-704#"does not judge what they change"`).
+  (`docs/install.md:391#"judged by its existence"`,
+  `internal/doctor/doctor.go:700-705#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are
   dropped before anything is refused (`internal/history/history.go:352-353#"until the file fits"`).

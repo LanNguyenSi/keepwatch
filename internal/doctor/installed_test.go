@@ -41,7 +41,13 @@ func withOtherConfig(r *rig, services ...string) *config.Config {
 	return c
 }
 
+// bothServices are the services the timers start. doctor asks systemd about
+// them, and the drift cases that cite their lines are written for them.
 var bothServices = []string{install.CheckService, install.ReportService}
+
+// unitServices are the services whose unit files doctor reads and judges: the
+// two of the timers and the watch service.
+var unitServices = []string{install.CheckService, install.ReportService, install.WatchService}
 
 // The defect this closes: the installed units run with a configuration that is
 // not valid, so every scheduled run exits 3, while the file at the default
@@ -49,7 +55,7 @@ var bothServices = []string{install.CheckService, install.ReportService}
 // "no problems". It examines what the units run with.
 func TestDoctorJudgesTheConfigurationOfTheInstalledUnits(t *testing.T) {
 	r := newRig(t)
-	withOtherConfig(r, bothServices...)
+	withOtherConfig(r, unitServices...)
 	r.cfgErrs[otherCfg] = config.Errors{{File: otherCfg, Line: 1, Msg: `unknown key "nonsense"`}}
 	rep := r.run()
 	if !has(rep, doctor.Problem, "config", otherCfg+":1", "nonsense") {
@@ -91,7 +97,7 @@ func TestDoctorConfigurationChoice(t *testing.T) {
 	})
 	t.Run("a timer does not choose", func(t *testing.T) {
 		r := newRig(t)
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			r.fs.Remove(unitFile(s))
 		}
 		r.fs.AddFile(unitFile(install.CheckTimer), 0o644, 0, "# keepwatch-managed-unit: x\nExecStart=/usr/local/bin/keepwatch check --config /srv/timer.yaml\n")
@@ -131,18 +137,18 @@ func TestDoctorConfigurationChoice(t *testing.T) {
 func TestDoctorWithAConfigTheUnitsDoNotUse(t *testing.T) {
 	t.Run("the file of the units is valid: only the mismatch", func(t *testing.T) {
 		r := newRig(t)
-		withOtherConfig(r, bothServices...)
+		withOtherConfig(r, unitServices...)
 		r.configPath = cfgPath
 		rep := r.run()
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			if !has(rep, doctor.Problem, "units", unitFile(s), "runs with --config "+otherCfg, "examined "+cfgPath+" (given with --config)") {
 				t.Errorf("%s:\n%s", s, dump(rep))
 			}
 		}
 		// ReadWritePaths and --notify are compared with the file of the unit,
 		// not with the one given: they agree, so nothing more is said.
-		if rep.Problems() != 2 {
-			t.Errorf("want exactly the two mismatches:\n%s", dump(rep))
+		if rep.Problems() != len(unitServices) {
+			t.Errorf("want exactly one mismatch per service:\n%s", dump(rep))
 		}
 		// One load per file, however many services use it.
 		if !reflect.DeepEqual(r.loaded, []string{cfgPath, otherCfg}) {
@@ -151,11 +157,11 @@ func TestDoctorWithAConfigTheUnitsDoNotUse(t *testing.T) {
 	})
 	t.Run("the file of the units is invalid", func(t *testing.T) {
 		r := newRig(t)
-		withOtherConfig(r, bothServices...)
+		withOtherConfig(r, unitServices...)
 		r.cfgErrs[otherCfg] = config.Errors{{File: otherCfg, Line: 7, Msg: "bad"}, {File: otherCfg, Line: 9, Msg: "worse"}}
 		r.configPath = cfgPath
 		rep := r.run()
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			for _, line := range []string{otherCfg + ":7: bad", otherCfg + ":9: worse"} {
 				if !has(rep, doctor.Problem, "units", unitFile(s), "runs with --config "+otherCfg+", which is not valid", "exits 3", line) {
 					t.Errorf("%s %s:\n%s", s, line, dump(rep))
@@ -181,11 +187,11 @@ func TestDoctorWithAConfigTheUnitsDoNotUse(t *testing.T) {
 	})
 	t.Run("the file of the units lies where the sandbox hides it", func(t *testing.T) {
 		r := newRig(t)
-		c := withOtherConfig(r, bothServices...)
+		c := withOtherConfig(r, unitServices...)
 		c.Notify.Ntfy.TokenFile = "/tmp/kwtok/ntfy.token"
 		r.configPath = cfgPath
 		rep := r.run()
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			if !has(rep, doctor.Problem, "units", unitFile(s)+": the directory of notify.ntfy.token_file /tmp/kwtok is under /tmp") {
 				t.Errorf("%s:\n%s", s, dump(rep))
 			}
@@ -193,7 +199,7 @@ func TestDoctorWithAConfigTheUnitsDoNotUse(t *testing.T) {
 	})
 	t.Run("ReadWritePaths and --notify are compared with the file of the unit", func(t *testing.T) {
 		r := newRig(t)
-		c := withOtherConfig(r, bothServices...)
+		c := withOtherConfig(r, unitServices...)
 		c.StateDir = "/srv/kw/state2"
 		c.Notify.Ntfy = nil
 		r.fs.AddDir("/srv/kw/state2", 0o700, 0)
@@ -235,7 +241,7 @@ func TestDoctorServicesWithDifferentConfigurations(t *testing.T) {
 func TestDoctorUnitWithAnUncleanConfigPath(t *testing.T) {
 	for _, bad := range []string{"kw.yaml", "/etc/keepwatch/../keepwatch/keepwatch.yaml", "/etc//keepwatch/keepwatch.yaml"} {
 		r := newRig(t)
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			editUnit(r, s, "--config "+cfgPath, "--config "+bad)
 		}
 		rep := r.run()
@@ -262,7 +268,7 @@ func TestDoctorEscapesWhatReachesTheOutput(t *testing.T) {
 	const esc = "\x1b"
 	t.Run("a unit file value with an ESC byte", func(t *testing.T) {
 		r := newRig(t)
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			editUnit(r, s, "ReadWritePaths="+stateDir, "ReadWritePaths="+stateDir+esc+"x")
 		}
 		rep := r.run()
@@ -281,7 +287,7 @@ func TestDoctorEscapesWhatReachesTheOutput(t *testing.T) {
 	t.Run("an unclean --config path with an ESC and a backslash", func(t *testing.T) {
 		r := newRig(t)
 		bad := "esc" + esc + `bs\.yaml`
-		for _, s := range bothServices {
+		for _, s := range unitServices {
 			editUnit(r, s, "--config "+cfgPath, "--config "+bad)
 		}
 		rep := r.run()
@@ -308,8 +314,8 @@ func TestDoctorEscapesWhatReachesTheOutput(t *testing.T) {
 				t.Errorf("the backslash is escaped twice:\n%q", l)
 			}
 		}
-		if n != 2 {
-			t.Errorf("%d lines name the unclean path, want 2:\n%q", n, out)
+		if n != len(unitServices) {
+			t.Errorf("%d lines name the unclean path, want one per service:\n%q", n, out)
 		}
 		safeReport(t, rep)
 	})
@@ -388,7 +394,7 @@ func TestDoctorPlacement(t *testing.T) {
 			r.cfg.StateDir = "/etc/keepwatch/state"
 		}, "config", []string{"the configuration directory /etc/keepwatch cannot be trusted"}, false},
 		{"binary under /dev in a hand-edited unit", func(r *rig) {
-			for _, s := range bothServices {
+			for _, s := range unitServices {
 				editUnit(r, s, "ExecStart=/usr/local/bin/keepwatch", "ExecStart=/dev/kw/keepwatch")
 			}
 		}, "units", []string{unitFile(install.ReportService) + ": the keepwatch binary /dev/kw/keepwatch is under /dev", "PrivateDevices=yes", "the scheduled run cannot start"}, true},
