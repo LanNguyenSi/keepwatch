@@ -103,31 +103,70 @@ func newWatchFix(t *testing.T, extra string) *watchFix {
 	return w
 }
 
+// syncBuffer is a buffer that the command writes while a test reads it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
 // run runs `keepwatch watch` with ctx as the signal context.
 func (w *watchFix) run(ctx context.Context, args ...string) (int, string, string) {
 	w.t.Helper()
+	var errb syncBuffer
+	code, out := w.runWith(ctx, &errb, args...)
+	return code, out, errb.String()
+}
+
+func (w *watchFix) runWith(ctx context.Context, errb *syncBuffer, args ...string) (int, string) {
 	e := w.env
 	e.ctx = ctx
-	var out, errb bytes.Buffer
-	code := dispatch(e, append([]string{"watch", "--config", w.cfgPath}, args...), &out, &errb)
-	return code, out.String(), errb.String()
+	var out bytes.Buffer
+	code := dispatch(e, append([]string{"watch", "--config", w.cfgPath}, args...), &out, errb)
+	return code, out.String()
 }
 
 // runUntilStarted runs the command and cancels its context ("a signal")
-// once the daemon streams, or after a timeout.
-func (w *watchFix) runUntilStarted(args ...string) (int, string, string) {
+// once the daemon streams, or after a timeout. onStarted, when not nil,
+// runs while the daemon streams, before the cancel, with the stderr
+// written so far. The helper goroutine ends before runUntilStarted
+// returns.
+func (w *watchFix) runUntilStarted(onStarted func(stderr string), args ...string) (int, string, string) {
 	w.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var errb syncBuffer
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
+		defer cancel()
 		select {
 		case <-w.streamer.started:
+			if onStarted != nil {
+				onStarted(errb.String())
+			}
+		case <-done:
 		case <-time.After(10 * time.Second):
 			w.t.Error("the daemon did not stream within 10s")
 		}
-		cancel()
 	}()
-	return w.run(ctx, args...)
+	code, out := w.runWith(ctx, &errb, args...)
+	close(done)
+	wg.Wait()
+	return code, out, errb.String()
 }
 
 // bounded is the context of a run that should end by itself: it is
@@ -192,7 +231,7 @@ func tornAudit(t *testing.T, dir string) []byte {
 func TestWatchStopsCleanlyWithoutNotifier(t *testing.T) {
 	w := newWatchFix(t, watchOn)
 	inj := captureAssemble(t)
-	code, stdout, stderr := w.runUntilStarted()
+	code, stdout, stderr := w.runUntilStarted(nil)
 	if code != ExitOK || stdout != "" || stderr != "" {
 		t.Fatalf("exit = %d stdout = %q stderr = %q, want 0 and no output", code, stdout, stderr)
 	}
@@ -225,15 +264,22 @@ func TestWatchNotifyRunsTheWorker(t *testing.T) {
 	inj := captureAssemble(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
+		defer cancel()
 		select {
 		case <-rec.got:
+		case <-done:
 		case <-time.After(10 * time.Second):
 			t.Error("nothing was sent within 10s")
 		}
-		cancel()
 	}()
 	code, _, stderr := w.run(ctx, "--notify")
+	close(done)
+	wg.Wait()
 	if code != ExitOK {
 		t.Fatalf("exit = %d stderr = %q", code, stderr)
 	}
@@ -376,7 +422,7 @@ func TestWatchCloseErrorIsReported(t *testing.T) {
 	boom := errors.New("close failed")
 	w := newWatchFix(t, watchOn)
 	closes := countClose(t, boom)
-	code, _, stderr := w.runUntilStarted()
+	code, _, stderr := w.runUntilStarted(nil)
 	if code != ExitError || !strings.Contains(stderr, "closing: close failed") || *closes != 1 {
 		t.Fatalf("exit = %d stderr = %q closes = %d, want 1 with the close error", code, stderr, *closes)
 	}
@@ -395,12 +441,66 @@ func TestWatchReportsDroppedKeys(t *testing.T) {
 	long := strings.Repeat("u", 65)
 	keys := "authorized_keys:\n  expected:\n    \"bad\\auser\": [\"SHA256:" + strings.Repeat("A", 43) + "\"]\n    " + long + ": [\"SHA256:" + strings.Repeat("B", 43) + "\"]\n"
 	w := newWatchFix(t, watchOn+keys)
-	code, _, stderr := w.runUntilStarted()
+	var early string
+	code, _, stderr := w.runUntilStarted(func(s string) { early = s })
 	want := `keepwatch watch: warning: authorized_keys.expected: user "bad\x07user" is not a usable user name, its 1 keys are not known to the login rule` + "\n" +
 		`keepwatch watch: warning: authorized_keys.expected: user "` + long + `" is not a usable user name, its 1 keys are not known to the login rule` + "\n"
 	if code != ExitOK || stderr != want {
 		t.Fatalf("exit = %d stderr:\n%s\nwant:\n%s", code, stderr, want)
 	}
+	if early != want {
+		t.Errorf("stderr when the daemon started streaming:\n%s\nwant the warnings before the run:\n%s", early, want)
+	}
+}
+
+// The command escapes each Dropped entry itself, whatever the library put
+// in it: a raw escape sequence and a newline stay on one visible line.
+func TestWatchEscapesDroppedEntries(t *testing.T) {
+	w := newWatchFix(t, watchOn)
+	assembleWatch = func(cfg *config.Config, dir string, in watch.Injections) (*watch.Assembly, error) {
+		a, err := watch.Assemble(cfg, dir, in)
+		if err == nil {
+			a.Dropped = append(a.Dropped, "x\x1b[2Jy\nz")
+		}
+		return a, err
+	}
+	t.Cleanup(func() { assembleWatch = watch.Assemble })
+	code, _, stderr := w.runUntilStarted(nil)
+	if want := `keepwatch watch: warning: x\x1b[2Jy\nz` + "\n"; code != ExitOK || stderr != want {
+		t.Fatalf("exit = %d stderr = %q, want %q", code, stderr, want)
+	}
+}
+
+// The lock of state_dir is held while the daemon streams and still inside
+// Close; it is free once the command returned.
+func TestWatchHoldsTheLockUntilClose(t *testing.T) {
+	w := newWatchFix(t, watchOn)
+	held := func(where string) {
+		l, err := lockfile.Acquire(w.stateDir)
+		switch {
+		case err == nil:
+			l.Release()
+			t.Errorf("%s: the lock of state_dir is free", where)
+		case !errors.Is(err, lockfile.ErrLocked):
+			t.Errorf("%s: %v, want ErrLocked", where, err)
+		}
+	}
+	inClose := false
+	closeAssembly = func(a *watch.Assembly) error {
+		inClose = true
+		held("in Close")
+		return a.Close()
+	}
+	t.Cleanup(func() { closeAssembly = (*watch.Assembly).Close })
+	code, _, stderr := w.runUntilStarted(func(string) { held("while streaming") })
+	if code != ExitOK || !inClose {
+		t.Fatalf("exit = %d close ran = %t stderr = %q", code, inClose, stderr)
+	}
+	l, err := lockfile.Acquire(w.stateDir)
+	if err != nil {
+		t.Fatalf("the lock was not released: %v", err)
+	}
+	l.Release()
 }
 
 // The real command streams through execx.Real, and that streamer allows
@@ -480,6 +580,10 @@ func TestWatchSecondSignalDoesNotSkipClose(t *testing.T) {
 	w := newWatchFix(t, watchOn)
 	e, stop := prodEnv()
 	defer stop()
+	// The test can end the run itself if no signal gets through.
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	e.ctx = ctx
 	e.streamer = w.streamer
 	inClose, proceed := make(chan struct{}), make(chan struct{})
 	closed := false
@@ -494,30 +598,55 @@ func TestWatchSecondSignalDoesNotSkipClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		select {
-		case <-w.streamer.started:
-		case <-time.After(10 * time.Second):
-			t.Error("the daemon did not stream within 10s")
-			close(proceed)
+	// SIGTERM is sent only while the handler of prodEnv is registered:
+	// finished is set under mu before stop runs.
+	var mu sync.Mutex
+	finished := false
+	sigterm := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if finished {
 			return
 		}
 		if err := self.Signal(syscall.SIGTERM); err != nil {
 			t.Error(err)
 		}
+	}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer close(proceed)
+		select {
+		case <-w.streamer.started:
+		case <-done:
+			return
+		case <-time.After(10 * time.Second):
+			t.Error("the daemon did not stream within 10s")
+			cancel()
+			return
+		}
+		sigterm()
 		select {
 		case <-inClose:
+		case <-done:
+			return
 		case <-time.After(10 * time.Second):
 			t.Error("Close was not reached within 10s")
+			return
 		}
-		if err := self.Signal(syscall.SIGTERM); err != nil {
-			t.Error(err)
-		}
+		sigterm()
 		time.Sleep(50 * time.Millisecond) // let a lost second signal act
-		close(proceed)
 	}()
-	var out, errb bytes.Buffer
+	var out bytes.Buffer
+	var errb syncBuffer
 	code := dispatch(e, []string{"watch", "--config", w.cfgPath}, &out, &errb)
+	close(done)
+	wg.Wait()
+	mu.Lock()
+	finished = true
+	mu.Unlock()
 	if code != ExitOK || !closed {
 		t.Fatalf("exit = %d closed = %t stderr = %q", code, closed, errb.String())
 	}
