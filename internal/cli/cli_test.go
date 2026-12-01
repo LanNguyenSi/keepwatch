@@ -31,7 +31,7 @@ func TestNoArgsExits2(t *testing.T) {
 }
 
 func TestBadFlagExits2(t *testing.T) {
-	for _, args := range [][]string{{"check", "--nope"}, {"version", "--nope"}, {"config", "check", "--nope"}, {"check", "extra"}} {
+	for _, args := range [][]string{{"check", "--nope"}, {"version", "--nope"}, {"config", "check", "--nope"}, {"check", "extra"}, {"watch", "--nope"}, {"watch", "extra"}} {
 		if code, _, stderr := run(args...); code != 2 || stderr == "" {
 			t.Errorf("%v: exit = %d stderr = %q, want 2 with message", args, code, stderr)
 		}
@@ -77,16 +77,23 @@ func TestHelpListsCommands(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%s: exit = %d", h, code)
 		}
+		at := 0
 		for _, c := range commands {
-			if !strings.Contains(stdout, c.name) {
-				t.Errorf("%s: help lacks %q", h, c.name)
+			i := strings.Index(stdout[at:], "  "+c.name+" ")
+			if i < 0 {
+				t.Errorf("%s: help lacks %q after the commands before it", h, c.name)
+				continue
 			}
+			at += i + 1
+		}
+		if !strings.Contains(stdout, "  check      run the checks and report findings\n  watch      follow the journal") {
+			t.Errorf("%s: watch does not follow check:\n%s", h, stdout)
 		}
 	}
 }
 
 func TestHelpFlagOnSubcommandIsQuiet(t *testing.T) {
-	for _, args := range [][]string{{"check", "-h"}, {"config", "check", "-h"}, {"version", "-h"}} {
+	for _, args := range [][]string{{"check", "-h"}, {"watch", "-h"}, {"config", "check", "-h"}, {"version", "-h"}} {
 		code, stdout, stderr := run(args...)
 		if code != 0 || stderr != "" || !strings.Contains(stdout, "Usage: keepwatch") {
 			t.Errorf("%v: exit=%d stdout=%q stderr=%q", args, code, stdout, stderr)

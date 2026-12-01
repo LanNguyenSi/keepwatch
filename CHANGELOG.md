@@ -8,6 +8,18 @@ report.
 
 ## [Unreleased]
 
+### Added
+
+- `keepwatch watch --config FILE [--notify]` runs the watch daemon: it takes
+  the lock of `state_dir` (a second instance exits 1 and never touches the
+  audit log), follows the journal with `journalctl` as its only allowed
+  program, and with `--notify` sends notifications to `notify.ntfy`. It
+  needs `watch.enabled: true`. SIGTERM or SIGINT stop it with exit 0;
+  a daemon that stops on an error exits 1, and an unusable configuration,
+  state directory or audit log exits 3, so `Restart=on-failure` starts it
+  again only after a failure. Entries of `authorized_keys.expected` the
+  login rule cannot use are told on stderr at start.
+
 ### Security
 
 - The watch daemon's set-aside of an untrusted login baseline no longer
