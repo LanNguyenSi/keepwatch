@@ -54,18 +54,18 @@ world-writable. Two cross-file contrasts give the rule its teeth:
 parent while missing (`internal/install/placement.go:190-196#"path.Dir(e.Path), KindDir"`),
 and `install` re-runs the whole placement check right after creating
 `state_dir`, before anything depends on it
-(`internal/install/install.go:188-190#"CheckPlacement(d.FS, Manifest(o.paths()))"`).
+(`internal/install/install.go:190-192#"CheckPlacement(d.FS, Manifest(o.paths()))"`).
 Ordering within install is fixed: refusal before any write
 (`internal/install/install.go:115#"CheckPlacement(fsys, Manifest(o.paths()))"`),
 then the write probe
-(`internal/install/install.go:201#"WriteProbe(d.FS, o.Spec.StateDir)"`),
+(`internal/install/install.go:203#"WriteProbe(d.FS, o.Spec.StateDir)"`),
 which is the same one file `doctor` probes (`internal/install/stateprobe.go:9-10#"one file is created and removed"`),
 so the two can never disagree about a read-only file system. `doctor` skips
 the probe exactly when placement already blocked the directory, so it never
 writes through a path it cannot vouch for
 (`internal/doctor/doctor.go:232-234#"install.Blocks(main.placement"`), and it
 judges an installed unit's `ExecStart` program with the same manifest
-(`internal/doctor/doctor.go:582#"install.Paths{Binary: in.Binary}"`). Both
+(`internal/doctor/doctor.go:583#"install.Paths{Binary: in.Binary}"`). Both
 commands print the identical sentence, because both print
 `PlacementProblem.Error()` verbatim
 (`internal/install/placement.go:111#"install and doctor both print exactly"`).
@@ -73,17 +73,17 @@ commands print the identical sentence, because both print
 **The table, pinned twice.** `sandboxPaths` maps each forbidden place to the
 unit option that removes it, or to a reason no option owns (kernel file
 systems, tmpfs a reboot empties)
-(`internal/install/units.go:292#"var sandboxPaths"`); within the table the
-most specific path wins (`internal/install/units.go:332-333#"longest path"`).
+(`internal/install/units.go:298#"var sandboxPaths"`); within the table the
+most specific path wins (`internal/install/units.go:338-339#"longest path"`).
 The table is text-matching, so it is only right because the walk refuses any
 symlink in the path first. Two tests hold it honest from opposite sides:
 `TestSandboxPathsFollowTheHardening` binds every entry to a line of
 `serviceHardening` (the check and report services) or `watchHardening` (the
-watch service, which shares the sandbox lines and is not installed yet) in
+watch service, which shares the sandbox lines) in
 both directions (an option that hides paths needs an
 entry, an entry needs an option that is actually set)
-(`internal/install/units_test.go:550#"func TestSandboxPathsFollowTheHardening"`,
-`internal/install/units.go:422#"serviceHardening = "`), and
+(`internal/install/units_test.go:576#"func TestSandboxPathsFollowTheHardening"`,
+`internal/install/units.go:428#"serviceHardening = "`), and
 `TestSandboxPathsFollowTheMeasuredSandbox` binds it to what a real sandbox
 was measured to hide in `test/systemd/`, also both directions
 (`internal/install/measured_test.go:114#"func TestSandboxPathsFollowTheMeasuredSandbox"`).

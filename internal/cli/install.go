@@ -98,10 +98,12 @@ type confInfo struct {
 	notify bool
 	// tokenFile is notify.ntfy.token_file, empty when there is none.
 	tokenFile string
+	// watch is watch.enabled: install starts the watch service only then.
+	watch bool
 }
 
 // readConfig reads state_dir, whether notify.ntfy is configured and its
-// token_file.
+// token_file, and watch.enabled.
 func readConfig(h hostOps, path string) (confInfo, error) {
 	if _, serr := h.fs.Lstat(path); serr != nil {
 		if errors.Is(serr, os.ErrNotExist) {
@@ -113,7 +115,7 @@ func readConfig(h hostOps, path string) (confInfo, error) {
 	if err != nil {
 		return confInfo{found: true}, err
 	}
-	ci := confInfo{stateDir: filepath.Clean(cfg.StateDir), found: true}
+	ci := confInfo{stateDir: filepath.Clean(cfg.StateDir), found: true, watch: cfg.Watch.Enabled}
 	if n := cfg.Notify.Ntfy; n != nil {
 		ci.notify, ci.tokenFile = true, n.TokenFile
 	}
@@ -171,7 +173,7 @@ func runInstall(e env, args []string, stdout, stderr io.Writer) int {
 		printConfigErr(stderr, "install", err)
 		return ExitUsage
 	}
-	spec := install.Spec{Binary: exe, ConfigPath: path, StateDir: ci.stateDir, Notify: ci.notify, Interval: interval, Weekly: weekly}
+	spec := install.Spec{Binary: exe, ConfigPath: path, StateDir: ci.stateDir, Notify: ci.notify, Interval: interval, Weekly: weekly, Watch: ci.watch}
 	opts := install.InstallOptions{Spec: spec, DryRun: dryRun, ConfigFound: ci.found, TokenFile: ci.tokenFile}
 
 	if printOnly {
@@ -201,7 +203,7 @@ func runUninstall(e env, args []string, stdout, stderr io.Writer) int {
 	if code, done := parse("uninstall", args, stdout, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&cfgPath, "config", "", "main configuration file, used to find what --purge removes (default "+config.DefaultPath+")")
 		fs.BoolVar(&dryRun, "dry-run", false, "list the files and commands, change nothing")
-		fs.BoolVar(&purge, "purge", false, "also remove keepwatch's configuration and state")
+		fs.BoolVar(&purge, "purge", false, "also remove keepwatch's configuration and state: the files of the scheduled runs and of the watch service (incidents, audit log, journal cursor, login baseline, requests and lock) in state_dir")
 	}); done {
 		return code
 	}
