@@ -1463,3 +1463,422 @@ func TestLinkNewnameVanishesAfterLink(t *testing.T) {
 		t.Fatalf("Link: %v, want fs.ErrNotExist and not ErrUntrusted", err)
 	}
 }
+
+// moveAway renames the held directory away and puts a directory of decoys with
+// the given names at its path, so that a method that addressed the path (not
+// the held directory) would act on the decoys. It returns the new place of
+// the held directory.
+func moveAway(t *testing.T, p string, decoys ...string) string {
+	t.Helper()
+	moved := p + "-moved"
+	if err := os.Rename(p, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range decoys {
+		if err := os.WriteFile(filepath.Join(p, n), []byte("decoy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return moved
+}
+
+func TestOpenSelfListsInChunksAndStopsAtABound(t *testing.T) {
+	d, p := newDir(t)
+	const total = 25
+	want := map[string]bool{}
+	for i := 0; i < total; i++ {
+		n := "f" + string(rune('a'+i))
+		if err := os.WriteFile(filepath.Join(p, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want[n] = true
+	}
+	// A dot-name and a directory are entries too.
+	for _, n := range []string{".stray"} {
+		if err := os.WriteFile(filepath.Join(p, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want[n] = true
+	}
+	if err := os.Mkdir(filepath.Join(p, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want["sub"] = true
+
+	f, err := d.OpenSelf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	got := map[string]bool{}
+	chunks := 0
+	for {
+		ents, err := f.ReadDir(7)
+		if len(ents) > 7 {
+			t.Fatalf("a chunk of %d entries, want at most 7", len(ents))
+		}
+		if len(ents) > 0 {
+			chunks++
+		}
+		for _, e := range ents {
+			if got[e.Name()] {
+				t.Fatalf("%s listed twice", e.Name())
+			}
+			got[e.Name()] = true
+		}
+		if err != nil {
+			break
+		}
+	}
+	if chunks < 4 || len(got) != len(want) {
+		t.Fatalf("%d chunks, %d entries; want at least 4 chunks and %d entries", chunks, len(got), len(want))
+	}
+	for n := range want {
+		if !got[n] {
+			t.Errorf("%s not listed", n)
+		}
+	}
+	// The bound is the caller's: reading one chunk leaves the rest unread.
+	g, err := d.OpenSelf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	if ents, err := g.ReadDir(3); err != nil || len(ents) != 3 {
+		t.Fatalf("first chunk: %d entries, %v; want 3", len(ents), err)
+	}
+}
+
+func TestOpenSelfListsTheHeldDirectory(t *testing.T) {
+	d, p := newDir(t)
+	if err := os.WriteFile(filepath.Join(p, "held"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moveAway(t, p, "decoy1", "decoy2", "decoy3")
+	f, err := d.OpenSelf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(-1)
+	if err != nil || len(names) != 1 || names[0] != "held" {
+		t.Fatalf("listed %v, %v; want the held directory's one entry", names, err)
+	}
+}
+
+func TestLstat(t *testing.T) {
+	d, p := newDir(t)
+	if err := d.WriteAtomic("a", []byte("x"), 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, ".stray"), []byte("xy"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a", filepath.Join(p, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(p, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		kind fs.FileMode
+		perm fs.FileMode
+	}{
+		{"a", 0, 0o600},
+		{".stray", 0, 0o640},
+		{"link", fs.ModeSymlink, 0},
+		{"sub", fs.ModeDir, 0o700},
+	}
+	for _, c := range cases {
+		fi, err := d.Lstat(c.name)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if fi.Mode().Type() != c.kind {
+			t.Errorf("%s: type %s, want %s", c.name, fi.Mode().Type(), c.kind)
+		}
+		if c.kind == 0 && fi.Mode().Perm() != c.perm {
+			t.Errorf("%s: mode %o, want %o", c.name, fi.Mode().Perm(), c.perm)
+		}
+	}
+	// A missing name is ErrNotExist.
+	if _, err := d.Lstat("nope"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing: %v, want ErrNotExist", err)
+	}
+	// A dangling link is reported as a link, not as missing.
+	if err := os.Symlink("gone", filepath.Join(p, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := d.Lstat("dangling"); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("dangling: %v %v, want a link", fi, err)
+	}
+}
+
+func TestLstatAndRemoveAllNameRule(t *testing.T) {
+	d, p := newDir(t)
+	if err := os.WriteFile(filepath.Join(p, ".stray"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, `a\b`), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(p, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, "sub", "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"", ".", "..", "a/b", "sub/x", "../state", "/abs", "a\x00b", "sub/"} {
+		if _, err := d.Lstat(n); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("Lstat(%q): %v, want ErrInvalidName", n, err)
+		}
+		if err := d.RemoveAll(n); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("RemoveAll(%q): %v, want ErrInvalidName", n, err)
+		}
+	}
+	if got := entries(t, p); len(got) != 3 {
+		t.Fatalf("a refused name removed something: %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(p, "sub", "x")); err != nil {
+		t.Fatalf("sub/x: %v", err)
+	}
+	// Accepted: a dot-name, a name with a backslash, a name that only starts
+	// with dots.
+	if err := os.WriteFile(filepath.Join(p, "..x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{".stray", `a\b`, "..x"} {
+		if _, err := d.Lstat(n); err != nil {
+			t.Errorf("Lstat(%q): %v", n, err)
+		}
+		if err := d.RemoveAll(n); err != nil {
+			t.Errorf("RemoveAll(%q): %v", n, err)
+		}
+		if _, err := os.Lstat(filepath.Join(p, n)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%q still there: %v", n, err)
+		}
+	}
+}
+
+func TestRemoveAll(t *testing.T) {
+	d, p := newDir(t)
+	outside := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(outside, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write := func(n string) {
+		if err := os.WriteFile(filepath.Join(p, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("file")
+	if err := os.Mkdir(filepath.Join(p, "empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(p, "full", "deeper"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"full/a", "full/deeper/b"} {
+		write(n)
+	}
+	if err := os.Symlink(outside, filepath.Join(p, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"file", "empty", "full", "link"} {
+		if err := d.RemoveAll(n); err != nil {
+			t.Errorf("RemoveAll(%s): %v", n, err)
+		}
+		if _, err := os.Lstat(filepath.Join(p, n)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s still there: %v", n, err)
+		}
+	}
+	// The link itself went, not its target.
+	if b, err := os.ReadFile(outside); err != nil || string(b) != "keep" {
+		t.Fatalf("the link's target: %q %v, want it kept", b, err)
+	}
+	// A missing entry is success, as is a repeated call.
+	for i := 0; i < 2; i++ {
+		if err := d.RemoveAll("file"); err != nil {
+			t.Fatalf("RemoveAll of a missing entry: %v", err)
+		}
+	}
+}
+
+func TestRemoveAllDoesNotFollowADirectoryLink(t *testing.T) {
+	d, p := newDir(t)
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "inside"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(p, "dirlink")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RemoveAll("dirlink"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(other, "inside")); err != nil || string(b) != "keep" {
+		t.Fatalf("the linked directory's content: %q %v, want it kept", b, err)
+	}
+}
+
+func TestLstatAndRemoveAllUseTheHeldDirectory(t *testing.T) {
+	d, p := newDir(t)
+	for _, n := range []string{"a", ".stray"} {
+		if err := os.WriteFile(filepath.Join(p, n), []byte("held"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moved := moveAway(t, p, "a", ".stray", "only-in-decoys")
+	// Lstat sees the held directory's file: its size is that of "held".
+	if fi, err := d.Lstat("a"); err != nil || fi.Size() != int64(len("held")) {
+		t.Fatalf("Lstat(a): %v %v, want the held file (4 bytes, the decoy has 5)", fi, err)
+	}
+	if _, err := d.Lstat("only-in-decoys"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat of a name only the decoy directory has: %v, want ErrNotExist", err)
+	}
+	if err := d.RemoveAll("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RemoveAll(".stray"); err != nil {
+		t.Fatal(err)
+	}
+	if got := entries(t, moved); len(got) != 0 {
+		t.Fatalf("held directory has %v, want it emptied", got)
+	}
+	if got := entries(t, p); len(got) != 3 {
+		t.Fatalf("decoy directory has %v, want it unchanged", got)
+	}
+	// A removal of a name that exists only in the decoy directory is a no-op.
+	if err := d.RemoveAll("only-in-decoys"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(p, "only-in-decoys")); err != nil {
+		t.Fatalf("the decoy file was removed: %v", err)
+	}
+}
+
+func TestReadCappedInfo(t *testing.T) {
+	d, p := newDir(t)
+	if err := d.WriteAtomic("a", []byte("hello"), 100); err != nil {
+		t.Fatal(err)
+	}
+	b, fi, err := d.ReadCappedInfo("a", 100)
+	if err != nil || string(b) != "hello" {
+		t.Fatalf("got %q, %v", b, err)
+	}
+	if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || fi.Size() != 5 {
+		t.Fatalf("info: mode %s size %d, want a regular 0600 file of 5 bytes", fi.Mode(), fi.Size())
+	}
+	// A mode bit that ReadCapped tolerates is visible in the info.
+	if err := os.Chmod(filepath.Join(p, "a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, fi, err = d.ReadCappedInfo("a", 100); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %v, %v; want 0644 reported", fi, err)
+	}
+	// No info goes with an error.
+	for name, call := range map[string]func() ([]byte, fs.FileInfo, error){
+		"missing":      func() ([]byte, fs.FileInfo, error) { return d.ReadCappedInfo("nope", 100) },
+		"too large":    func() ([]byte, fs.FileInfo, error) { return d.ReadCappedInfo("a", 3) },
+		"invalid name": func() ([]byte, fs.FileInfo, error) { return d.ReadCappedInfo(".a", 100) },
+		"bad max":      func() ([]byte, fs.FileInfo, error) { return d.ReadCappedInfo("a", -1) },
+	} {
+		b, fi, err := call()
+		if err == nil || b != nil || fi != nil {
+			t.Errorf("%s: got %q %v %v, want only an error", name, b, fi, err)
+		}
+	}
+}
+
+// A file replaced between the look and the open is described as the file that
+// was opened and read.
+func TestReadCappedInfoDescribesTheOpenedFile(t *testing.T) {
+	d, p := newDir(t)
+	if err := d.WriteAtomic("a", []byte("old"), 100); err != nil {
+		t.Fatal(err)
+	}
+	swapped := false
+	d.hooks.beforeOpen = func() {
+		if swapped {
+			return
+		}
+		swapped = true
+		if err := os.Remove(filepath.Join(p, "a")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "a"), []byte("newer content"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, fi, err := d.ReadCappedInfo("a", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "newer content" || fi.Size() != int64(len(b)) || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("got %q with size %d mode %o; want the replaced file's bytes and its own info", b, fi.Size(), fi.Mode().Perm())
+	}
+}
+
+func TestReadCappedInfoUsesTheHeldDirectory(t *testing.T) {
+	d, p := newDir(t)
+	if err := d.WriteAtomic("a", []byte("held"), 100); err != nil {
+		t.Fatal(err)
+	}
+	moveAway(t, p, "a")
+	b, fi, err := d.ReadCappedInfo("a", 100)
+	if err != nil || string(b) != "held" || fi.Size() != 4 {
+		t.Fatalf("got %q %v %v, want the held directory's file", b, fi, err)
+	}
+}
+
+// ReadCapped keeps its behaviour on top of ReadCappedInfo.
+func TestReadCappedStillReturnsBytesOnly(t *testing.T) {
+	d, _ := newDir(t)
+	if err := d.WriteAtomic("a", []byte("hello"), 100); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := d.ReadCapped("a", 100); err != nil || string(b) != "hello" {
+		t.Fatalf("got %q, %v", b, err)
+	}
+	if _, err := d.ReadCapped("a", 3); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("got %v, want ErrTooLarge", err)
+	}
+}
+
+// The info is that of the file that was opened and read, not of whatever the
+// name holds after the read: a file with another mode and size is renamed over
+// the name once the opened file has been stat-ed.
+func TestReadCappedInfoIsNotTheNameAfterTheRead(t *testing.T) {
+	d, p := newDir(t)
+	if err := d.WriteAtomic("a", []byte("first"), 100); err != nil {
+		t.Fatal(err)
+	}
+	swapped := false
+	d.hooks.afterStat = func() {
+		if swapped {
+			return
+		}
+		swapped = true
+		repl := filepath.Join(p, "repl")
+		if err := os.WriteFile(repl, []byte("a much longer replacement"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(repl, filepath.Join(p, "a")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, fi, err := d.ReadCappedInfo("a", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !swapped {
+		t.Fatal("the hook did not run")
+	}
+	if string(b) != "first" || fi.Size() != 5 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("got %q with size %d mode %o; want the opened file's bytes, size 5 and mode 600", b, fi.Size(), fi.Mode().Perm())
+	}
+}

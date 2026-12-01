@@ -31,12 +31,18 @@
 // are mode bits and owner only (ACLs and capabilities are not examined, the
 // known limit of the securefile package).
 //
-// The strict "no bit beyond 0600" rule is a first-look check on the entry as
-// listed: a file swapped in between that look and the open is not held to it.
+// The strict "no bit beyond 0600" rule is applied twice: to the look at the
+// entry as listed, and again to the info of the file that is opened and read,
+// so a file that was chmod-ed between the look and the open is held to it too.
 // What the open enforces (through securefile) is the type (regular file), the
 // owner (uid 0 or the running user) and that group and other cannot write; the
-// size is capped again while reading. The content is untrusted anyway, so a
-// swapped-in file gains nothing beyond what its owner could have written.
+// size is capped again while reading. A file swapped in after the first look
+// is therefore judged by the same rules as the one it replaced.
+//
+// Everything one call does (listing, looking, reading, writing, removing)
+// goes through the one securefile directory that passed the checks, never
+// through the path again, so renaming or replacing the requests directory
+// after it was opened does not redirect any of it.
 //
 // # Delivery
 //
@@ -292,16 +298,18 @@ var (
 	// afterList runs between listing the names and looking at them (in Pending
 	// and in SweepTemp).
 	afterList = func() {}
-	// afterDirOpen runs between the trust check of the requests directory and
-	// the second look at it.
+	// afterDirLook runs between the first look at the requests directory by
+	// path and the securefile open of it.
+	afterDirLook = func() {}
+	// afterDirOpen runs right after the securefile directory is opened, before
+	// open judges what that directory itself is.
 	afterDirOpen = func() {}
-	// afterRootOpen runs right after the root is opened, before its own look
-	// at "." (the root is opened by path, so whatever the path names at that
-	// moment is what it holds).
-	afterRootOpen = func() {}
-	// readCapped reads one request file.
-	readCapped = func(d *securefile.Dir, name string) ([]byte, error) {
-		return d.ReadCapped(name, MaxFileSize)
+	// afterLook runs in look, between the look at an entry and the read of it.
+	afterLook = func() {}
+	// readCapped reads one request file and returns the info of the file it
+	// opened.
+	readCapped = func(d *securefile.Dir, name string) ([]byte, fs.FileInfo, error) {
+		return d.ReadCappedInfo(name, MaxFileSize)
 	}
 )
 
@@ -327,19 +335,6 @@ func newName() (string, error) {
 }
 
 func requestsPath(stateDir string) string { return filepath.Join(stateDir, DirName) }
-
-// handle is the opened requests directory: the trusted securefile directory
-// for reading and writing files, and a root on the same path for listing,
-// looking at entries and removing them.
-type handle struct {
-	dir  *securefile.Dir
-	root *os.Root
-}
-
-func (h *handle) Close() {
-	h.root.Close()
-	h.dir.Close()
-}
 
 // checkDir applies the directory rules to the info of the requests directory:
 // a real directory, owned by uid 0 or the running user, not writable by group
@@ -367,18 +362,19 @@ func checkDir(path string, fi fs.FileInfo) error {
 // (created with mode 0700 when create is set). A missing requests directory
 // without create is fs.ErrNotExist.
 //
-// The requests directory is looked at three times: the path before the
-// securefile directory is opened (it must pass the directory rules), the
-// securefile directory itself (the same rules, in securefile), and the root
-// opened afterwards for listing and removing (the rules again, on the root's
-// own look at "."). The root must also be the directory the first look saw. So
-// whichever directory the root ends up on is a trusted one, and a swap of the
-// path between the steps is caught unless every directory it passes through is
-// a trusted one. What remains is a swap between two trusted directories by
-// someone who can rename in the state directory, which is uid 0 or the running
-// user: the securefile directory and the root would then name different
-// directories, which the checks cannot tell apart.
-func open(stateDir string, create bool) (*handle, error) {
+// The requests directory is opened once, as a securefile directory, and every
+// step of a call (listing, looking, reading, writing, removing) goes through
+// that one handle, so it addresses the directory that passed the checks even
+// if the path is renamed or replaced afterwards. The directory is judged
+// twice before it is used: by path before the securefile open (it must pass
+// the directory rules), and by the securefile directory itself (the same rules
+// in securefile, then the rules here again on its own look at "."). The
+// securefile directory must also be the directory the first look saw, so a
+// swap of the path between the look and the open is caught. A change made
+// before the first look is simply the directory that gets looked at and
+// opened. A swap of the path after the open changes nothing: the handle stays
+// on the directory that was checked.
+func open(stateDir string, create bool) (*securefile.Dir, error) {
 	st, err := securefile.OpenDir(stateDir, false, ownerOf)
 	if err != nil {
 		return nil, err
@@ -397,30 +393,35 @@ func open(stateDir string, create bool) (*handle, error) {
 	if err := checkDir(path, before); err != nil {
 		return nil, err
 	}
+	afterDirLook()
 	d, err := securefile.OpenDir(path, false, ownerOf)
 	if err != nil {
 		return nil, err
 	}
 	afterDirOpen()
-	root, err := os.OpenRoot(d.Path())
-	if err != nil {
-		d.Close()
-		return nil, err
-	}
-	afterRootOpen()
-	ri, err := root.Lstat(".")
+	di, err := ownLook(d)
 	if err == nil {
-		err = checkDir(d.Path(), ri)
+		err = checkDir(d.Path(), di)
 	}
-	if err == nil && !os.SameFile(before, ri) {
+	if err == nil && !os.SameFile(before, di) {
 		err = fmt.Errorf("%s: changed while it was being opened: %w", d.Path(), securefile.ErrUntrusted)
 	}
 	if err != nil {
-		root.Close()
 		d.Close()
 		return nil, err
 	}
-	return &handle{dir: d, root: root}, nil
+	return d, nil
+}
+
+// ownLook is the directory's own look at itself: the info of the directory the
+// handle holds, not of whatever its path names now.
+func ownLook(d *securefile.Dir) (fs.FileInfo, error) {
+	f, err := d.OpenSelf()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.Stat()
 }
 
 // Submit writes req as a new file in the requests directory below stateDir
@@ -473,7 +474,7 @@ func Submit(stateDir string, req Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := h.dir.WriteAtomic(name, append(data, '\n'), MaxFileSize); err != nil {
+	if err := h.WriteAtomic(name, append(data, '\n'), MaxFileSize); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -491,7 +492,7 @@ func Pending(stateDir string) (Batch, error) {
 		return Batch{}, err
 	}
 	defer h.Close()
-	l, err := list(h.root)
+	l, err := list(h)
 	if err != nil {
 		return Batch{}, err
 	}
@@ -511,7 +512,7 @@ func Pending(stateDir string) (Batch, error) {
 		b.Stray = append(b.Stray, reject(name, ReasonName, "unexpected file name %q", name))
 	}
 	for _, name := range names {
-		if it, ok := h.look(name); ok {
+		if it, ok := look(h, name); ok {
 			b.Items = append(b.Items, it)
 		}
 	}
@@ -520,7 +521,7 @@ func Pending(stateDir string) (Batch, error) {
 
 // openExisting is open without create. A requests directory that was never
 // created is (nil, nil); a missing state directory is an error.
-func openExisting(stateDir string) (*handle, error) {
+func openExisting(stateDir string) (*securefile.Dir, error) {
 	h, err := open(stateDir, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		st, serr := securefile.OpenDir(stateDir, false, ownerOf)
@@ -547,8 +548,8 @@ const listChunk = 256
 
 // list reads the names of the directory in chunks, at most maxExamined of
 // them, and sorts them into the three kinds.
-func list(root *os.Root) (listing, error) {
-	f, err := root.Open(".")
+func list(d *securefile.Dir) (listing, error) {
+	f, err := d.OpenSelf()
 	if err != nil {
 		return listing{}, err
 	}
@@ -597,10 +598,36 @@ func reject(name string, r Reason, format string, args ...any) Item {
 	return Item{Name: name, Rejection: &Rejection{Reason: r, Detail: fmt.Sprintf(format, args...)}}
 }
 
-// look judges one entry whose name is one Submit produces. ok is false when the entry vanished meanwhile (the
-// daemon consumed it, or it was removed) and there is nothing to report.
-func (h *handle) look(name string) (it Item, ok bool) {
-	fi, err := h.root.Lstat(name)
+// judge applies the owner and mode rules to the info of a request file: owned
+// by uid 0 or the running user, and no permission bit beyond 0600 (setuid,
+// setgid and sticky included). ok is false when the file fails a rule, and the
+// returned Item is the rejection.
+func judge(name string, fi fs.FileInfo) (Item, bool) {
+	uid, err := owner(fi)
+	if err != nil {
+		return reject(name, ReasonUnreadable, "cannot tell who owns the file: %v", err), false
+	}
+	if !trustedOwner(uid) {
+		return reject(name, ReasonOwner, "owned by uid %d", uid), false
+	}
+	const allBits = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky
+	if extra := fi.Mode() & allBits &^ 0o600; extra != 0 {
+		return reject(name, ReasonMode, "mode %s has bits beyond 0600", fi.Mode()&allBits), false
+	}
+	return Item{}, true
+}
+
+// look judges one entry whose name is one Submit produces. ok is false when
+// the entry vanished meanwhile (the daemon consumed it, or it was removed) and
+// there is nothing to report.
+//
+// The entry is looked at without opening it first (a symlink, a file that is
+// not regular, a foreign owner or an extra mode bit is reported from that look
+// alone), and the owner and mode rules are applied again to the info of the
+// file that is then opened and read, since the entry may have been replaced or
+// chmod-ed between the two.
+func look(d *securefile.Dir, name string) (it Item, ok bool) {
+	fi, err := d.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Item{}, false
 	}
@@ -613,20 +640,13 @@ func (h *handle) look(name string) (it Item, ok bool) {
 	case !fi.Mode().IsRegular():
 		return reject(name, ReasonNotRegular, "is not a regular file (%s)", fi.Mode().Type()), true
 	}
-	uid, err := owner(fi)
-	if err != nil {
-		return reject(name, ReasonUnreadable, "cannot tell who owns the file: %v", err), true
+	if rej, ok := judge(name, fi); !ok {
+		return rej, true
 	}
-	if !trustedOwner(uid) {
-		return reject(name, ReasonOwner, "owned by uid %d", uid), true
-	}
-	const allBits = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky
-	if extra := fi.Mode() & allBits &^ 0o600; extra != 0 {
-		return reject(name, ReasonMode, "mode %s has bits beyond 0600", fi.Mode()&allBits), true
-	}
-	// The size is judged by ReadCapped before it reads a byte, and again
+	afterLook()
+	// The size is judged by ReadCappedInfo before it reads a byte, and again
 	// while it reads.
-	data, err := readCapped(h.dir, name)
+	data, ofi, err := readCapped(d, name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return Item{}, false
@@ -636,6 +656,9 @@ func (h *handle) look(name string) (it Item, ok bool) {
 		return reject(name, ReasonUntrusted, "failed the trust checks when it was opened"), true
 	case err != nil:
 		return reject(name, ReasonUnreadable, "cannot read the file: %v", err), true
+	}
+	if rej, ok := judge(name, ofi); !ok {
+		return rej, true
 	}
 	req, rej := parse(data)
 	if rej != nil {
@@ -738,7 +761,7 @@ func Remove(stateDir, name string) error {
 	}
 	defer h.Close()
 	// RemoveAll reports an entry that is already gone as success.
-	return h.root.RemoveAll(name)
+	return h.RemoveAll(name)
 }
 
 // SweepTemp removes the temporary files (securefile.TempPrefix) of the
@@ -763,7 +786,7 @@ func SweepTemp(stateDir string, olderThan time.Duration) (int, error) {
 		return 0, err
 	}
 	defer h.Close()
-	l, err := list(h.root)
+	l, err := list(h)
 	if err != nil {
 		return 0, err
 	}
@@ -774,7 +797,7 @@ func SweepTemp(stateDir string, olderThan time.Duration) (int, error) {
 	removed := 0
 	var errs []error
 	for _, name := range l.temps {
-		fi, err := h.root.Lstat(name)
+		fi, err := h.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -785,7 +808,7 @@ func SweepTemp(stateDir string, olderThan time.Duration) (int, error) {
 		if mt := fi.ModTime(); !mt.Before(cutoff) && !mt.After(ahead) {
 			continue
 		}
-		if err := h.root.RemoveAll(name); err != nil {
+		if err := h.RemoveAll(name); err != nil {
 			errs = append(errs, err)
 		} else {
 			removed++

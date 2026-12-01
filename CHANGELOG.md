@@ -27,6 +27,16 @@ report.
   keepwatch. The refusal is ErrCorrupt and
   leaves the file alone. Files keepwatch writes are unaffected, and no
   operator action is needed.
+- The requests spool (the small files that ask the watch daemon to
+  acknowledge or close an incident) no longer opens its directory twice. Listing, looking at, reading and
+  removing request files now go through the one directory handle
+  that passed the trust checks, through new `securefile` methods (`OpenSelf`,
+  `Lstat`, `RemoveAll`, `ReadCappedInfo`), so renaming or replacing the
+  requests directory after it was opened can no longer make the daemon list,
+  read or delete in another directory. The "no permission bit beyond 0600"
+  rule is now also applied to the file that was opened and read, so a request
+  file that was chmod-ed between the look at it and the read is rejected
+  instead of accepted. No operator action is needed.
 
 ### Changed
 
