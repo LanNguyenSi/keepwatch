@@ -1794,9 +1794,8 @@ func TestReadCappedInfo(t *testing.T) {
 	}
 }
 
-// The info is the opened file's, not the path's: a chmod right after the open
-// shows in neither, but a file replaced between the look and the open is
-// described as the file that was read.
+// A file replaced between the look and the open is described as the file that
+// was opened and read.
 func TestReadCappedInfoDescribesTheOpenedFile(t *testing.T) {
 	d, p := newDir(t)
 	if err := d.WriteAtomic("a", []byte("old"), 100); err != nil {
@@ -1847,5 +1846,39 @@ func TestReadCappedStillReturnsBytesOnly(t *testing.T) {
 	}
 	if _, err := d.ReadCapped("a", 3); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("got %v, want ErrTooLarge", err)
+	}
+}
+
+// The info is that of the file that was opened and read, not of whatever the
+// name holds after the read: a file with another mode and size is renamed over
+// the name once the opened file has been stat-ed.
+func TestReadCappedInfoIsNotTheNameAfterTheRead(t *testing.T) {
+	d, p := newDir(t)
+	if err := d.WriteAtomic("a", []byte("first"), 100); err != nil {
+		t.Fatal(err)
+	}
+	swapped := false
+	d.hooks.afterStat = func() {
+		if swapped {
+			return
+		}
+		swapped = true
+		repl := filepath.Join(p, "repl")
+		if err := os.WriteFile(repl, []byte("a much longer replacement"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(repl, filepath.Join(p, "a")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, fi, err := d.ReadCappedInfo("a", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !swapped {
+		t.Fatal("the hook did not run")
+	}
+	if string(b) != "first" || fi.Size() != 5 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("got %q with size %d mode %o; want the opened file's bytes, size 5 and mode 600", b, fi.Size(), fi.Mode().Perm())
 	}
 }

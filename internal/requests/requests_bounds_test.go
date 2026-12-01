@@ -1230,3 +1230,39 @@ func TestSwappedFileIsJudgedByTheOpenedFilesOwner(t *testing.T) {
 		t.Fatalf("got %+v, want a rejection", b.Items)
 	}
 }
+
+func TestOpenedFilesModeIsJudgedNotTheNameAfterTheRead(t *testing.T) {
+	// The file is chmod-ed to 0640 after the look; after the real read a fresh
+	// 0600 file is renamed over the name. The entry is judged by the file that
+	// was read, so it is rejected for its mode, not accepted for the mode the
+	// name has afterwards.
+	state := newState(t)
+	rd := reqDir(t, state)
+	p := plant(t, state, fname(1), goodBody, 0o600)
+	oldLook, oldRead := afterLook, readCapped
+	t.Cleanup(func() { afterLook, readCapped = oldLook, oldRead })
+	afterLook = func() {
+		afterLook = func() {}
+		if err := os.Chmod(p, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	renamed := false
+	readCapped = func(d *securefile.Dir, name string) ([]byte, fs.FileInfo, error) {
+		b, fi, err := oldRead(d, name)
+		repl := filepath.Join(rd, "repl")
+		if werr := os.WriteFile(repl, []byte(goodBody), 0o600); werr != nil {
+			t.Fatal(werr)
+		}
+		if werr := os.Rename(repl, p); werr != nil {
+			t.Fatal(werr)
+		}
+		renamed = true
+		return b, fi, err
+	}
+	b := pending(t, state)
+	if !renamed {
+		t.Fatal("the read hook did not run")
+	}
+	wantReject(t, b, fname(1), ReasonMode)
+}

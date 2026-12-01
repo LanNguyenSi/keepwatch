@@ -494,7 +494,7 @@ func (d *Dir) ReadCapped(name string, maxSize int64) ([]byte, error) {
 // can apply a stricter rule than the ones above, for example "no permission
 // bit beyond 0600", to the very file whose bytes it got instead of to an
 // earlier look at the name. The info is returned only together with the
-// bytes: whenever err is not nil, so is neither.
+// bytes: whenever err is not nil, both the bytes and the info are nil.
 func (d *Dir) ReadCappedInfo(name string, maxSize int64) ([]byte, fs.FileInfo, error) {
 	if err := validName(name); err != nil {
 		return nil, nil, err

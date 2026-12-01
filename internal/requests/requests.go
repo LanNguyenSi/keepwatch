@@ -370,10 +370,10 @@ func checkDir(path string, fi fs.FileInfo) error {
 // the directory rules), and by the securefile directory itself (the same rules
 // in securefile, then the rules here again on its own look at "."). The
 // securefile directory must also be the directory the first look saw, so a
-// swap of the path between the look and the open is caught, unless every
-// directory it passes through is a trusted one and the swap is made before the
-// first look. What remains is a swap of the path after the open, which changes
-// nothing: the handle stays on the directory that was checked.
+// swap of the path between the look and the open is caught. A change made
+// before the first look is simply the directory that gets looked at and
+// opened. A swap of the path after the open changes nothing: the handle stays
+// on the directory that was checked.
 func open(stateDir string, create bool) (*securefile.Dir, error) {
 	st, err := securefile.OpenDir(stateDir, false, ownerOf)
 	if err != nil {
