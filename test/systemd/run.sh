@@ -31,6 +31,11 @@
 #      (internal/install) ties that file to the table keepwatch decides by, in
 #      both directions, so a table entry that claims a directory is hidden
 #      without the sandbox hiding it fails there.
+#
+# product.txt also holds the checks of the watch service, which measure.sh
+# runs last under the installed watch unit (incident, burst, memory below
+# 100 MiB, restarts, start limit); its numbers are in log.txt of the work
+# directory (-keep).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -120,7 +125,7 @@ for rel in "${releases[@]}"; do
     continue
   fi
   if [ "$asked" -ne 0 ] || grep -q '^FAIL' "$out/product.txt"; then
-    echo "systemd: FAIL $rel: keepwatch does not refuse what the sandbox hides:" >&2
+    echo "systemd: FAIL $rel: a check failed (a path the sandbox hides, or the watch service):" >&2
     grep '^FAIL' "$out/product.txt" >&2 || cat "$out/container.log" >&2
     status=1
   else

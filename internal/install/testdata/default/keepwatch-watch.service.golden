@@ -23,7 +23,8 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/keepwatch
-# read-only, not yes: the authorized_keys check reads /home and /root.
+# read-only, not yes: install allows the binary, the configuration and
+# state_dir below /home and /root, which yes would hide from this service.
 ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
@@ -40,8 +41,9 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 RemoveIPC=yes
 SystemCallArchitectures=native
-# AF_UNIX: docker.sock, fail2ban.sock, the journal. AF_NETLINK: ss, nft.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Notifications only. journalctl reads the journal files; no unix socket,
+# so no way to systemd's own sockets; no netlink.
+RestrictAddressFamilies=AF_INET AF_INET6
 MemoryMax=256M
 MemorySwapMax=0
 Environment=GOMEMLIMIT=64MiB

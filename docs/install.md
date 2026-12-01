@@ -215,9 +215,11 @@ could when it refuses a configuration it cannot prove is keepwatch's), 3 interna
 
 ### The units and their hardening
 
-Both services run as root (the checks need it: `sshd -T`, `ss -p`,
+The check and report services run as root (the checks need it: `sshd -T`, `ss -p`,
 `fail2ban-client`, `docker`, `nft`) and are as confined as the checks allow. The
-options, and why each is set:
+watch service runs as root too, but without any capability; its options are
+under [The watch service](#the-watch-service). The options of the check and report
+services, and why each is set:
 
 | Option | Why |
 |---|---|
@@ -259,6 +261,63 @@ evidence subjects as a direct run as root, on Ubuntu 22.04 (systemd 249) and 24.
   Checks). apt's own phasing differs between a service and a direct run, and
   without the option the counts of other upgrades and of packages not upgraded
   differ; the security list does not.
+
+### The watch service
+
+`keepwatch-watch.service` runs `keepwatch watch --config FILE` (with `--notify`
+when `notify.ntfy` is configured) for as long as the host is up. It is only enabled
+when `watch.enabled` is true in the configuration `install` reads (see
+[install](#install)): `install` writes the file every time, enables and starts the
+service with `watch.enabled: true`, and stops and disables it otherwise, so turning
+the watcher on or off is an edit of the configuration followed by `keepwatch
+install`. It shares the sandbox of the check service (`UMask` to
+`SystemCallArchitectures` in the table above, with the same reasons, as far as they
+are about the file system); what differs, and why:
+
+| Option | Why |
+|---|---|
+| `Type=simple` | a service that stays up; systemd counts it as started once it is forked, so there is no `TimeoutStartSec` |
+| `Restart=on-failure`, `RestartSec=10s` | a crash, or an exit with any status but 0, starts it again after 10 seconds. A clean exit (SIGTERM or SIGINT, exit 0) and `systemctl stop` end it; there is no `SuccessExitStatus` |
+| `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. Five starts within 300 seconds leave the unit failed instead |
+| `CapabilityBoundingSet=` (empty) | the watcher reads the journal through `journalctl` and writes only below `state_dir`; it needs no capability. As root without capabilities it reads what the file modes give the owner root, and nothing of other users that their modes keep from it |
+| `ProtectHome=read-only` | the watcher reads nothing below `/home` or `/root` (the login rule knows keys from `authorized_keys.expected` in the configuration, not from the key files). `yes` would still be wrong: `install` places the binary, the configuration and `state_dir` by one rule for every service, which allows them below `/home` and `/root`, and `yes` would hide them from the watch service alone, which would then fail to start |
+| `RestrictAddressFamilies=AF_INET AF_INET6` | `AF_INET` and `AF_INET6` for notifications, nothing else. No `AF_UNIX`: `journalctl` reads the journal files and opens no socket, and the service's own output goes to a descriptor systemd hands it. Without unix sockets the watcher also cannot reach systemd over `/run/systemd/private`, where a process of the sandbox could otherwise have systemd start an unconfined unit as root. No `AF_NETLINK`: the watcher runs `journalctl` and nothing else, and neither opens a netlink socket |
+| `MemoryMax=256M`, `MemorySwapMax=0`, `Environment=GOMEMLIMIT=64MiB` | the target is less than 100 MiB while idle. `GOMEMLIMIT` is below it, so that the Go collector works before the limit does; `MemoryMax` is the ceiling (the kernel kills the service and `Restart` starts it again), and without swap growth past it cannot go to swap instead |
+| `CPUQuota=25%` | a burst of journal lines, or a runaway loop, must not starve the services it watches |
+
+The systemd harness (`make systemd`, `test/systemd`) runs the watch service under this
+unit on Ubuntu 22.04 and 24.04: an incident from failed ssh logins (a stand-in
+`ssh.service`, because the rules believe only lines journald attributes to the ssh
+service as root), a growing audit log, a notification attempt that reaches
+`connect`, memory below 100 MiB while idle and at the peak after a burst of 20000
+lines, a unit with the same sandbox that tries `systemd-run` and is refused, and the
+restart cases below.
+
+What systemd does when the watcher ends:
+
+- A crash (an exit status other than 0, or killed by a signal other than SIGHUP,
+  SIGINT, SIGTERM and SIGPIPE, which systemd counts as a clean end): started again
+  after 10 seconds.
+- `journalctl` ends or is killed: the watcher starts it again itself, from the saved
+  cursor, and the service stays up. Only when `journalctl` keeps ending without
+  progress does the watcher stop with exit 1, and systemd starts it again.
+- SIGTERM or SIGINT to the main process, or `systemctl stop`: exit 0, not started
+  again.
+- SIGHUP or SIGPIPE to the main process ends the watcher too, and systemd shows
+  the end as a success and does not start it again: after such a signal the watcher
+  stays down until someone starts it.
+- A start that always fails: after five starts within 300 seconds the unit is
+  `failed` (systemd logs "Start request repeated too quickly"; `Result` stays
+  `exit-code` on Ubuntu 22.04 and 24.04), and `systemctl start` is refused. Fix the
+  cause (`journalctl -u keepwatch-watch.service` has the reason), then run
+  `systemctl reset-failed keepwatch-watch.service`, then `systemctl start
+  keepwatch-watch.service`, then check with `systemctl is-active
+  keepwatch-watch.service`. Do not use `keepwatch install` to recover: on Ubuntu
+  22.04 it starts the service again, on 24.04 it leaves it failed and still
+  reports that it runs. The
+  limit is reached when a sixth start falls within 300 seconds, so it catches a
+  service that fails within about 50 seconds of each start: one that crashes after
+  running for longer each time is started again every time.
 
 ### uninstall
 

@@ -365,35 +365,39 @@ type File struct {
 
 // Hardening of the units. The reason for every option is in docs/install.md.
 // The check and report services (serviceHardening) and the watch service
-// (watchHardening) share the sandbox, and each has its own exit and resource
-// lines, because a oneshot run that ends and a service that stays up are not
-// sized or judged the same way.
+// (watchHardening) share most of the sandbox (sandboxHead, sandboxBody), and
+// each has its own ProtectHome and RestrictAddressFamilies lines and its own
+// exit and resource lines: the sandbox comments say what each service
+// needs, and a oneshot run that ends and a service that stays up are not sized
+// or judged the same way.
 const (
-	memoryMax        = "1536M"
-	goMemLimit       = "384MiB"
-	cpuQuota         = "50%"
-	timeoutStartSec  = "10min"
-	addressFamilies  = "AF_UNIX AF_INET AF_INET6 AF_NETLINK"
-	watchMemoryMax   = "256M"
-	watchGoMemLimit  = "64MiB"
-	watchCPUQuota    = "25%"
-	watchRestartSec  = "10s"
-	watchStartLimitS = "300"
-	watchStartBurst  = "5"
-	exitStatusOfRuns = `# 0 and 1 are normal: 1 means the host has findings, and the notification (not
+	memoryMax            = "1536M"
+	goMemLimit           = "384MiB"
+	cpuQuota             = "50%"
+	timeoutStartSec      = "10min"
+	addressFamilies      = "AF_UNIX AF_INET AF_INET6 AF_NETLINK"
+	watchAddressFamilies = "AF_INET AF_INET6"
+	watchMemoryMax       = "256M"
+	watchGoMemLimit      = "64MiB"
+	watchCPUQuota        = "25%"
+	watchRestartSec      = "10s"
+	watchStartLimitS     = "300"
+	watchStartBurst      = "5"
+	exitStatusOfRuns     = `# 0 and 1 are normal: 1 means the host has findings, and the notification (not
 # a failed unit) tells the operator. 3 (internal error) and 4 (delivery) fail.
 SuccessExitStatus=1
 `
-	// sandboxHardening is what every unit of keepwatch shares. It starts at
-	// UMask so that the lines of the check and report services stay in the order
-	// of their unit files.
-	sandboxHardening = `UMask=0077
+	// sandboxHead and sandboxBody are the sandbox every unit of keepwatch
+	// shares. Between them each unit has its own ProtectHome line, and after
+	// them its own RestrictAddressFamilies line, each with the comment that is
+	// true for that unit; the lines of the check and report services stay in
+	// the order of their unit files.
+	sandboxHead = `UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths={{state}}
-# read-only, not yes: the authorized_keys check reads /home and /root.
-ProtectHome=read-only
-PrivateTmp=yes
+`
+	sandboxBody = `PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
@@ -408,8 +412,30 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 RemoveIPC=yes
 SystemCallArchitectures=native
-# AF_UNIX: docker.sock, fail2ban.sock, the journal. AF_NETLINK: ss, nft.
+`
+	// checkSandbox is the sandbox of the check and report services.
+	checkSandbox = sandboxHead + `# read-only, not yes: the authorized_keys check reads /home and /root.
+ProtectHome=read-only
+` + sandboxBody + `# AF_UNIX: docker.sock, fail2ban.sock, the journal. AF_NETLINK: ss, nft.
 RestrictAddressFamilies=` + addressFamilies + `
+`
+	// watchSandbox is the sandbox of the watch service. The watcher reads
+	// nothing below /home or /root (the login rule knows keys from the
+	// configuration), but install places the binary, the configuration and
+	// state_dir by one rule for every service, which allows them there; yes
+	// would hide them from this service alone, which would then fail to start.
+	// It needs internet sockets for notifications and nothing else: it runs
+	// journalctl and nothing else, journalctl reads the journal files and opens
+	// no socket, and the service's output goes to an inherited descriptor. No
+	// unix socket also means no way to systemd's own sockets
+	// (/run/systemd/private), through which a process in the sandbox could
+	// have systemd start an unconfined one.
+	watchSandbox = sandboxHead + `# read-only, not yes: install allows the binary, the configuration and
+# state_dir below /home and /root, which yes would hide from this service.
+ProtectHome=read-only
+` + sandboxBody + `# Notifications only. journalctl reads the journal files; no unix socket,
+# so no way to systemd's own sockets; no netlink.
+RestrictAddressFamilies=` + watchAddressFamilies + `
 `
 	// checkResources: the limits of a check or report run.
 	checkResources = `# Sized by the most memory the listeners check can use (two 64 MiB buffers of
@@ -425,7 +451,7 @@ TimeoutStartSec=` + timeoutStartSec + `
 `
 	// serviceHardening is the [Service] text after ExecStart of the check and
 	// the report service.
-	serviceHardening = exitStatusOfRuns + sandboxHardening + checkResources
+	serviceHardening = exitStatusOfRuns + checkSandbox + checkResources
 
 	// watchStartLimit is the start limit in the [Unit] section of the watch
 	// service. With Restart=on-failure and RestartSec=10s the default limit
@@ -464,7 +490,7 @@ Environment=GOMEMLIMIT=` + watchGoMemLimit + `
 CPUQuota=` + watchCPUQuota + `
 `
 	// watchHardening is the [Service] text after ExecStart of the watch service.
-	watchHardening = watchProcess + sandboxHardening + watchResources
+	watchHardening = watchProcess + watchSandbox + watchResources
 )
 
 // checkArgs and reportArgs are what the services run after the binary;
