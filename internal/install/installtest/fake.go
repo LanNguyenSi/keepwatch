@@ -298,8 +298,8 @@ func (r *Runner) Lines() []string {
 	return out
 }
 
-// Systemd answers systemctl runs like a small systemd: enable and disable
-// change what "show" reports. Mutating runs are recorded in Runner.Calls.
+// Systemd answers systemctl runs like a small systemd: enable, disable, stop
+// and restart change what "show" reports. Mutating runs are recorded in Runner.Calls.
 type Systemd struct {
 	Runner *Runner
 	// Loaded, Enabled and Active are the units' states by name.
@@ -309,12 +309,14 @@ type Systemd struct {
 	Fail map[string]execx.Result
 	// Props overrides what show reports, by unit and property.
 	Props map[string]map[string]string
+	// Restarts counts the restart runs by unit.
+	Restarts map[string]int
 }
 
 // NewSystemd returns a Systemd and the Runner that talks to it.
 func NewSystemd() *Systemd {
 	s := &Systemd{Loaded: map[string]bool{}, Enabled: map[string]bool{}, Active: map[string]bool{},
-		Fail: map[string]execx.Result{}, Props: map[string]map[string]string{}}
+		Fail: map[string]execx.Result{}, Props: map[string]map[string]string{}, Restarts: map[string]int{}}
 	s.Runner = &Runner{Handler: s.handle}
 	return s
 }
@@ -356,8 +358,26 @@ func (s *Systemd) handle(argv []string) (execx.Result, error) {
 			}
 		}
 	case "disable":
+		// Only "disable --now" stops the unit; a plain disable leaves it
+		// running, as systemd does.
+		now := false
+		for _, a := range argv[2:] {
+			now = now || a == "--now"
+		}
 		for _, u := range units() {
-			s.Enabled[u], s.Active[u] = false, false
+			s.Enabled[u] = false
+			if now {
+				s.Active[u] = false
+			}
+		}
+	case "stop":
+		for _, u := range units() {
+			s.Active[u] = false
+		}
+	case "restart":
+		for _, u := range units() {
+			s.Loaded[u], s.Active[u] = true, true
+			s.Restarts[u]++
 		}
 	case "show":
 		u := units()[0]

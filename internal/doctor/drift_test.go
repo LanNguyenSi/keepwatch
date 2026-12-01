@@ -680,3 +680,66 @@ func TestDoctorPrintsDropInNamesSafely(t *testing.T) {
 		safeReport(t, rep)
 	})
 }
+
+// The watch service file is judged against what install renders for it, like
+// the two services of the timers.
+func TestDoctorJudgesTheWatchServiceFileAsRendered(t *testing.T) {
+	cases := []struct {
+		name  string
+		edit  func(c string) string
+		parts []string
+	}{
+		{"an ExecStart line in front of the real one",
+			func(c string) string {
+				return strings.Replace(c, execStart(c), "ExecStart=/opt/gone/keepwatch watch --config "+cfgPath+"\n"+execStart(c), 1)
+			},
+			[]string{`"ExecStart=/opt/gone/keepwatch watch --config ` + cfgPath + `"`}},
+		{"a capability granted",
+			func(c string) string {
+				return strings.Replace(c, "CapabilityBoundingSet=\n", "CapabilityBoundingSet=CAP_SYS_ADMIN\n", 1)
+			},
+			[]string{`"CapabilityBoundingSet=CAP_SYS_ADMIN"`, `the rendered unit has "CapabilityBoundingSet="`}},
+		{"restarted on every exit",
+			func(c string) string { return strings.Replace(c, "Restart=on-failure\n", "Restart=always\n", 1) },
+			[]string{`"Restart=always"`}},
+		{"the start limit removed",
+			func(c string) string { return strings.Replace(c, "StartLimitBurst=5\n", "", 1) },
+			[]string{"StartLimitBurst=5"}},
+		{"the memory ceiling raised",
+			func(c string) string { return strings.Replace(c, "MemoryMax=256M\n", "MemoryMax=8G\n", 1) },
+			[]string{`"MemoryMax=8G"`}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			before := unitText(t, r, install.WatchService)
+			after := c.edit(before)
+			if after == before {
+				t.Fatal("the edit changed nothing")
+			}
+			setUnit(r, install.WatchService, after)
+			rep := r.run()
+			if !has(rep, doctor.Problem, "units", append([]string{unitFile(install.WatchService), "was changed after", "keepwatch install"}, c.parts...)...) {
+				t.Errorf("not reported:\n%s", dump(rep))
+			}
+			for _, other := range bothServices {
+				if has(rep, doctor.Problem, "units", unitFile(other), "was changed") {
+					t.Errorf("%s is untouched but reported:\n%s", other, dump(rep))
+				}
+			}
+		})
+	}
+	t.Run("as installed: no difference", func(t *testing.T) {
+		r := newRig(t)
+		if rep := r.run(); rep.Problems() != 0 || strings.Contains(dump(rep), "was changed") {
+			t.Errorf("\n%s", dump(rep))
+		}
+	})
+	t.Run("missing: not installed", func(t *testing.T) {
+		r := newRig(t)
+		r.fs.Remove(unitFile(install.WatchService))
+		if rep := r.run(); !has(rep, doctor.Problem, "units", unitFile(install.WatchService), "is not installed") {
+			t.Errorf("\n%s", dump(rep))
+		}
+	})
+}

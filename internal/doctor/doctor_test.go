@@ -138,7 +138,7 @@ func TestHealthyHostIsAllOK(t *testing.T) {
 	out := dump(rep)
 	for _, want := range []string{"ok      user: running as root", "config: " + cfgPath + " is valid (+1 conf.d files)", "catalog: 18 checks",
 		"programs: every program", "ssh: /run/sshd exists", "notify: ntfy is configured", "state: state_dir " + stateDir + " is writable",
-		"units: the four unit files", "timers: keepwatch-check.timer is enabled and active", "doctor: all ok"} {
+		"units: the 5 unit files", "timers: keepwatch-check.timer is enabled and active", "doctor: all ok"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -385,7 +385,7 @@ func TestStateDirectoryTheSandboxHides(t *testing.T) {
 // The configuration file the installed unit passes.
 func TestUnitConfigurationFile(t *testing.T) {
 	setConfig := func(r *rig, path string) {
-		for _, n := range []string{install.CheckService, install.ReportService} {
+		for _, n := range unitServices {
 			p := install.DefaultUnitDir + "/" + n
 			c, _ := r.fs.Content(p)
 			r.fs.AddFile(p, 0o644, 0, strings.ReplaceAll(c, "--config "+cfgPath, "--config "+path))
@@ -457,7 +457,7 @@ func TestCheckServiceNeverRan(t *testing.T) {
 func TestNotifyNotConfigured(t *testing.T) {
 	r := newRig(t)
 	r.cfg.Notify.Ntfy = nil
-	for _, n := range []string{install.CheckService, install.ReportService} { // installed without --notify
+	for _, n := range unitServices { // installed without --notify
 		p := install.DefaultUnitDir + "/" + n
 		c, _ := r.fs.Content(p)
 		r.fs.AddFile(p, 0o644, 0, strings.ReplaceAll(c, " --notify", ""))
@@ -509,13 +509,13 @@ func TestUnits(t *testing.T) {
 		r.fs.AddFile("/srv/kw.yaml", 0o640, 0, "{}\n")
 		r.configPath = "/srv/kw.yaml"
 		rep := r.run()
-		for _, svc := range []string{install.CheckService, install.ReportService} {
+		for _, svc := range unitServices {
 			if !has(rep, doctor.Problem, "units", svc, "runs with --config "+cfgPath, "examined /srv/kw.yaml (given with --config)", "without --config") {
 				t.Errorf("%s:\n%s", svc, dump(rep))
 			}
 		}
-		if rep.Problems() != 2 || rep.ConfigPath != "/srv/kw.yaml" {
-			t.Errorf("want exactly the two problems about /srv/kw.yaml:\n%s", dump(rep))
+		if rep.Problems() != len(unitServices) || rep.ConfigPath != "/srv/kw.yaml" {
+			t.Errorf("want exactly one problem per service about /srv/kw.yaml:\n%s", dump(rep))
 		}
 	})
 	timers := map[string]struct {
@@ -785,20 +785,20 @@ func TestUnitsNotifyMatchTheConfiguration(t *testing.T) {
 		r := newRig(t)
 		reinstall(r, false)
 		rep := r.run()
-		for _, svc := range []string{install.CheckService, install.ReportService} {
+		for _, svc := range unitServices {
 			if !has(rep, doctor.Problem, "units", "notify.ntfy is configured", svc, "without --notify", "consumes the alerts", "a loss", "keepwatch install\" again") {
 				t.Errorf("%s:\n%s", svc, dump(rep))
 			}
 		}
-		if rep.Problems() != 2 || rep.Warnings() != 0 {
-			t.Errorf("want exactly the two problems, one per service:\n%s", dump(rep))
+		if rep.Problems() != len(unitServices) || rep.Warnings() != 0 {
+			t.Errorf("want exactly one problem per service:\n%s", dump(rep))
 		}
 	})
 	t.Run("not configured, unit with --notify: every run exits 3, a problem", func(t *testing.T) {
 		r := newRig(t)
 		r.cfg.Notify.Ntfy = nil
 		rep := r.run()
-		for _, svc := range []string{install.CheckService, install.ReportService} {
+		for _, svc := range unitServices {
 			if !has(rep, doctor.Problem, "units", svc, "runs with --notify", "notify.ntfy is not configured", "exits 3") {
 				t.Errorf("%s:\n%s", svc, dump(rep))
 			}

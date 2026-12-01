@@ -253,6 +253,54 @@ func TestInstallEndToEndOnTheFakeHost(t *testing.T) {
 	}
 }
 
+// watch.enabled of the configuration decides whether install starts the
+// watch service; the unit file is written either way, and a later install
+// with the other value turns the service on or off.
+func TestInstallFollowsWatchEnabled(t *testing.T) {
+	watch := "/etc/systemd/system/" + install.WatchService
+	h := newHost(t)
+	h.withConfigFile()
+	for _, enabled := range []bool{false, true, false} {
+		h.cfg.Watch.Enabled = enabled
+		code, stdout, stderr := runCmd("install")
+		if code != ExitOK {
+			t.Fatalf("watch.enabled %v: exit = %d stderr = %q\n%s", enabled, code, stderr, stdout)
+		}
+		if !h.fs.Exists(watch) {
+			t.Errorf("watch.enabled %v: the watch unit file is not written", enabled)
+		}
+		if got := h.sd.Enabled[install.WatchService] && h.sd.Active[install.WatchService]; got != enabled {
+			t.Errorf("watch.enabled %v: the watch service enabled and running = %v\n%s", enabled, got, stdout)
+		}
+		if want := "watch.enabled is " + strconv.FormatBool(enabled); !strings.Contains(stdout, want) {
+			t.Errorf("watch.enabled %v: the output lacks %q:\n%s", enabled, want, stdout)
+		}
+	}
+	code, stdout, _ := runCmd("install", "--print")
+	if code != ExitOK || !strings.Contains(stdout, "# ===== "+install.WatchService+" =====") {
+		t.Errorf("--print: exit = %d, no watch unit:\n%s", code, stdout)
+	}
+	h.cfg.Watch.Enabled = true
+	if code, stdout, _ := runCmd("install"); code != ExitOK {
+		t.Fatalf("exit = %d\n%s", code, stdout)
+	}
+	if code, stdout, _ := runCmd("uninstall"); code != ExitOK || h.fs.Exists(watch) || h.sd.Active[install.WatchService] || h.sd.Enabled[install.WatchService] {
+		t.Errorf("uninstall: exit = %d, the watch service is left behind\n%s", code, stdout)
+	}
+}
+
+func TestUninstallHelpNamesTheFilesOfTheWatchService(t *testing.T) {
+	newHost(t)
+	var out, errb bytes.Buffer
+	dispatch(env{ctx: context.Background()}, []string{"uninstall", "--help"}, &out, &errb)
+	help := out.String() + errb.String()
+	for _, want := range []string{"incidents", "audit log", "journal cursor", "login baseline", "requests", "lock"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the help of uninstall lacks %q:\n%s", want, help)
+		}
+	}
+}
+
 func TestInstallExitCodes(t *testing.T) {
 	t.Run("not root is 2", func(t *testing.T) {
 		h := newHost(t)

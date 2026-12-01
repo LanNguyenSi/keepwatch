@@ -461,7 +461,7 @@ func TestInstallWithATokenFileAndConfD(t *testing.T) {
 	r.fs.AddFile(tokenPath, 0o600, 0, "t\n")
 	o := install.InstallOptions{Spec: spec(t), TokenFile: tokenPath, ConfigFound: true}
 	files, err := install.Preflight(r.fs, o)
-	if err != nil || len(files) != 4 {
+	if err != nil || len(files) != len(install.UnitNames) {
 		t.Fatalf("Preflight: %d files, %v", len(files), err)
 	}
 	if len(r.fs.Log) != 0 {

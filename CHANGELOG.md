@@ -19,6 +19,15 @@ report.
   state directory or audit log exits 3, so `Restart=on-failure` starts it
   again only after a failure. Entries of `authorized_keys.expected` the
   login rule cannot use are told on stderr at start.
+- `keepwatch install` writes the watch service unit
+  (`keepwatch-watch.service`) on every run and enables and starts it only when
+  `watch.enabled` is true; with `watch.enabled` false an enabled or running
+  watch service is stopped and disabled, and an updated unit file restarts a
+  running one. `keepwatch uninstall` stops and disables it before removing the
+  files, `uninstall --purge` also removes the watch service's files in
+  `state_dir` (incidents, audit log, journal cursor, login baseline, requests
+  and lock), and `keepwatch doctor` reads and judges the watch unit file like
+  the other services.
 
 ### Security
 

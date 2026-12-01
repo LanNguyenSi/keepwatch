@@ -29,13 +29,14 @@ const (
 	CheckTimer    = "keepwatch-check.timer"
 	ReportService = "keepwatch-report.service"
 	ReportTimer   = "keepwatch-report.timer"
-	// WatchService is rendered by RenderWatch. It is not one of UnitNames: no
-	// command installs it yet.
+	// WatchService is the long-running watcher (RenderWatch). install writes
+	// it on every run and enables and starts it only when watch.enabled is
+	// true (Spec.Watch).
 	WatchService = "keepwatch-watch.service"
 )
 
 // UnitNames lists the unit files keepwatch owns, services first.
-var UnitNames = []string{CheckService, ReportService, CheckTimer, ReportTimer}
+var UnitNames = []string{CheckService, ReportService, WatchService, CheckTimer, ReportTimer}
 
 // Timers lists the timer units, which install enables and uninstall disables.
 var Timers = []string{CheckTimer, ReportTimer}
@@ -210,6 +211,11 @@ type Spec struct {
 	Notify   bool
 	Interval Interval
 	Weekly   Weekly
+	// Watch is watch.enabled of the configuration: install enables and
+	// starts the watch service when it is set, and stops and disables it when
+	// it is not. The unit file is the same either way, so no unit line
+	// depends on it.
+	Watch bool
 }
 
 // Validate checks the grammar of every value that reaches a unit line. Where
@@ -480,8 +486,8 @@ func (s Spec) execLine(args []string) string {
 	return s.Binary + " " + strings.Join(args, " ") + " --config " + s.ConfigPath
 }
 
-// Render returns the four unit files for spec, in write order. It fails if
-// the spec does not validate.
+// Render returns the five unit files for spec, in write order (the order of
+// UnitNames). It fails if the spec does not validate.
 func Render(s Spec) ([]File, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
@@ -513,9 +519,14 @@ Unit=` + unit + `
 WantedBy=timers.target
 `
 	}
+	watch, err := RenderWatch(s)
+	if err != nil {
+		return nil, err
+	}
 	return []File{
 		{CheckService, []byte(service("keepwatch posture check", checkArgs))},
 		{ReportService, []byte(service("keepwatch weekly report", reportArgs))},
+		watch,
 		{CheckTimer, []byte(timer("keepwatch periodic check", CheckService,
 			"OnBootSec=5min\nOnUnitActiveSec="+s.Interval.String()+"\nAccuracySec=1min"))},
 		{ReportTimer, []byte(timer("keepwatch weekly report", ReportService,
@@ -525,8 +536,8 @@ WantedBy=timers.target
 
 // RenderWatch returns the unit file of the watch service: a long-running
 // service as root, with an empty capability bounding set, that systemd starts
-// again after a crash. It fails if the spec does not validate. Render does not
-// include it and nothing installs it yet.
+// again after a crash. It fails if the spec does not validate. Render includes
+// it.
 func RenderWatch(s Spec) (File, error) {
 	if err := s.Validate(); err != nil {
 		return File{}, err
@@ -604,7 +615,7 @@ func RenderInstalled(name string, content []byte) ([]byte, error) {
 		return nil, err
 	}
 	for _, f := range files {
-		if f.Name == name && (name == CheckService || name == ReportService) {
+		if f.Name == name && strings.HasSuffix(name, ".service") {
 			return f.Content, nil
 		}
 	}

@@ -243,7 +243,7 @@ func Run(ctx context.Context, d Deps) Report {
 	return rep
 }
 
-// unitFile is one of the four unit files as it was found.
+// unitFile is one of the unit files of install.UnitNames as it was found.
 type unitFile struct {
 	name, path string
 	content    []byte
@@ -254,7 +254,8 @@ type unitFile struct {
 // ours reports whether the file was read and carries the keepwatch marker.
 func (u unitFile) ours() bool { return u.err == nil && install.HasMarker(u.content) }
 
-// service reports whether the file is one of the two services.
+// service reports whether the file is one of the services (the two the
+// timers start and the watch service).
 func (u unitFile) service() bool { return strings.HasSuffix(u.name, ".service") }
 
 func (d Deps) unitDir() string {
@@ -264,7 +265,7 @@ func (d Deps) unitDir() string {
 	return d.UnitDir
 }
 
-// readUnits reads the four unit files, in the order of install.UnitNames
+// readUnits reads the unit files of install.UnitNames, in that order
 // (services first). The error is the one of opening the unit directory.
 func (d Deps) readUnits() ([]unitFile, error) {
 	if d.FS == nil {
@@ -594,7 +595,7 @@ func (d Deps) units(ctx context.Context, out reporter, units []unitFile, unitsEr
 		case in.ConfigPath == main.path:
 			cfg = main.cfg // judged above
 		default:
-			out.add(Problem, "units", "%s runs with --config %s, but this doctor run examined %s (%s): the findings of the other areas are about that file, not about what this service uses. Run \"keepwatch doctor\" without --config to examine the installed units, or \"keepwatch install --config FILE\" to give both services the file you mean", u.path, in.ConfigPath, main.path, source)
+			out.add(Problem, "units", "%s runs with --config %s, but this doctor run examined %s (%s): the findings of the other areas are about that file, not about what this service uses. Run \"keepwatch doctor\" without --config to examine the installed units, or \"keepwatch install --config FILE\" to give every service the file you mean", u.path, in.ConfigPath, main.path, source)
 			j, seen := others[in.ConfigPath]
 			if !seen {
 				j = d.judge(in.ConfigPath)
@@ -617,7 +618,7 @@ func (d Deps) units(ctx context.Context, out reporter, units []unitFile, unitsEr
 		d.unitNotify(out, u.path, in.Notify, cfg)
 	}
 	if installedAll {
-		out.add(OK, "units", "the four unit files in %s carry the keepwatch marker", unitDir)
+		out.add(OK, "units", "the %d unit files in %s carry the keepwatch marker", len(units), unitDir)
 	}
 	if !booted {
 		return
