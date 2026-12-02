@@ -528,23 +528,49 @@ if systemctl start "$wunit" 2>/dev/null; then
 else
   watch_ok "start is refused while the start limit is hit"
 fi
-# Recovery: reset-failed and start give a watcher that runs: it follows the
-# journal, has written daemon_start, and is not restarted a few seconds later.
+# Recovery: install clears the failed state (reset-failed) and starts the
+# service, and says what it found. The watcher follows the journal, has written
+# daemon_start, and is not restarted a few seconds later.
 starts=$(records daemon_start)
-systemctl reset-failed "$wunit"
-systemctl start "$wunit" || true
+rc=0
+text=$(keepwatch install 2>&1) || rc=$?
+if [ "$rc" -eq 0 ] && grep -qF "$wunit is enabled and running (ActiveState=active, SubState=running" <<<"$text"; then
+  watch_ok "install after the start limit reports the watch service as running"
+else
+  watch_fail "install after the start limit: exit $rc: $(tail -3 <<<"$text" | tr '\n' ' ')"
+fi
 if within 10 have_child && [ "$(records daemon_start)" -gt "$starts" ]; then
   main=$(prop MainPID)
   restarts=$(prop NRestarts)
   sleep 3
   if is ActiveState active && [ "$(prop MainPID)" = "$main" ] && [ "$(prop NRestarts)" = "$restarts" ] && have_child; then
-    watch_ok "reset-failed and start bring back a running watcher"
+    watch_ok "install clears the failed state and brings back a running watcher"
   else
-    watch_fail "after reset-failed and start the watcher did not stay up: $(prop ActiveState), NRestarts $(prop NRestarts) (was $restarts)"
+    watch_fail "after install the watcher did not stay up: $(prop ActiveState), NRestarts $(prop NRestarts) (was $restarts)"
   fi
 else
-  watch_fail "after reset-failed and start no running watcher: $(prop ActiveState), Result $(prop Result), daemon_start $(records daemon_start) (was $starts)"
+  watch_fail "after install no running watcher: $(prop ActiveState), Result $(prop Result), daemon_start $(records daemon_start) (was $starts)"
 fi
+# A start that fails although the configuration passes install: the audit log
+# is a symbolic link, which the watcher refuses (exit 3). install must not call the service running; it exits 1,
+# names the state and the unit files stay.
+systemctl stop "$wunit"
+mv "$audit" "$audit.keep"
+ln -s /etc/hostname "$audit"
+rc=0
+text=$(keepwatch install 2>&1) || rc=$?
+echo "  install with a symbolic link for the audit log: exit $rc: $(tail -2 <<<"$text" | tr '\n' ' ')" >>"$out/log.txt"
+if [ "$rc" -eq 1 ] && grep -q "ActiveState=\(activating\|failed\)" <<<"$text" && ! grep -q "enabled and running" <<<"$text" &&
+  grep -q "journalctl -u $wunit" <<<"$text" && [ -f "$units/$wunit" ]; then
+  watch_ok "install reports a watch service that does not start, exit 1"
+else
+  watch_fail "install with a symbolic link for the audit log: exit $rc: $(tail -3 <<<"$text" | tr '\n' ' ')"
+fi
+rm -f "$audit"
+mv "$audit.keep" "$audit"
+systemctl reset-failed "$wunit" 2>/dev/null || true
+systemctl restart "$wunit"
+within 10 have_child || watch_fail "after the audit log was put back the watcher does not run: $(prop ActiveState), Result $(prop Result)"
 stops=$(records daemon_stop)
 systemctl stop "$wunit"
 if within 10 stopped_clean "$stops"; then

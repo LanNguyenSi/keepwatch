@@ -27,6 +27,7 @@ func watchRuns(r *rig) []string {
 // before. Every combination of the two inputs is its own case.
 func TestInstallManagesTheWatchService(t *testing.T) {
 	enable, disable := "systemctl enable --now "+watchUnit, "systemctl disable --now "+watchUnit
+	reset := "systemctl reset-failed " + watchUnit
 	before := map[string]func(r *rig){
 		// No earlier install: the unit file is new and systemd does not know
 		// the service.
@@ -63,7 +64,8 @@ func TestInstallManagesTheWatchService(t *testing.T) {
 		"activating, not enabled":   {true: {enable}, false: {disable}},
 		"deactivating, not enabled": {true: {enable}, false: {disable}},
 		"reloading, not enabled":    {true: {enable}, false: {disable}},
-		"failed, not enabled":       {true: {enable}, false: nil},
+		// A failed unit is reset first: the start limit refuses every start of it.
+		"failed, not enabled": {true: {reset, enable}, false: nil},
 	}
 	for name, set := range before {
 		for _, watch := range []bool{true, false} {
@@ -79,7 +81,16 @@ func TestInstallManagesTheWatchService(t *testing.T) {
 				r.fs.Log, r.sd.Runner.Calls = nil, nil
 				set(r)
 			}
-			if err := r.install(t, install.InstallOptions{Spec: s, ConfigFound: true}); err != nil {
+			err := r.install(t, install.InstallOptions{Spec: s, ConfigFound: true})
+			if name == "query fails" && watch {
+				// The start ran, but its result cannot be read: not "running".
+				if !errors.Is(err, install.ErrFailed) || !strings.Contains(err.Error(), "unknown") {
+					t.Errorf("%s, watch %v: err = %v, want an unknown-state failure", name, watch, err)
+				}
+				wantLines(t, name+", watch "+boolWord(watch), watchRuns(r), want[name][watch])
+				continue
+			}
+			if err != nil {
 				t.Fatalf("%s, watch %v: %v\n%s", name, watch, err, r.out)
 			}
 			wantLines(t, name+", watch "+boolWord(watch), watchRuns(r), want[name][watch])
@@ -177,7 +188,12 @@ func TestInstallRestartsAnUpdatedWatchService(t *testing.T) {
 			r.fs.Log, r.sd.Runner.Calls = nil, nil
 			st.set(r)
 			u.change(&s)
-			if err := r.install(t, install.InstallOptions{Spec: s, ConfigFound: true}); err != nil {
+			err := r.install(t, install.InstallOptions{Spec: s, ConfigFound: true})
+			if name == "query fails" {
+				if !errors.Is(err, install.ErrFailed) || !strings.Contains(err.Error(), "unknown") {
+					t.Errorf("%s, %s: err = %v, want an unknown-state failure", u.name, name, err)
+				}
+			} else if err != nil {
 				t.Fatalf("%s, %s: %v\n%s", u.name, name, err, r.out)
 			}
 			wantLines(t, u.name+", "+name+": writes", writes(r.fs.Log), []string{

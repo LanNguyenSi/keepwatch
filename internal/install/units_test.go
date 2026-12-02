@@ -155,7 +155,7 @@ func TestRenderWatch(t *testing.T) {
 	if err1 != nil || err2 != nil || err3 != nil {
 		t.Fatalf("RestartSec %q, burst %q, interval %q are not numbers", watchRestartSec, watchStartBurst, watchStartLimitS)
 	}
-	if restart*burst > interval {
+	if restart*burst >= interval {
 		t.Errorf("RestartSec=%s, burst %s in %s s: the start limit is not reached by restarts", watchRestartSec, watchStartBurst, watchStartLimitS)
 	}
 	// The sizing relates to the target: GOMEMLIMIT is below the 100 MiB the

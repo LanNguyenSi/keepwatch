@@ -73,5 +73,7 @@ ok   watch: SIGINT of the main process ends it with exit 0 and daemon_stop, not 
 ok   watch: SIGTERM of the main process ends it with exit 0 and daemon_stop, not restarted
 ok   watch: a start that always fails reaches failed through the start limit after five starts
 ok   watch: start is refused while the start limit is hit
-ok   watch: reset-failed and start bring back a running watcher
+ok   watch: install after the start limit reports the watch service as running
+ok   watch: install clears the failed state and brings back a running watcher
+ok   watch: install reports a watch service that does not start, exit 1
 ok   watch: systemctl stop ends it with exit 0, Result=success and daemon_stop

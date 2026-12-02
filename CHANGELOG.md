@@ -44,6 +44,17 @@ report.
   records, escaped for the terminal in text. Both only read a snapshot of the
   log up to its last complete line, so a record the running daemon is writing
   is never reported as a broken chain, and neither repairs the log.
+- `keepwatch install` with `watch.enabled: true` reads the state of the watch
+  service after it started or restarted it (for up to two seconds) and says
+  what it found (`ActiveState`, `SubState`, `Result`, `NRestarts`). It calls
+  the service running only for `ActiveState=active`; a service that is
+  failed, inactive, activating (waiting to be started again) or whose state
+  cannot be read is an error (exit 1) that names the state and points to
+  `systemctl status` and `journalctl -u`, and says that the unit files and
+  the timers stay installed. Before the start it clears a failed state
+  (`systemctl reset-failed` of the watch service only), because a unit that
+  reached its start limit is otherwise left failed by `enable --now` with exit
+  0.
 - `keepwatch doctor` judges the watch service as the daemon it is: with
   `watch.enabled: true` a service that is not installed, not loaded, not
   enabled, `failed`, restarting (`activating`) or not `active` is a problem,

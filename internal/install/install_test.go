@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/install"
@@ -27,6 +28,9 @@ type rig struct {
 	uid  int
 	// noConfig: the configuration file does not exist.
 	noConfig bool
+	// afterStart, when set, runs after systemd started (enable --now, start
+	// or restart) the watch service: it sets the state the unit reaches.
+	afterStart func()
 }
 
 // newRig is a host where install has everything it needs: the binary of
@@ -35,7 +39,22 @@ func newRig() *rig {
 	r := &rig{fs: installtest.NewMemFS(), sd: installtest.NewSystemd(), out: &bytes.Buffer{}}
 	r.fs.AddDir("/etc/keepwatch", 0o750, 0)
 	r.fs.AddFile(cfgPath, 0o640, 0, "{}\n")
-	r.deps = install.Deps{FS: r.fs, Runner: r.sd.Runner, Geteuid: func() int { return r.uid }, Out: r.out}
+	// A start brings the watch service to a clean state: what a test set to
+	// describe the state before the start is gone, and afterStart says what
+	// the unit reads afterwards.
+	inner := r.sd.Runner.Handler
+	r.sd.Runner.Handler = func(argv []string) (execx.Result, error) {
+		res, err := inner(argv)
+		if len(argv) > 2 && (argv[1] == "enable" || argv[1] == "restart" || argv[1] == "start") && strings.Contains(strings.Join(argv, " "), install.WatchService) {
+			delete(r.sd.Props, install.WatchService)
+			if r.afterStart != nil {
+				r.afterStart()
+			}
+		}
+		return res, err
+	}
+	r.deps = install.Deps{FS: r.fs, Runner: r.sd.Runner, Geteuid: func() int { return r.uid }, Out: r.out,
+		Wait: func(context.Context, time.Duration) error { return nil }}
 	return r
 }
 
