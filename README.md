@@ -74,7 +74,8 @@ skipped (12): services.fail2ban_active, services.unattended_upgrades_active, ssh
 ```
 
 Later runs list the changes since the previous run. With `--notify`, the
-changes worth an alert are sent (on a first run, the open findings). The exit code (here 1) depends on the current findings
+changes worth an alert are sent (on a first run, the open findings). The exit
+code (here 1) depends on the current findings
 only, see [docs/running.md](docs/running.md).
 
 ## Usage
