@@ -62,6 +62,13 @@ report.
   `watch.enabled: false` an enabled or running service is a warning. The
   oneshot check "has not run since the host booted" does not apply to it, and
   the `--notify` drift check names what it means for the watch service.
+- Documentation of the watch daemon: `docs/running.md` describes what it reads,
+  its five rules, the incident lifecycle, acknowledging and closing through the
+  requests spool, the notification limits, and the audit log with what
+  `audit verify` does and does not prove; `docs/configuration.md` and the
+  example configuration say that `ssh_bruteforce.threshold` counts sshd failure
+  lines (one attempt writes 1 to 3 of them). The knowledge bundle gained notes on
+  the watch module and on the audit chain.
 
 ### Security
 

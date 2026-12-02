@@ -98,12 +98,22 @@ digits) and one unit of `s`, `m`, `h` or `d` (`45s`, `90m`, `2h`,
 `7d`); signs (`+3d`), fractions (`1.5h`), other units (`500ms`) and
 combined forms (`1d12h`) are not durations.
 `ssh_bruteforce` and `restart_loop` are rules: `threshold` events
-within `window` raise a finding; `learning_period` is the start-up
-period during which findings are held back; `notify.queue` is how many
+within `window` raise a finding; `learning_period` is the time from the
+first start in which the login rule learns the sources and keys of
+successful logins without notifying (see [The watch
+daemon](running.md#the-watch-daemon)); `notify.queue` is how many
 notifications may wait, `notify.per_incident_interval` the least time
 between two notices of one incident, and `notify.global_per_minute`
 the global notice rate. The ranges are checked, each error naming
 `file:line`.
+
+`ssh_bruteforce.threshold` counts sshd failure lines, not login attempts.
+One attempt writes 1 to 3 such lines: an unknown user, for example, gives
+an `Invalid user` line and a `Failed password for invalid user` line, and a
+refused connection can add a `[preauth]` close line. A threshold of 5 can
+therefore be reached after two attempts. `restart_loop.threshold` counts
+the automatic restarts systemd schedules for one unit. Both count per source
+address (IPv6: per /64) or per unit, within the window.
 
 | key | default | range |
 | --- | --- | --- |

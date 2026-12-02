@@ -365,6 +365,235 @@ can be a minute after it first read it) and records the failure only if the snap
 the record are still the ones it started with, otherwise it only warns. What remains is
 the time between that read and the rename.
 
+## The watch daemon
+
+```sh
+keepwatch watch [--config FILE] [--notify]
+keepwatch incidents [--state open|acked|closed|all] [--format text|json]
+keepwatch incident show|ack|close <id> [--note TEXT]
+keepwatch audit verify
+keepwatch audit show [--kind K] [--incident ID] [--since T] [--format text|json]
+```
+
+`keepwatch watch` is the long-running part of stage 1. Where `check` looks at the
+posture of the host at a point in time, the daemon follows the journal and turns
+what it sees into incidents. It needs `watch.enabled: true` (see
+[Configuration](configuration.md#watch)); `keepwatch install` installs and starts it
+as its own systemd service, see [The watch service](install.md#the-watch-service).
+By hand it runs in the foreground until SIGTERM or SIGINT (exit 0). It exits 1 when
+another `keepwatch watch` holds the lock of `state_dir` or when the daemon stopped on
+an error (the journal could not be followed again, the audit log is full), and 3 when
+the configuration, `state_dir`, a file in it or the audit log cannot be used (also
+`watch.enabled: false`, and `--notify` without `notify.ntfy`). Only exit 0 is a clean
+stop, so `Restart=on-failure` starts it again after a failure and after nothing else.
+
+### What it reads and writes
+
+It reads the journal through `journalctl --follow`, the one program it is allowed to
+start, and the state file `state.json` that `check` writes. From the configuration it
+takes the `watch` section, `authorized_keys.expected`, `notify.ntfy` (with `--notify`)
+and `redact.patterns`. It writes only in `state_dir`: `incidents.json`, `audit.jsonl`,
+`cursor` (how far the journal was read), `login-baseline.json`, and the requests it
+consumes in `requests/`; `watch.lock` keeps a second instance out.
+
+The daemon is the only writer of those files. The commands `incidents`, `incident
+show` and `audit` only read them, and `incident ack` and `incident close` do not
+change an incident themselves: they hand a request to the daemon (see
+[Acknowledging and closing](#acknowledging-and-closing)).
+
+### The five rules
+
+Each rule turns journal lines into signals. A rule counts a line only when journald
+vouches for its sender (sshd as root in the ssh service, PID 1 as root for systemd
+lines, the kernel transport for kernel lines), so a local user cannot make the daemon
+count a forged line, and a name a user can choose inside a genuine line does not decide
+which unit or address a signal is about.
+
+| Rule | Fires when | Severity | Notifies |
+| --- | --- | --- | --- |
+| `ssh_brute_force` | one source address (IPv6: one /64) causes `watch.ssh_bruteforce.threshold` sshd failure lines within `watch.ssh_bruteforce.window` | high | yes |
+| `restart_loop` | systemd schedules `watch.restart_loop.threshold` automatic restarts of one unit within `watch.restart_loop.window` | medium | yes |
+| `oom_kill` | the kernel or systemd reports a kill by the OOM killer (the several lines of one kill give one signal) | high | yes |
+| `login_anomaly` | after the learning phase, a successful sshd login from a source address or key that the baseline does not know | high | yes |
+| `posture` | a new run of `check` in `state.json` shows an alert-worthy change against the run before | the change's own | never |
+
+`ssh_bruteforce.threshold` counts sshd failure lines, not login attempts, and one
+attempt writes one to three such lines: an unknown user, for example, gives an `Invalid user` line
+and a `Failed password for invalid user` line, and a refused connection can add a
+`[preauth]` close line. A threshold of 5 is therefore reached after as few as two
+attempts, and after five at most.
+
+**Learning phase.** The login rule learns for `watch.learning_period` (default `7d`)
+from the first start. In that time a successful login from an unknown source is added
+to the baseline as an `info` finding that does not notify. After it, a login from a
+source or key the rule does not know raises one high notifying signal and is then
+added to the baseline, so it alerts once. Keys listed in `authorized_keys.expected`
+count as known from the start. The baseline is saved in `login-baseline.json`, so a
+restart does not start the learning again. A baseline that cannot be trusted (corrupt,
+over its size limit, an unknown schema version) is set aside as
+`login-baseline.json.bad` and replaced by an empty one without a learning phase, so
+every login from an unknown source notifies until it is learned; the daemon audits the
+reset and sends a notice. A login line whose user and address cannot be told apart
+(a certificate ID can carry text that looks like the address part) raises one high
+signal and learns nothing.
+
+**First start at now.** Without a saved cursor, the daemon starts at the end of the
+journal: lines written before the first start are not read, so there is no backlog and
+a new install does not alert on history. After that, every start continues after the
+last line it handled.
+
+**Posture.** `posture` polls `state.json` about every 30 seconds. The first state it
+sees is its baseline and says nothing; changes show from the second run on. Posture
+incidents are recorded but never notified: `check --notify` stays the one path that
+notifies about posture. The baseline is in memory, so a change that happened while the
+daemon was down, or across a restart of the daemon, is not turned into an incident;
+`check --notify` still reports it.
+
+### Incidents
+
+Signals with the same fingerprint (the rule and what it is about) belong to one
+incident. An incident has a short id, a state, a severity, a count, and the times it
+was first and last seen.
+
+- A new signal opens an incident (`open`). A further signal of the same fingerprint
+  updates the count and the last-seen time; it does not notify again.
+- `incident ack` moves an open incident to `acked`: someone knows. `incident close`
+  moves an open or acked incident to `closed`. Nothing moves a closed incident back by
+  request.
+- A signal for a closed incident reopens it, counts the reopening and, for a rule that
+  notifies, notifies again.
+- An open or acked incident that gets no signal for 7 days is closed by the daemon.
+- At most 500 incidents are kept. When the store is full, closed incidents go first,
+  then the least severe; a signal never pushes out a more severe open or acked
+  incident, it is refused and the refusal is audited.
+
+`keepwatch incidents` lists them (`--state` filters, `--format json` for scripts),
+`keepwatch incident show <id>` prints one. Both only read `incidents.json`, and text
+output escapes control characters like every other output (see [Output
+safety](#output-safety)). An unknown id exits 1, an unusable `state_dir` or incident
+file exits 3.
+
+### Acknowledging and closing
+
+`incident ack <id>` and `incident close <id>` check the id and the state against
+`incidents.json`, then drop a small request file into `state_dir/requests/`; `--note`
+adds text to it. The running daemon applies the request within one housekeeping pass
+(about 30 seconds), records it in the audit log and removes the file. The commands
+exit 0 when the request was handed over, not when it was applied. They exit 1 for an
+unknown id or a state that does not allow the change.
+
+The request directory and its files follow the trust rules of the state file (real
+directory, owned by root or the running user, no write for group or other, files with
+no permission bit beyond `0600`). A request that fails a rule, names an incident that no
+longer exists, or asks for a state the incident already has, is not applied; the daemon
+audits it as `request_rejected` with the reason and removes it. At most 100 request
+files are looked at per pass. Without a running daemon, requests wait in the directory;
+the daemon applies them at its next start.
+
+### Notifications
+
+With `--notify`, the daemon sends the incident of a notifying signal to the topic
+configured in `notify.ntfy` (see [Notifications](#notifications) for the client). The
+message holds the cleaned title and summary of the incident, its id, severity and
+counts. Without `--notify` the daemon records incidents and nobody is told, which is why
+`install` adds `--notify` to the watch service exactly when `notify.ntfy` is configured.
+
+Delivery never holds the daemon up. The notifications wait in a queue of
+`watch.notify.queue` messages and are sent by a worker of their own, and three limits
+apply:
+
+- one notice per incident within `watch.notify.per_incident_interval` (default 1h);
+- `watch.notify.global_per_minute` notices per minute over all incidents (default 6);
+- a full queue.
+
+A notification that hits a limit is dropped, and the drop is audited as
+`notify_dropped` with the reason, once per reason and minute with a count. A
+notification that fails (a network error, a 5xx, a 429) is not lost: the daemon retries
+an incident that still wants a notification on its housekeeping pass, with doubling
+gaps up to the per-incident interval, and honours a `Retry-After` of the server up to
+that bound. Notices about the daemon itself (an audit log repaired after a crash, a
+spool that is full, an audit log at 80 % or full, a login baseline that was reset) are
+sent first and are not counted against the global limit. An `ack` or `close` stops a
+retry that was still pending.
+
+### Audit log
+
+Every step of the daemon is recorded in `state_dir/audit.jsonl`: starts and stops,
+incident opens, updates, reopens, acks and closes, notification results and drops,
+rejected requests and inputs the daemon refused. The log is append-only, one JSON object
+per line, and each record carries the SHA-256 of its own canonical bytes and the hash of
+the record before it. The daemon writes with an `fsync` per record and does not run
+without auditing: when the log cannot be written, it stops. The text of a record is
+cleaned (see [Output safety](#output-safety)) before it is written, and a record is
+cut to 512 bytes.
+
+```sh
+keepwatch audit verify
+keepwatch audit show --kind incident_ack --since 2026-01-01T00:00:00Z
+```
+
+`audit verify` reads the log from its first byte and exits 0 with the number of records
+and the hash of the last one, 1 with the first broken sequence number and the reason,
+or 3 when the log cannot be read. `audit show` prints the records that match `--kind`,
+`--incident` and `--since` (RFC 3339), after checking the chain on the way; it stops at
+the first break. Both read a snapshot of the log up to its last complete line, so a
+record the daemon is writing is not reported as a broken chain, and neither repairs
+anything.
+
+**What `verify` proves, and what it does not.** It proves that the file is a consistent
+chain from its first record, in order, with no byte changed, inserted, removed or
+reordered inside it without recomputing the hashes. It does not prove:
+
+- That the end of the log is complete. A log cut off after a record is again a valid
+  chain, and `verify` says so every time it passes. The protection is a copy of the
+  record count and the last hash kept off the host, which keepwatch does not yet do for
+  you: keep the two values from a run of `audit verify` somewhere else and compare.
+- Who wrote it. The hashes are not keyed. Whoever can write the file can rewrite all of
+  it with a consistent chain.
+- What a torn region was. After a crash the daemon accounts for the bytes after the last
+  intact record with one `audit_recovered` record that names their offset, length and
+  hash. A crash and bytes someone put there look alike, so the daemon sends a notice
+  for every recovery.
+
+**Records that are about the journal.** `cursor_reset` is written when `journalctl`
+refused the saved cursor as malformed; the daemon starts again at now, without a
+backoff, so the lines between are not read. `journal_gap` is written when the first
+line after a restart does not follow the saved cursor: journald numbers the entries of
+all its files from one counter, and a number that is not the saved one plus one means
+entries may be missing or the journal files were replaced. It does not notify. The
+record counts the missing entries only when the sequence id is the same and the number
+is further ahead. On a host with systemd 249, journald starts its files with a new
+sequence id and number 1 after it was killed, without losing an entry, so a
+`journal_gap` after a journald crash is no proof of a loss there.
+
+**A full log.** The log has a size limit (256 MiB). The daemon sends a notice at 80 %
+and, at the limit, writes one last record and stops (exit 1). Nothing rotates or
+deletes the log. Stop the daemon if it runs, run `audit verify` and keep its count and
+last hash with the file, move the file out of `state_dir` (do not truncate it in
+place) and start the daemon: it begins a new log from record 1. The two files are
+separate chains, verified separately.
+
+The flood of records that a hostile local user can cause (by making the host log lines)
+is bounded: per rule and minute the daemon writes at most 10 incident records, counts
+the rest into one record, and writes at most one update per incident.
+
+### Limits of the daemon
+
+- The lock covers watch instances only: two `keepwatch watch` on one `state_dir` cannot
+  run, but `check` and the timers are not coordinated with it or with each other
+  (see [History](#history)).
+- Thresholds count lines, as described under the rules.
+- A group kill of the OOM killer (`memory.oom.group`) is recognised by its place in the
+  journal: the `Killed process` lines that follow a `Tasks in ... are going to be killed`
+  line belong to the group and give no signal of their own. For a group outside the
+  user slices (a system unit, a container), a `Killed process` line of another victim
+  that follows the group's lines directly, without a kill summary of its own, is taken
+  as part of the group. That happens only while the kernel's limit on those summaries
+  (ten per five seconds) is used up. systemd's own line for a unit is never part of a
+  group, so a unit's kill is still reported then.
+
+The complete list of what the guarantees do not cover is in the [knowledge bundle](okf/limit-known-limits.md).
+
 ## Output safety
 
 Text in a report comes from probes and can carry what a local user chose (a

@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-11-30T17:41:48Z
+timestamp: 2026-12-02T15:11:08Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
@@ -21,6 +21,10 @@ sources:
   - internal/history/history.go
   - internal/diff/diff.go
   - internal/doctor/doctor.go
+  - internal/event/event.go
+  - internal/watch/line.go
+  - internal/watch/alerts.go
+  - internal/audit/record.go
   - docs/running.md
 ---
 
@@ -91,10 +95,36 @@ boundary:
 - the history is built the same way
   (`internal/history/history.go:105#"func FromReport"`, called with
   `red.Clean` at `internal/cli/notify.go:114#"history.FromReport"`);
+- the watch daemon has exactly one cleaning point, `Daemon.safe`, which calls
+  the injected `Clean` and is the package's only call of it
+  (`internal/watch/line.go:16#"func (d *Daemon) safe"`, pinned by a test that
+  counts call sites). The incident's title and summary are built from the raw
+  signal there (`internal/watch/line.go:23#"d.safe(sig.RuleID"`),
+  and the audit record, the incident store and the notification only ever see
+  that output: the notification message is formatted from the incident's own
+  fields with an identity function, so nothing is cleaned twice
+  (`internal/watch/alerts.go:27#"func alreadyClean"`), and a record's summary
+  must already be cleaned text (`internal/audit/record.go:64#"Summary is CLEANED"`).
+  The event fields and the fingerprint stay raw until then: a fingerprint is
+  derived from raw values on purpose, so that a change of the redaction cannot
+  merge or split incidents (see `invariant-audit-chain.md`);
 - a result's `Summary` and `Detail` leave the program only through the report
   view (`internal/render/view.go:211#"Summary: c(r.Summary)"`), which cleans
   them; the notification, the weekly report, the state and the history carry
   subjects, counts and statuses, never a summary or a detail.
+
+One exception is deliberate and documented: the posture text of the watch
+daemon is cleaned twice. The state file that `check` writes holds display
+subjects that were already cleaned, and the daemon reads that file as input, so
+it treats the text as raw like any other host text and cleans it again
+(`internal/event/event.go:19#"Posture-sourced Subject and Summary are stored display text"`,
+`internal/watch/daemon.go:206#"cleans its subject and summary again"`). It is
+sound only because `Clean` is a fixed point: cleaning text that `Clean`
+produced changes nothing, so the second pass can neither show more nor less
+than the first. Anything that makes `Clean` stop being a fixed point (a
+context-dependent extra pattern, see `limit-known-limits.md`) therefore makes
+the posture path differ from the report, and no other path is allowed to clean
+twice.
 
 Two consequences live between files and belong to no single package:
 
@@ -105,11 +135,11 @@ Two consequences live between files and belong to no single package:
    display form at all.
 2. `doctor` is deliberately outside this system. It prints host and systemd
    paths that never passed through a probe. Its output is escaped once, in
-   `Report.Write` (`redact.Escape`, `internal/doctor/doctor.go:151-158#"redact.Escape(f.Message)"`),
+   `Report.Write` (`redact.Escape`, `internal/doctor/doctor.go:151#"redact.Escape(f.Message)"`),
    and `listPaths` stays only as the list delimiter
    (`internal/doctor/doctor.go:845#"func listPaths"`). It prints only
    `scheme://host` of a notification URL because "doctor's output does not go
-   through the redactor" (`internal/doctor/doctor.go:930-931#"does not go through the redactor"`).
+   through the redactor" (`internal/doctor/doctor.go:930#"does not go through the redactor"`).
    Anything added to a doctor message must therefore stay free of secret
    material by construction, the way `origin` keeps the user info of a URL
    out of it.

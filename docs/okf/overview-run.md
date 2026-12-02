@@ -3,7 +3,7 @@ type: overview
 title: The life of one check run
 description: The fixed order a `keepwatch check` moves through the packages, and what a failure at each stage deliberately leaves behind.
 tags: [run-flow, state, notification, exit-codes]
-timestamp: 2026-11-30T17:41:48Z
+timestamp: 2026-12-02T15:11:08Z
 sources:
   - internal/cli/cli.go
   - internal/cli/check.go
@@ -91,3 +91,12 @@ delivery) is `docs/running.md`; this note only maps it onto the code.
 no probes at all and reads only what `check` stored
 (`internal/cli/report.go:24#"func runReport"`), which is why a corrupt state
 is a note there and never an abort.
+
+`keepwatch watch` is not one more stage of this flow. It is dispatched like the
+other commands (`internal/cli/cli.go:74#"runWatch(e, rest, stdout, stderr)"`), loads
+the same configuration and builds its own redactor from it, and it reads the
+state file that `check` writes, but it does not run the checks, does not move
+the state and does not compare snapshots: it follows the journal until it is
+stopped, and what it leaves behind is its own files in `state_dir`. How a
+journal line moves through it, and why the order differs from this one, is
+`module-watch.md`.

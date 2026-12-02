@@ -2,6 +2,28 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+## 2026-12-02
+
+- 2026-12-02T15:11:08Z, added `module-watch.md` and `invariant-audit-chain.md`, and re-verified
+  and re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md`,
+  `invariant-single-transformation.md`, `limit-known-limits.md`,
+  `module-execx.md` and `overview-run.md` after the watch daemon, its
+  commands and its install and doctor handling landed. Claims checked against
+  the code: the doctor questions and their order, now also for the watch
+  service through `loadedUnit` (`doctor.go`, `watch.go`); the placement and
+  install order (`CheckPlacement` before any write, the write probe after the
+  state directory exists, the sandbox table pinned by `units_test.go` and
+  `measured_test.go`); the single cleaning point of the daemon (`Daemon.safe`,
+  `TestOneCleanCallSite`) and the posture text cleaned twice, which is sound
+  because `Clean` is a fixed point; the limits page (the lock is for watch
+  only, audit tail truncation, posture changes while the daemon is down, thresholds count
+  lines, the group-kill and `journal_gap` limits, the install residuals); the
+  execx streamer, now used by the daemon with the allowlist `journalctl`. The
+  `docs/install.md` and `install.go` citations that had moved were re-pinned
+  (lines 174, 176, 490; 119, 196, 207, 243), and every range in the doctor and
+  placement notes now ends on its anchor line, so `--require-anchors` is clean.
+  Check: `npx -y okf-kit@0.21.0 check --require-anchors docs/okf`.
+
 ## 2026-11-30
 
 - 2026-11-30T17:41:48Z, re-stamped invariant-single-transformation.md, limit-known-limits.md, overview-run.md after the extra-pattern redaction change; claims re-verified

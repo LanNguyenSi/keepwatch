@@ -2,16 +2,20 @@
 
 A small, self-hosted guardian for Linux servers.
 
-Status: stage 0 is usable: posture checks, reports of what changed, ntfy
-notifications, a weekly report, and a systemd install with a hardened
-sandbox. keepwatch is pre-1.0, so command-line flags, configuration keys and
+Status: stages 0 and 1 are usable: posture checks, reports of what changed,
+ntfy notifications, a weekly report, a systemd install with a hardened
+sandbox, and the watch daemon, which follows the journal, keeps incidents and
+a hash-chained audit log, and notifies. keepwatch is pre-1.0, so command-line flags, configuration keys and
 the JSON report may still change between minor versions.
 
 keepwatch checks the security posture of a host (for example: is fail2ban
 running, is SSH password login disabled, which ports are listening), reports
 only what changed since the last run, and sends the result to a notification
-channel. Later stages add log-based detection, optional triage with a local
-LLM, and policy-gated, human-approved actions with a tamper-evident audit log.
+channel. The watch daemon (`keepwatch watch`) adds log-based detection: it
+follows the journal, turns ssh brute force, restart loops, OOM kills and logins
+from unknown sources into incidents, and records every step in an audit log.
+Later stages add optional triage with a local LLM and policy-gated,
+human-approved actions.
 
 ## Requirements
 
@@ -44,6 +48,10 @@ own server and topic, or remove the block to run without notifications (see
 
 - `keepwatch check`: run the checks and report what changed since the last run.
 - `keepwatch report --weekly`: send the weekly report.
+- `keepwatch watch`: run the watch daemon (needs `watch.enabled: true`; `install` runs it as a service).
+- `keepwatch incidents`: list the incidents of the watch daemon.
+- `keepwatch incident show|ack|close <id>`: show an incident, or ask the daemon to acknowledge or close it.
+- `keepwatch audit verify|show`: check the hash chain of the daemon's audit log, or print its records.
 - `keepwatch config check`: load the configuration and report every error.
 - `keepwatch init`: write an example configuration.
 - `keepwatch install`: install and start the systemd units for scheduled runs.
@@ -60,7 +68,7 @@ The reference material lives in `docs/`:
 
 - [docs/configuration.md](docs/configuration.md): the configuration file, its keys and the `conf.d` drop-ins.
 - [docs/checks.md](docs/checks.md): every check, what it reads and what it reports.
-- [docs/running.md](docs/running.md): `check` in detail: exit codes, the comparison with the last run, state, notifications, the weekly report, history, output safety and redaction.
+- [docs/running.md](docs/running.md): `check` in detail (exit codes, the comparison with the last run, state, notifications, the weekly report, history), the watch daemon (rules, incidents, requests, notifications, the audit log) and output safety and redaction.
 - [docs/install.md](docs/install.md): installing from a release, and the scheduled runs: `install`, `uninstall`, `doctor`, the paths and the hardening of the units.
 - [docs/development.md](docs/development.md): build, test, end-to-end tests and the sandbox measurement.
 - [docs/okf/index.md](docs/okf/index.md): the knowledge bundle: how a run is wired, the invariants that must not break, and the known limits.
@@ -71,15 +79,14 @@ The reference material lives in `docs/`:
 
 The later stages below are planned, not built, and carry no dates:
 
-- Log-based detection: watch the host's logs for attack patterns, not only
-  the posture of the host.
 - Optional triage with a local LLM: a local model may summarize and rank the
   findings, with no data leaving the host.
 - Policy-gated, human-approved actions: keepwatch may propose a fix, a
   policy decides whether it may propose it at all, and nothing runs without
   a person approving it.
-- A tamper-evident audit log shipped off the host: findings and actions
-  recorded in a log copied off the host, so it cannot be rewritten quietly.
+- An audit log anchored off the host: the audit log of the watch daemon is
+  hash-chained, but a cut-off end is not detected until its last hash is kept
+  off the host.
 
 ## Development
 
@@ -94,7 +101,12 @@ See [docs/development.md](docs/development.md) for what each target does and
 
 ## Status
 
-Stage 0 is complete as listed at the top of this file: posture checks, change
+Stage 1 adds the watch daemon: the rules for ssh brute force, restart loops,
+OOM kills and logins from unknown sources, incidents with acknowledge and
+close, the audit log with `audit verify`, the notification worker with its
+limits, and the `keepwatch-watch` systemd service that `install` and
+`doctor` handle. Stage 0 is complete as listed at the top of this file:
+posture checks, change
 reports, ntfy notifications, the weekly report, and the systemd install with
 a hardened sandbox. Concretely: the command line skeleton, the program
 execution layer, the strict configuration loader, the check engine with twelve
