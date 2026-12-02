@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 )
@@ -58,6 +59,9 @@ type Deps struct {
 	SystemdRunDir string
 	// Out receives the report of what was done or would be done.
 	Out io.Writer
+	// Wait pauses between two reads of the watch service after its start; nil
+	// means a real timer. Tests replace it.
+	Wait func(ctx context.Context, d time.Duration) error
 }
 
 func (d Deps) unitDir() string {
@@ -250,8 +254,16 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 				}
 			}
 		}
-		if _, err := d.watchUnit(ctx, run, o.Spec.Watch, watchUpdated); err != nil {
+		acted, err := d.watchUnit(ctx, run, o.Spec.Watch, watchUpdated)
+		if err != nil {
 			return err
+		}
+		var wst WatchState
+		if o.Spec.Watch && !o.DryRun {
+			var werr error
+			if wst, werr = d.settleWatch(ctx, acted); werr != nil {
+				return fmt.Errorf("%w; already done: the unit files are written, systemd is reloaded and the check and report timers are enabled and started; the watch service is the only step not confirmed", werr)
+			}
 		}
 		if o.DryRun {
 			say("dry run: nothing was written or run")
@@ -262,7 +274,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 			} else {
 				say("the scheduled runs do not notify: notify.ntfy is not configured; after adding it run \"keepwatch install\" again, or alerts are consumed and nobody is told")
 			}
-			say("%s", watchSummary(o.Spec.Watch))
+			say("%s", watchSummary(o.Spec.Watch, wst))
 		}
 		return nil
 	}
@@ -285,6 +297,13 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 	if err != nil {
 		return err
 	}
+	var wst WatchState
+	if o.Spec.Watch && !o.DryRun {
+		var werr error
+		if wst, werr = d.settleWatch(ctx, watchActed); werr != nil {
+			return fmt.Errorf("%w; already done: the unit files were up to date and the timers are enabled and started; the watch service is the only step not confirmed", werr)
+		}
+	}
 	switch {
 	case ok && !watchActed:
 		say("already installed, nothing to change")
@@ -294,7 +313,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 		say("the unit files were up to date; the watch service was brought in line with watch.enabled")
 	}
 	if !o.DryRun {
-		say("%s", watchSummary(o.Spec.Watch))
+		say("%s", watchSummary(o.Spec.Watch, wst))
 	}
 	return nil
 }

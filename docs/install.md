@@ -70,6 +70,27 @@ is left alone. When systemd cannot be asked about the service, `install` takes t
 step anyway. The last line of the output says which of the two states the
 service is in.
 
+With `watch.enabled: true`, `install` then checks the result of the start, because
+`systemctl enable --now` and `restart` exit 0 for a unit that fails a moment later,
+and for a unit that the start limit stopped (see [The watch
+service](#the-watch-service)). It follows the state for up to two seconds and
+reads `ActiveState`, `SubState`, `Result` and `NRestarts`; the last line says
+`the watch service ... is enabled and running (ActiveState=active, ...)` only for
+`ActiveState=active`. Anything else is an error (exit 1) that names these values and
+points to `systemctl status keepwatch-watch.service` and `journalctl -u
+keepwatch-watch.service`: `failed` or `inactive` (not running), `activating` (the
+watcher exited and systemd waits the 10 seconds of `RestartSec` before it starts
+it again: not running yet, and counted as an error because a service that already
+exited is crashing, not about to run), and a state that cannot be read (unknown,
+never reported as running). The timers and the unit files this run wrote stay
+written, and the message says so. Before the start, a watch service that systemd
+reports as `failed` gets `systemctl reset-failed` (this unit only, only with
+`watch.enabled: true`), because systemd refuses to start a unit that the start
+limit stopped; so running `install` again after fixing the cause recovers it. A
+crash that comes later than the two seconds is not seen by `install`: `doctor` and
+`systemctl status` show it. With `--dry-run` nothing is started and nothing is
+judged.
+
 It reads `state_dir`, whether `notify.ntfy` is set and its `token_file` from the
 configuration file. A
 missing file is refused (exit 2, also with `--dry-run` and `--print`, nothing written) with the hint to
@@ -278,7 +299,7 @@ are about the file system); what differs, and why:
 |---|---|
 | `Type=simple` | a service that stays up; systemd counts it as started once it is forked, so there is no `TimeoutStartSec` |
 | `Restart=on-failure`, `RestartSec=10s` | a crash, or an exit with any status but 0, starts it again after 10 seconds. A clean exit (SIGTERM or SIGINT, exit 0) and `systemctl stop` end it; there is no `SuccessExitStatus` |
-| `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. Five starts within 300 seconds leave the unit failed instead |
+| `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. the sixth start within 300 seconds is refused, which leaves the unit failed instead |
 | `CapabilityBoundingSet=` (empty) | the watcher reads the journal through `journalctl` and writes only below `state_dir`; it needs no capability. As root without capabilities it reads what the file modes give the owner root, and nothing of other users that their modes keep from it |
 | `ProtectHome=read-only` | the watcher reads nothing below `/home` or `/root` (the login rule knows keys from `authorized_keys.expected` in the configuration, not from the key files). `yes` would still be wrong: `install` places the binary, the configuration and `state_dir` by one rule for every service, which allows them below `/home` and `/root`, and `yes` would hide them from the watch service alone, which would then fail to start |
 | `RestrictAddressFamilies=AF_INET AF_INET6` | `AF_INET` and `AF_INET6` for notifications, nothing else. No `AF_UNIX`: `journalctl` reads the journal files and opens no socket, and the service's own output goes to a descriptor systemd hands it. Without unix sockets the watcher also cannot reach systemd over `/run/systemd/private`, where a process of the sandbox could otherwise have systemd start an unconfined unit as root. No `AF_NETLINK`: the watcher runs `journalctl` and nothing else, and neither opens a netlink socket |
@@ -306,18 +327,22 @@ What systemd does when the watcher ends:
 - SIGHUP or SIGPIPE to the main process ends the watcher too, and systemd shows
   the end as a success and does not start it again: after such a signal the watcher
   stays down until someone starts it.
-- A start that always fails: after five starts within 300 seconds the unit is
-  `failed` (systemd logs "Start request repeated too quickly"; `Result` stays
-  `exit-code` on Ubuntu 22.04 and 24.04), and `systemctl start` is refused. Fix the
-  cause (`journalctl -u keepwatch-watch.service` has the reason), then run
-  `systemctl reset-failed keepwatch-watch.service`, then `systemctl start
-  keepwatch-watch.service`, then check with `systemctl is-active
-  keepwatch-watch.service`. Do not use `keepwatch install` to recover: on Ubuntu
-  22.04 it starts the service again, on 24.04 it leaves it failed and still
-  reports that it runs. The
-  limit is reached when a sixth start falls within 300 seconds, so it catches a
-  service that fails within about 50 seconds of each start: one that crashes after
-  running for longer each time is started again every time.
+- A start that always fails: the unit is started once and restarted four times
+  after 10 seconds each; a sixth start within 300 seconds is refused by the start
+  limit (`StartLimitBurst=5`, `StartLimitIntervalSec=300`), and the unit is `failed`
+  (systemd logs "Start request repeated too quickly"; `Result` stays `exit-code`
+  on Ubuntu 22.04 and 24.04). `systemctl start` is then refused and `systemctl
+  enable --now` exits 0 and leaves the unit failed. Fix the cause
+  (`journalctl -u keepwatch-watch.service` has the reason), then run `keepwatch
+  install` again: it clears the failed state (`systemctl reset-failed`) and starts
+  the service, and it reports the state it finds. By hand: `systemctl
+  reset-failed keepwatch-watch.service`, `systemctl start
+  keepwatch-watch.service`, then `systemctl is-active keepwatch-watch.service`
+  (during the wait before a restart `is-active` can still read `active`; use
+  `systemctl show -p ActiveState -p SubState -p Result -p NRestarts
+  keepwatch-watch.service`). The limit catches a service that fails within about
+  50 seconds of each start: one that crashes after running for longer each time is
+  started again every time.
 
 ### uninstall
 
