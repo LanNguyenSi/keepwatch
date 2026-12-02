@@ -131,8 +131,8 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:450#"judged by its existence"`,
-  `internal/doctor/doctor.go:700-705#"does not judge what they change"`).
+  (`docs/install.md:464#"judged by its existence"`,
+  `internal/doctor/doctor.go:714-719#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are
   dropped before anything is refused (`internal/history/history.go:352-353#"until the file fits"`).

@@ -63,9 +63,9 @@ which is the same one file `doctor` probes (`internal/install/stateprobe.go:9-10
 so the two can never disagree about a read-only file system. `doctor` skips
 the probe exactly when placement already blocked the directory, so it never
 writes through a path it cannot vouch for
-(`internal/doctor/doctor.go:232-234#"install.Blocks(main.placement"`), and it
+(`internal/doctor/doctor.go:238-240#"install.Blocks(main.placement"`), and it
 judges an installed unit's `ExecStart` program with the same manifest
-(`internal/doctor/doctor.go:583#"install.Paths{Binary: in.Binary}"`). Both
+(`internal/doctor/doctor.go:590#"install.Paths{Binary: in.Binary}"`). Both
 commands print the identical sentence, because both print
 `PlacementProblem.Error()` verbatim
 (`internal/install/placement.go:111#"install and doctor both print exactly"`).

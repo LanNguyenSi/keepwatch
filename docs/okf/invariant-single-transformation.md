@@ -105,11 +105,11 @@ Two consequences live between files and belong to no single package:
    display form at all.
 2. `doctor` is deliberately outside this system. It prints host and systemd
    paths that never passed through a probe. Its output is escaped once, in
-   `Report.Write` (`redact.Escape`, `internal/doctor/doctor.go:140-147#"redact.Escape(f.Message)"`),
+   `Report.Write` (`redact.Escape`, `internal/doctor/doctor.go:151-158#"redact.Escape(f.Message)"`),
    and `listPaths` stays only as the list delimiter
-   (`internal/doctor/doctor.go:835#"func listPaths"`). It prints only
+   (`internal/doctor/doctor.go:845#"func listPaths"`). It prints only
    `scheme://host` of a notification URL because "doctor's output does not go
-   through the redactor" (`internal/doctor/doctor.go:914-915#"does not go through the redactor"`).
+   through the redactor" (`internal/doctor/doctor.go:930-931#"does not go through the redactor"`).
    Anything added to a doctor message must therefore stay free of secret
    material by construction, the way `origin` keeps the user info of a URL
    out of it.

@@ -44,6 +44,13 @@ report.
   records, escaped for the terminal in text. Both only read a snapshot of the
   log up to its last complete line, so a record the running daemon is writing
   is never reported as a broken chain, and neither repairs the log.
+- `keepwatch doctor` judges the watch service as the daemon it is: with
+  `watch.enabled: true` a service that is not installed, not loaded, not
+  enabled, `failed`, restarting (`activating`) or not `active` is a problem,
+  more than 5 restarts a warning, and `journalctl` must be found; with
+  `watch.enabled: false` an enabled or running service is a warning. The
+  oneshot check "has not run since the host booted" does not apply to it, and
+  the `--notify` drift check names what it means for the watch service.
 
 ### Security
 

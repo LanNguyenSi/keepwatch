@@ -786,7 +786,11 @@ func TestUnitsNotifyMatchTheConfiguration(t *testing.T) {
 		reinstall(r, false)
 		rep := r.run()
 		for _, svc := range unitServices {
-			if !has(rep, doctor.Problem, "units", "notify.ntfy is configured", svc, "without --notify", "consumes the alerts", "a loss", "keepwatch install\" again") {
+			effect := "consumes the alerts"
+			if svc == install.WatchService {
+				effect = "records incidents and nobody is told"
+			}
+			if !has(rep, doctor.Problem, "units", "notify.ntfy is configured", svc, "without --notify", effect, "a loss", "keepwatch install\" again") {
 				t.Errorf("%s:\n%s", svc, dump(rep))
 			}
 		}

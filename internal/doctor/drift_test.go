@@ -547,7 +547,7 @@ func TestDoctorReportsAServiceSystemdDidNotLoad(t *testing.T) {
 				r := newRig(t)
 				r.sd.Props[svc] = map[string]string{"LoadState": state, "ExecMainStartTimestamp": ""}
 				rep := r.run()
-				if !has(rep, doctor.Problem, "units", "systemd has not loaded "+svc+" although its unit file is there", "load state "+state, "timer cannot start", `"systemctl status `+svc+`"`) {
+				if !has(rep, doctor.Problem, "units", "systemd has not loaded "+svc+" although its unit file is there", `load state "`+state+`"`, "timer cannot start", `"systemctl status `+svc+`"`) {
 					t.Errorf("not reported:\n%s", dump(rep))
 				}
 				if rep.Problems() != 1 || rep.Warnings() != 0 {
@@ -671,10 +671,10 @@ func TestDoctorPrintsDropInNamesSafely(t *testing.T) {
 		r := newRig(t)
 		r.sd.Props[install.CheckService] = map[string]string{"LoadState": "x\x1b[31m\r"}
 		rep := r.run()
-		if !has(rep, doctor.Problem, "units", "load state x\x1b[31m\r") {
+		if !has(rep, doctor.Problem, "units", "load state \"x\x1b[31m\r\"") {
 			t.Errorf("the raw state is not in the finding:\n%q", dump(rep))
 		}
-		if !strings.Contains(dump(rep), `load state x\x1b[31m\r), so`) {
+		if !strings.Contains(dump(rep), `load state "x\x1b[31m\r"), so`) {
 			t.Errorf("the escaped state is not in the output:\n%q", dump(rep))
 		}
 		safeReport(t, rep)
