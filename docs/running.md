@@ -524,8 +524,8 @@ rejected requests and inputs the daemon refused. The log is append-only, one JSO
 per line, and each record carries the SHA-256 of its own canonical bytes and the hash of
 the record before it. The daemon writes with an `fsync` per record and does not run
 without auditing: when the log cannot be written, it stops. The text of a record is
-cleaned (see [Output safety](#output-safety)) before it is written, and a record is
-cut to 512 bytes.
+cleaned (see [Output safety](#output-safety)) before it is written, and the summary of
+every record but the terminal one is cut to 512 bytes.
 
 ```sh
 keepwatch audit verify
