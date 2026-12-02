@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Changed
+
+- Add `docs/architecture.md` (components, state files, what leaves the host, package map), and open the README with its purpose and a real example of `keepwatch check`.
+
 ## [0.3.0] - 2026-12-02
 
 The watch daemon (stage 1). `keepwatch watch` follows the journal, turns
