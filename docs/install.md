@@ -73,7 +73,8 @@ service is in.
 With `watch.enabled: true`, `install` then checks the result of the start, because
 `systemctl enable --now` and `restart` exit 0 for a unit that fails a moment later,
 and for a unit that the start limit stopped (see [The watch
-service](#the-watch-service)). It follows the state for up to two seconds and
+service](#the-watch-service)). It follows the state for two seconds (less only when the service
+reads `failed` or `inactive` earlier) and
 reads `ActiveState`, `SubState`, `Result` and `NRestarts`; the last line says
 `the watch service ... is enabled and running (ActiveState=active, ...)` only for
 `ActiveState=active`. Anything else is an error (exit 1) that names these values and
@@ -299,7 +300,7 @@ are about the file system); what differs, and why:
 |---|---|
 | `Type=simple` | a service that stays up; systemd counts it as started once it is forked, so there is no `TimeoutStartSec` |
 | `Restart=on-failure`, `RestartSec=10s` | a crash, or an exit with any status but 0, starts it again after 10 seconds. A clean exit (SIGTERM or SIGINT, exit 0) and `systemctl stop` end it; there is no `SuccessExitStatus` |
-| `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. the sixth start within 300 seconds is refused, which leaves the unit failed instead |
+| `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. The sixth start within 300 seconds is refused, which leaves the unit failed instead |
 | `CapabilityBoundingSet=` (empty) | the watcher reads the journal through `journalctl` and writes only below `state_dir`; it needs no capability. As root without capabilities it reads what the file modes give the owner root, and nothing of other users that their modes keep from it |
 | `ProtectHome=read-only` | the watcher reads nothing below `/home` or `/root` (the login rule knows keys from `authorized_keys.expected` in the configuration, not from the key files). `yes` would still be wrong: `install` places the binary, the configuration and `state_dir` by one rule for every service, which allows them below `/home` and `/root`, and `yes` would hide them from the watch service alone, which would then fail to start |
 | `RestrictAddressFamilies=AF_INET AF_INET6` | `AF_INET` and `AF_INET6` for notifications, nothing else. No `AF_UNIX`: `journalctl` reads the journal files and opens no socket, and the service's own output goes to a descriptor systemd hands it. Without unix sockets the watcher also cannot reach systemd over `/run/systemd/private`, where a process of the sandbox could otherwise have systemd start an unconfined unit as root. No `AF_NETLINK`: the watcher runs `journalctl` and nothing else, and neither opens a netlink socket |

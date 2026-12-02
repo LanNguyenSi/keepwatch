@@ -112,9 +112,9 @@ func (d Deps) QueryWatch(ctx context.Context) (WatchState, error) {
 // reads activating (auto-restart) for the 10 seconds of RestartSec, and failed
 // when the start limit was reached. Install follows the state for
 // watchSettle, polling every watchPoll, and judges the last reading; a service
-// that reads failed or inactive ends the wait at once. Two seconds is long
-// enough for the first exit to show and short enough not to delay an install
-// that works. A crash later than that is not install's to catch: the service
+// that reads failed or inactive ends the wait at once, so an install that
+// starts the watch service always takes the full two seconds when it works.
+// Two seconds is long enough for the first exit to show. A crash later than that is not install's to catch: the service
 // restarts itself and doctor reports it.
 const (
 	watchSettle = 2 * time.Second
