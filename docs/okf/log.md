@@ -4,6 +4,12 @@
 
 ## 2026-12-02
 
+- 2026-12-02T16:10:24Z, re-stamped `invariant-doctor-effective-unit.md`,
+  `invariant-placement.md` and `limit-known-limits.md` after the v0.3.0
+  release commit: `docs/install.md` changed only in the version of the
+  install example (lines 12 to 18); no cited line moved and every claim still
+  holds.
+
 - 2026-12-02T15:11:08Z, added `module-watch.md` and `invariant-audit-chain.md`, and re-verified
   and re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md`,
   `invariant-single-transformation.md`, `limit-known-limits.md`,

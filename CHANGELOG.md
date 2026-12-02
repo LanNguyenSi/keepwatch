@@ -8,6 +8,16 @@ report.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+The watch daemon (stage 1). `keepwatch watch` follows the journal, turns
+events into incidents and notifies about them; `keepwatch install` installs
+it as `keepwatch-watch.service` when `watch.enabled` is true, `keepwatch
+doctor` judges that service, and `keepwatch incidents`, `incident` and
+`audit` read and act on what it records. With `watch.enabled` false (the
+default) the units and checks of 0.2.0 behave as before, apart from the
+changes listed under Security, Changed and Fixed.
+
 ### Added
 
 - `keepwatch watch --config FILE [--notify]` runs the watch daemon: it takes
@@ -336,6 +346,7 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/LanNguyenSi/keepwatch/releases/tag/v0.1.0
