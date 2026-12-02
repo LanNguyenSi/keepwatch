@@ -3,9 +3,18 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-11-30T17:41:48Z
+timestamp: 2026-12-02T15:11:08Z
 sources:
   - internal/cli/report.go
+  - internal/lockfile/lockfile.go
+  - internal/audit/verify.go
+  - internal/posture/posture.go
+  - internal/rules/rules.go
+  - internal/rules/oom.go
+  - internal/watch/daemon.go
+  - internal/install/watchunit.go
+  - internal/install/units.go
+  - internal/install/uninstall.go
   - internal/config/walk.go
   - internal/install/trustedpath.go
   - internal/result/result.go
@@ -25,9 +34,14 @@ Each limit below is stated somewhere; what is missing from any single file is
 that they compose: a reviewer reasoning about one guarantee should know which
 adjacent ones stop short.
 
-- **No lock, anywhere.** `check`, `report --weekly` and their files
-  (`state.json`, `history.json`) are not coordinated
-  (`docs/running.md:360-361#"not coordinated"`). The one place the code
+- **The lock exists for watch instances only.** Two `keepwatch watch` on one
+  `state_dir` cannot run (an exclusive `flock` on `watch.lock`), and nothing
+  else takes it: `check`, `report --weekly`, the timer services and their files
+  (`state.json`, `history.json`) are not coordinated with each other or with
+  the daemon (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`,
+  `docs/running.md:360-361#"not coordinated"`). A `check` that moves
+  `state.json` while the daemon polls it is legal, and the daemon's posture
+  source only tries a load that raced a save once more. The one place the code
   narrows the window is the weekly delivery failure record: the state is read
   again immediately before the write and the record lands only if nothing
   committed in between, leaving the read-to-rename gap
@@ -37,10 +51,17 @@ adjacent ones stop short.
   nor the placement walk (`internal/install/trustedpath.go:36#"POSIX ACLs and file capabilities are not examined"`)
   reads ACLs, file capabilities or the mount table, so a POSIX ACL or a
   writable bind mount over a checked directory passes
-  (`docs/install.md:152#"bind mounts over a checked directory"`).
+  (`docs/install.md:174#"bind mounts over a checked directory"`).
 - **Trust is a photograph.** The placement walk says who can change a path
   now; it notices no later change, and a failing unit tells nobody until
-  `doctor` or the next run looks   (`docs/install.md:154#"does not notice a change later"`).
+  `doctor` or the next run looks   (`docs/install.md:176#"does not notice a change later"`).
+  The watch daemon stretches the photograph over a much longer process
+  lifetime: it opens `state_dir` once, through the checks of `securefile`, and
+  its incident store, audit log, cursor and login baseline go through that one
+  handle for as long as it runs, so an owner or a mode that changes after the
+  start is not looked at again until the next start (the request spool is the
+  exception, it is checked on every pass). `check` re-walks on every run, a
+  daemon that runs for weeks does not.
 - **`check` alone trusts fewer ancestors than `install` and `doctor`.** A
   manual run judges `state_dir` itself, not its ancestors; the two commands
   that plan the scheduled root runs do walk them
@@ -117,6 +138,55 @@ adjacent ones stop short.
   writes. The process itself keeps running until it ends on its own. Pinned
   for `Stream` by `TestStreamEscapeeHoldingPipesIsBounded` and
   `TestStreamChattyEscapeeAfterExitIsBounded`.
+- **Audit tail truncation is not detected.** A log without its last records is
+  again a valid chain, so `audit verify` passes it, and the hashes are unkeyed,
+  so whoever can write the file can rewrite all of it consistently
+  (`internal/audit/verify.go:69#"Truncation at the end"`). The only protection
+  is a count and a last hash kept off the host and compared by the operator;
+  keepwatch does not make that copy until the off-host anchor of a later stage
+  exists. See `invariant-audit-chain.md`.
+- **Posture changes while the daemon is down are not incidents.** The posture
+  source keeps its baseline in memory, so the first state it sees after a
+  start is a new baseline: a change that happened while the daemon was down, or
+  across a restart of it, is never turned into an incident
+  (`internal/posture/posture.go:9#"The baseline lives in memory"`).
+  `check --notify` still reports such a change, and it stays the one path that
+  notifies about posture.
+- **Thresholds count lines, not attempts.** The rules count matching journal
+  lines, and sshd writes one to three of them for one login attempt, so a
+  configured threshold is a count of lines
+  (`internal/rules/rules.go:13#"Thresholds count matching log lines"`).
+- **A group kill outside the user slices can absorb a line.** The OOM rule
+  tells the lines of a `memory.oom.group` kill by their place, after the
+  `Tasks in ... are going to be killed` line. For a group outside the user
+  slices (a system unit, a container), a `Killed process` line of another
+  victim that follows the group's lines directly, without a kill summary of its
+  own, is taken as part of the group, which can happen only while the kernel's
+  limit on those summaries is used up; whoever may set `memory.oom.group`
+  there can use it. systemd's line for the unit is never part of a group, so
+  the unit's own kill is still reported
+  (`internal/rules/oom.go:92#"kernel's rate limit is used up"`).
+- **`journal_gap` is no proof of a loss.** After a restart the daemon compares
+  the first line with the saved cursor. journald of systemd 249 starts its
+  files with a new seqnum id and seqnum 1 after it was killed, without losing an
+  entry, so on such a host the record after a journald crash says what the
+  cursor shows and proves nothing. `cursor_reset` means `journalctl` refused
+  the saved cursor as malformed and the daemon started at now, so the lines in
+  between were not read (`internal/watch/daemon.go:126#"journald of systemd 249"`).
+- **Install residuals around the watch service.** Every start counts toward
+  the unit's start limit (`StartLimitBurst=5` in 300 seconds,
+  `internal/install/units.go:462#"Restart=on-failure with RestartSec=10s never reaches"`),
+  so several `install` runs within 300 seconds that each start or restart the
+  service can trip it; the next `install` clears the failed state. Replacing
+  the binary in place, with the same path and so the same unit text, does not
+  restart a running watcher: `install` restarts only when it wrote the unit
+  file (`internal/install/watchunit.go:66#"if updated && (!known || st.Active())"`),
+  so the old code runs until the service is restarted. A unit file removed by
+  hand before `uninstall --purge` takes the recorded configuration path and
+  state directory with it: the purge then falls back to the default
+  configuration path and state directory, and the files of a custom one stay:
+  nothing reports them, and a `--config` that names one is refused as not
+  provably keepwatch's, to be removed by hand (`internal/install/uninstall.go:255#"stateDir = o.DefaultStateDir"`).
 - **A fork can outlive the group kill on non-linux hosts.** The group is
   signalled once, with no second signal afterwards, so a child that forks at
   the moment of the kill can leave a member of the group behind. This has
@@ -131,8 +201,8 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:464#"judged by its existence"`,
-  `internal/doctor/doctor.go:714-719#"does not judge what they change"`).
+  (`docs/install.md:490#"judged by its existence"`,
+  `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are
   dropped before anything is refused (`internal/history/history.go:352-353#"until the file fits"`).

@@ -3,7 +3,7 @@ type: invariant
 title: One list, one rule for where the scheduled run's paths may lie
 description: install and doctor share a single manifest of paths and a single placement check, and two tests pin the sandbox table that check uses to both the unit hardening and a measured real sandbox.
 tags: [install, doctor, sandbox, systemd, invariants]
-timestamp: 2026-11-13T20:55:21Z
+timestamp: 2026-12-02T15:11:08Z
 sources:
   - internal/install/placement.go
   - internal/install/trustedpath.go
@@ -54,16 +54,16 @@ world-writable. Two cross-file contrasts give the rule its teeth:
 parent while missing (`internal/install/placement.go:190-196#"path.Dir(e.Path), KindDir"`),
 and `install` re-runs the whole placement check right after creating
 `state_dir`, before anything depends on it
-(`internal/install/install.go:190-192#"CheckPlacement(d.FS, Manifest(o.paths()))"`).
+(`internal/install/install.go:196#"CheckPlacement(d.FS, Manifest(o.paths()))"`).
 Ordering within install is fixed: refusal before any write
-(`internal/install/install.go:115#"CheckPlacement(fsys, Manifest(o.paths()))"`),
+(`internal/install/install.go:119#"CheckPlacement(fsys, Manifest(o.paths()))"`),
 then the write probe
-(`internal/install/install.go:203#"WriteProbe(d.FS, o.Spec.StateDir)"`),
+(`internal/install/install.go:207#"WriteProbe(d.FS, o.Spec.StateDir)"`),
 which is the same one file `doctor` probes (`internal/install/stateprobe.go:9-10#"one file is created and removed"`),
 so the two can never disagree about a read-only file system. `doctor` skips
 the probe exactly when placement already blocked the directory, so it never
 writes through a path it cannot vouch for
-(`internal/doctor/doctor.go:238-240#"install.Blocks(main.placement"`), and it
+(`internal/doctor/doctor.go:238#"install.Blocks(main.placement"`), and it
 judges an installed unit's `ExecStart` program with the same manifest
 (`internal/doctor/doctor.go:590#"install.Paths{Binary: in.Binary}"`). Both
 commands print the identical sentence, because both print
