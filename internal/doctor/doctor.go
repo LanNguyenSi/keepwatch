@@ -902,7 +902,7 @@ func (d Deps) unitNotify(out reporter, name, unit string, unitNotifies bool, cfg
 	watcher := name == install.WatchService
 	switch {
 	case unitNotifies && !configured && watcher:
-		out.add(Problem, "units", "%s runs with --notify, but notify.ntfy is not configured: the watch service exits 3 at start and systemd does not start it again. Configure notify.ntfy, or run \"keepwatch install\" again to drop --notify", unit)
+		out.add(Problem, "units", "%s runs with --notify, but notify.ntfy is not configured: the watch service exits 3 at start, systemd restarts it until the start limit and it ends failed. Configure notify.ntfy, or run \"keepwatch install\" again to drop --notify", unit)
 	case unitNotifies && !configured:
 		out.add(Problem, "units", "%s runs with --notify, but notify.ntfy is not configured: every scheduled run exits 3. Configure notify.ntfy, or run \"keepwatch install\" again to drop --notify", unit)
 	case !unitNotifies && configured && watcher:

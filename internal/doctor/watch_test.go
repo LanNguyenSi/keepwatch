@@ -188,7 +188,7 @@ func TestWatchServiceRestarts(t *testing.T) {
 		{"0", false, nil},
 		{"", false, nil}, // a systemd that does not report it
 		{"5", false, nil},
-		{"6", true, []string{"restarted 6 times", "more than 5"}},
+		{"6", true, []string{"restarted 6 times", "since the service was last started or reset", "more than 5"}},
 		{"400", true, []string{"restarted 400 times"}},
 		{"many", true, []string{"cannot read the number of restarts", `"many"`}},
 	} {
@@ -273,16 +273,28 @@ func TestJournalctlIsCheckedWhenWatchIsEnabled(t *testing.T) {
 			t.Errorf("\n%s", dump(rep))
 		}
 	})
-	t.Run("not allowed by the resolver of the checks: the resolver of the daemon answers", func(t *testing.T) {
+	// The resolver of the checks does not allow journalctl (as in production):
+	// the resolver of the daemon answers, and both of its answers are pinned.
+	t.Run("not allowed by the resolver of the checks: the daemon resolver finds it", func(t *testing.T) {
+		defer doctor.SetDaemonResolver(resolver{})()
 		r := newRig(t)
 		r.cfg.Watch.Enabled = true
 		watchProps(r)
 		r.missing["journalctl"] = fmt.Errorf("%w: journalctl", execx.ErrNotAllowed)
 		rep := r.run()
-		for _, f := range rep.Findings {
-			if f.Area == "programs" && strings.Contains(f.Message, "refuses") {
-				t.Errorf("the allowlist of the checks decides about journalctl: %+v", f)
-			}
+		if !has(rep, doctor.OK, "programs", "journalctl is found (/usr/bin/journalctl)") || rep.Problems() != 0 {
+			t.Errorf("\n%s", dump(rep))
+		}
+	})
+	t.Run("not allowed by the resolver of the checks: the daemon resolver does not find it", func(t *testing.T) {
+		defer doctor.SetDaemonResolver(resolver{"journalctl": fmt.Errorf("%w: journalctl", execx.ErrNotFound)})()
+		r := newRig(t)
+		r.cfg.Watch.Enabled = true
+		watchProps(r)
+		r.missing["journalctl"] = fmt.Errorf("%w: journalctl", execx.ErrNotAllowed)
+		rep := r.run()
+		if !has(rep, doctor.Problem, "programs", "watch.enabled is true", "journalctl is not installed") || rep.Problems() != 1 {
+			t.Errorf("\n%s", dump(rep))
 		}
 	})
 	for _, wc := range []watchConfig{watchConfigs[1], watchConfigs[2]} {
@@ -339,7 +351,7 @@ func TestWatchUnitNotifyDrift(t *testing.T) {
 		r := newRig(t)
 		r.cfg.Notify.Ntfy = nil
 		rep := r.run()
-		if !has(rep, doctor.Problem, "units", install.WatchService, "runs with --notify, but notify.ntfy is not configured", "exits 3 at start") {
+		if !has(rep, doctor.Problem, "units", install.WatchService, "runs with --notify, but notify.ntfy is not configured", "exits 3 at start", "until the start limit", "ends failed") {
 			t.Errorf("\n%s", dump(rep))
 		}
 	})

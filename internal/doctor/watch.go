@@ -13,8 +13,9 @@ import (
 // watchRestartsWarn is the number of restarts systemd counts for the watch
 // service (NRestarts) above which doctor warns. The unit restarts after a
 // failure only (Restart=on-failure, RestartSec=10s), a clean stop is never
-// counted, and the counter starts again at zero whenever someone starts the
-// unit by hand. A daemon that needed more than five restarts since then is
+// counted, and the counter is the number systemd has counted since the service was last
+// started or reset (not measured more closely). A daemon that needed more
+// than five restarts in that time is
 // not stable, even while it runs at the moment: it has stopped on an error
 // (the journal could not be followed again, a file of state_dir could not be
 // used) more often than a passing hiccup explains. The value is in
@@ -23,6 +24,10 @@ const watchRestartsWarn = 5
 
 // journalProgram is the one program the watch daemon runs.
 const journalProgram = "journalctl"
+
+// daemonResolver is the resolver the watch daemon is built with: journalctl is
+// its whole allowlist. A variable so that a test can fix what the host has.
+var daemonResolver = func() Resolver { return execx.NewReal([]string{journalProgram}) }
 
 // journalctl reports whether the watch daemon can find journalctl, which is
 // the only program it runs, the way it will: through the execution layer.
@@ -39,7 +44,7 @@ func (d Deps) journalctl(out reporter) {
 	default:
 		p, err = d.Resolver.Resolve(journalProgram)
 		if errors.Is(err, execx.ErrNotAllowed) {
-			p, err = execx.NewReal([]string{journalProgram}).Resolve(journalProgram)
+			p, err = daemonResolver().Resolve(journalProgram)
 		}
 	}
 	switch {
@@ -119,7 +124,7 @@ func (d Deps) watchService(ctx context.Context, out reporter, cfg *config.Config
 	case rerr != nil:
 		out.add(Warn, "watch", "%s: doctor cannot read the number of restarts systemd counted (%q)", s, v["NRestarts"])
 	case restarts > watchRestartsWarn:
-		out.add(Warn, "watch", "%s was restarted %d times since it was last started by hand (more than %d): it stops on an error again and again; see \"journalctl -u %s\"", s, restarts, watchRestartsWarn, s)
+		out.add(Warn, "watch", "%s was restarted %d times since the service was last started or reset (more than %d): it stops on an error again and again; see \"journalctl -u %s\"", s, restarts, watchRestartsWarn, s)
 	}
 }
 
