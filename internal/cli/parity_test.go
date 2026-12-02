@@ -14,6 +14,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/catalog"
 	"github.com/LanNguyenSi/keepwatch/internal/config"
 	"github.com/LanNguyenSi/keepwatch/internal/doctor"
+	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/install"
 	"github.com/LanNguyenSi/keepwatch/internal/install/installtest"
 	"github.com/LanNguyenSi/keepwatch/internal/notify"
@@ -189,8 +190,9 @@ func newJail(t *testing.T) *jail {
 // placeUnits puts the unit files there as they are rendered for what the host
 // says, without asking install: the units of a host that was installed before
 // it became what it is now, or that somebody copied from a listing. The
-// timers count as enabled and running; the watch service as disabled and
-// stopped, as an install from before watch.enabled was set leaves it.
+// timers count as enabled and running; the watch service as the configuration
+// says it should be (enabled and running with watch.enabled true, disabled and
+// stopped without it), as a finished install leaves it.
 func (j *jail) placeUnits() {
 	j.t.Helper()
 	iv, _ := install.ParseInterval(install.DefaultInterval)
@@ -210,6 +212,7 @@ func (j *jail) placeUnits() {
 	for _, tm := range install.Timers {
 		j.sd.Enabled[tm], j.sd.Active[tm] = true, true
 	}
+	j.sd.Enabled[install.WatchService], j.sd.Active[install.WatchService] = spec.Watch, spec.Watch
 }
 
 // resolved is where the kernel ends up for a path of the jail, as a path of
@@ -510,6 +513,7 @@ func TestParityOfInstallDoctorAndTheScheduledRun(t *testing.T) {
 				}
 				j.placeUnits()
 				before := j.unitFiles()
+				watchBefore := j.sd.Enabled[install.WatchService] && j.sd.Active[install.WatchService]
 
 				// doctor, without --config: it has to find out what the units use.
 				doctorCode, doctorOut, _ := runCmd("doctor")
@@ -583,8 +587,12 @@ func TestParityOfInstallDoctorAndTheScheduledRun(t *testing.T) {
 				// What install accepts runs the watch service exactly when
 				// watch.enabled is set; a refused install leaves it as it was.
 				running := j.sd.Enabled[install.WatchService] && j.sd.Active[install.WatchService]
-				if running != (installOK && watch) {
-					t.Errorf("the watch service enabled and running = %v, install accepts = %v, watch.enabled = %v", running, installOK, watch)
+				wantRunning := watchBefore
+				if installOK {
+					wantRunning = watch
+				}
+				if running != wantRunning {
+					t.Errorf("the watch service enabled and running = %v, want %v (install accepts = %v, watch.enabled = %v)", running, wantRunning, installOK, watch)
 				}
 			})
 		}
@@ -638,6 +646,99 @@ func TestParityOfTheWatchUnitAndTheScheduledRun(t *testing.T) {
 			wf, wwhy, _ := j.sandbox(install.WatchService)
 			if cf != wf {
 				t.Errorf("the sandbox model: the check service %q (%s), the watch service %q (%s)", cf, cwhy, wf, wwhy)
+			}
+		})
+	}
+}
+
+// doctor and install agree on the state of the watch service. For every
+// combination of watch.enabled and the state the service is in, doctor says
+// what is wrong exactly when it is something install changes, and after
+// install ran, doctor has nothing to say about the watch service: the
+// configuration wins over the host in both. watch.enabled true needs the
+// service enabled and running (anything else is a problem), watch.enabled
+// false needs it stopped and disabled (anything else is a warning).
+func TestParityOfDoctorAndInstallOnTheWatchServiceState(t *testing.T) {
+	type state struct {
+		name            string
+		enabled, active bool
+	}
+	states := []state{
+		{"stopped and disabled", false, false},
+		{"stopped and enabled", true, false},
+		{"running and disabled", false, true},
+		{"running and enabled", true, true},
+	}
+	watchLines := func(out string) (problems, warns int) {
+		for _, l := range strings.Split(out, "\n") {
+			switch {
+			case strings.HasPrefix(l, "PROBLEM watch:"):
+				problems++
+			case strings.HasPrefix(l, "warn    watch:"):
+				warns++
+			}
+		}
+		return
+	}
+	for _, on := range []bool{true, false} {
+		for _, st := range states {
+			t.Run(fmt.Sprintf("watch.enabled %v, %s", on, st.name), func(t *testing.T) {
+				j := newJail(t)
+				if on {
+					j.enableWatch()
+				}
+				j.placeUnits()
+				j.sd.Enabled[install.WatchService], j.sd.Active[install.WatchService] = st.enabled, st.active
+
+				code, out, _ := runCmd("doctor")
+				problems, warns := watchLines(out)
+				match := st.enabled == on && st.active == on
+				wantProblems, wantWarns, wantCode := 0, 0, ExitOK
+				switch {
+				case match:
+				case on:
+					wantProblems, wantCode = 1, ExitError
+				default:
+					wantWarns = 1
+				}
+				if problems != wantProblems || warns != wantWarns || code != wantCode {
+					t.Errorf("doctor: exit %d, %d watch problem(s), %d watch warning(s); want exit %d, %d, %d:\n%s", code, problems, warns, wantCode, wantProblems, wantWarns, out)
+				}
+
+				if icode, _, ierr := runCmd("install", "--config", j.cfgPath); icode != ExitOK {
+					t.Fatalf("install: exit %d: %s", icode, ierr)
+				}
+				code, out, _ = runCmd("doctor")
+				if problems, warns := watchLines(out); problems != 0 || warns != 0 || code != ExitOK {
+					t.Errorf("after install doctor says: exit %d, %d problem(s), %d warning(s):\n%s", code, problems, warns, out)
+				}
+			})
+		}
+	}
+}
+
+// The program resolver of doctor reaches the watch judgement: with
+// watch.enabled true a journalctl that the execution layer cannot find is a
+// problem, and without it nothing is said (install does not look for it, and
+// the scheduled runs never run it).
+func TestDoctorJudgesJournalctlOnlyWithTheWatcher(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run(fmt.Sprintf("watch.enabled %v", on), func(t *testing.T) {
+			j := newJail(t)
+			prev := opsFor
+			opsFor = func(e env) hostOps {
+				h := prev(e)
+				h.resolver = missingResolver{"journalctl": fmt.Errorf("%w: journalctl", execx.ErrNotFound)}
+				return h
+			}
+			if on {
+				j.enableWatch()
+			}
+			j.placeUnits()
+			code, out, _ := runCmd("doctor")
+			said := strings.Contains(out, "PROBLEM programs: watch.enabled is true, but journalctl is not installed")
+			if said != on || (code == ExitError) != on {
+				t.Errorf("exit %d, problem said = %v, want %v:\n%s", code, said, on, out)
 			}
 		})
 	}

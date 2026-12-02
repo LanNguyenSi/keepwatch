@@ -55,6 +55,13 @@ report.
   (`systemctl reset-failed` of the watch service only), because a unit that
   reached its start limit is otherwise left failed by `enable --now` with exit
   0.
+- `keepwatch doctor` judges the watch service as the daemon it is: with
+  `watch.enabled: true` a service that is not installed, not loaded, not
+  enabled, `failed`, restarting (`activating`) or not `active` is a problem,
+  more than 5 restarts a warning, and `journalctl` must be found; with
+  `watch.enabled: false` an enabled or running service is a warning. The
+  oneshot check "has not run since the host booted" does not apply to it, and
+  the `--notify` drift check names what it means for the watch service.
 
 ### Security
 

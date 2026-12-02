@@ -97,6 +97,10 @@ type Deps struct {
 	Catalog *catalog.Catalog
 	// Resolver resolves programs through the execution layer.
 	Resolver Resolver
+	// WatchResolver resolves journalctl for the watch service. Nil means
+	// Resolver, and the resolver of the watch daemon when Resolver does not
+	// allow journalctl.
+	WatchResolver Resolver
 	// Runner runs systemctl, read-only.
 	Runner execx.Runner
 	// FS reads the unit files and looks at /run/sshd.
@@ -329,7 +333,7 @@ type judged struct {
 func (d Deps) judge(path string) judged {
 	j := judged{path: path}
 	if !cleanAbs(path) {
-		j.loadErrs = []string{fmt.Sprintf("%s is not a clean absolute path", path)}
+		j.loadErrs = []string{fmt.Sprintf("\"%s\" is not a clean absolute path", path)}
 		return j
 	}
 	load := d.LoadConfig
@@ -429,6 +433,9 @@ func (d Deps) programs(out reporter, cat *catalog.Catalog, cfg *config.Config) {
 	}
 	if allOK {
 		out.add(OK, "programs", "every program the enabled checks need was found (%d checks disabled in the configuration)", disabled)
+	}
+	if cfg.Watch.Enabled {
+		d.journalctl(out)
 	}
 }
 
@@ -613,9 +620,9 @@ func (d Deps) units(ctx context.Context, out reporter, units []unitFile, unitsEr
 			continue // said where the configuration was judged
 		}
 		if stateDir := filepath.Clean(cfg.StateDir); in.ReadWritePaths != stateDir {
-			out.add(Problem, "units", "%s allows writes to %s but state_dir is %s: under systemd the state could not be saved; run \"keepwatch install\" again", u.path, in.ReadWritePaths, stateDir)
+			out.add(Problem, "units", "%s allows writes to \"%s\" but state_dir is \"%s\": under systemd the state could not be saved; run \"keepwatch install\" again", u.path, in.ReadWritePaths, stateDir)
 		}
-		d.unitNotify(out, u.path, in.Notify, cfg)
+		d.unitNotify(out, u.name, u.path, in.Notify, cfg)
 	}
 	if installedAll {
 		out.add(OK, "units", "the %d unit files in %s carry the keepwatch marker", len(units), unitDir)
@@ -656,7 +663,7 @@ func (d Deps) units(ctx context.Context, out reporter, units []unitFile, unitsEr
 		}
 		if v["LoadState"] != "loaded" {
 			if !missing[s] {
-				out.add(Problem, "units", "systemd has not loaded %s although its unit file is there (load state %s), so the timer cannot start the service: the unit is masked, or systemd refuses a setting of the unit file or of a drop-in. \"systemctl status %s\" shows which", s, v["LoadState"], s)
+				out.add(Problem, "units", "systemd has not loaded %s although its unit file is there (load state \"%s\"), so the timer cannot start the service: the unit is masked, or systemd refuses a setting of the unit file or of a drop-in. \"systemctl status %s\" shows which", s, v["LoadState"], s)
 			}
 			continue
 		}
@@ -670,6 +677,9 @@ func (d Deps) units(ctx context.Context, out reporter, units []unitFile, unitsEr
 			out.add(Warn, "last run", "%s has not run since the host booted, so nothing proves that the sandbox lets the checks run; start it once with \"systemctl start %s\" and look at \"journalctl -u %s\"", s, s, s)
 		}
 	}
+	// The watch service is a daemon, not a oneshot: it has no last run, and its
+	// own judgement follows watch.enabled of the configuration examined.
+	d.watchService(ctx, out, main.cfg, missing[install.WatchService])
 }
 
 // loadedUnit judges what systemd has loaded of a service, not the file in the
@@ -884,14 +894,19 @@ func shown(line string) string {
 // 3 on every run. One without --notify while notify.ntfy is configured moves
 // the state forward past the alerts, so nobody is told of them: a loss, and a
 // problem.
-func (d Deps) unitNotify(out reporter, unit string, unitNotifies bool, cfg *config.Config) {
+func (d Deps) unitNotify(out reporter, name, unit string, unitNotifies bool, cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
 	configured := cfg.Notify.Ntfy != nil
+	watcher := name == install.WatchService
 	switch {
+	case unitNotifies && !configured && watcher:
+		out.add(Problem, "units", "%s runs with --notify, but notify.ntfy is not configured: the watch service exits 3 at start, systemd restarts it until the start limit and it ends failed. Configure notify.ntfy, or run \"keepwatch install\" again to drop --notify", unit)
 	case unitNotifies && !configured:
 		out.add(Problem, "units", "%s runs with --notify, but notify.ntfy is not configured: every scheduled run exits 3. Configure notify.ntfy, or run \"keepwatch install\" again to drop --notify", unit)
+	case !unitNotifies && configured && watcher:
+		out.add(Problem, "units", "notify.ntfy is configured, but %s runs without --notify: the watcher records incidents and nobody is told of them, which is a loss. Run \"keepwatch install\" again", unit)
 	case !unitNotifies && configured:
 		out.add(Problem, "units", "notify.ntfy is configured, but %s runs without --notify: every scheduled run consumes the alerts it finds and nobody is told, which is a loss. Run \"keepwatch install\" again", unit)
 	}

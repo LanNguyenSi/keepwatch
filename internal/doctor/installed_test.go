@@ -205,7 +205,7 @@ func TestDoctorWithAConfigTheUnitsDoNotUse(t *testing.T) {
 		r.fs.AddDir("/srv/kw/state2", 0o700, 0)
 		r.configPath = cfgPath
 		rep := r.run()
-		if !has(rep, doctor.Problem, "units", unitFile(install.CheckService), "allows writes to /srv/kw/state", "state_dir is /srv/kw/state2") {
+		if !has(rep, doctor.Problem, "units", unitFile(install.CheckService), `allows writes to "/srv/kw/state"`, `state_dir is "/srv/kw/state2"`) {
 			t.Errorf("ReadWritePaths:\n%s", dump(rep))
 		}
 		if !has(rep, doctor.Problem, "units", unitFile(install.CheckService), "runs with --notify, but notify.ntfy is not configured") {
@@ -272,14 +272,14 @@ func TestDoctorEscapesWhatReachesTheOutput(t *testing.T) {
 			editUnit(r, s, "ReadWritePaths="+stateDir, "ReadWritePaths="+stateDir+esc+"x")
 		}
 		rep := r.run()
-		if !has(rep, doctor.Problem, "units", "allows writes to "+stateDir+esc+"x but state_dir is "+stateDir) {
+		if !has(rep, doctor.Problem, "units", `allows writes to "`+stateDir+esc+`x" but state_dir is "`+stateDir+`"`) {
 			t.Errorf("the raw value is not in a finding:\n%s", dump(rep))
 		}
 		out := dump(rep)
 		if strings.ContainsRune(out, 0x1b) {
 			t.Errorf("the output holds a raw ESC:\n%q", out)
 		}
-		if !strings.Contains(out, "allows writes to "+`/var/lib/keepwatch\x1bx`) {
+		if !strings.Contains(out, `allows writes to "/var/lib/keepwatch\x1bx"`) {
 			t.Errorf("the escaped value is not in the output:\n%q", out)
 		}
 		safeReport(t, rep)
@@ -291,7 +291,7 @@ func TestDoctorEscapesWhatReachesTheOutput(t *testing.T) {
 			editUnit(r, s, "--config "+cfgPath, "--config "+bad)
 		}
 		rep := r.run()
-		if !has(rep, doctor.Problem, "units", "which is not valid", "esc"+esc+`bs\.yaml is not a clean absolute path`) {
+		if !has(rep, doctor.Problem, "units", "which is not valid", `"esc`+esc+`bs\.yaml" is not a clean absolute path`) {
 			t.Errorf("the raw path is not in the finding:\n%s", dump(rep))
 		}
 		out := dump(rep)
@@ -307,7 +307,7 @@ func TestDoctorEscapesWhatReachesTheOutput(t *testing.T) {
 				continue
 			}
 			n++
-			if !strings.Contains(l, `esc\x1bbs\.yaml is not a clean absolute path`) {
+			if !strings.Contains(l, `"esc\x1bbs\.yaml" is not a clean absolute path`) {
 				t.Errorf("the escaped form is not in the line:\n%q", l)
 			}
 			if strings.Contains(l, `\\`) {
