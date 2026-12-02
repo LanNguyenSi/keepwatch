@@ -23,6 +23,12 @@
   (lines 174, 176, 490; 119, 196, 207, 243), and every range in the doctor and
   placement notes now ends on its anchor line, so `--require-anchors` is clean.
   Check: `npx -y okf-kit@0.21.0 check --require-anchors docs/okf`.
+- 2026-12-02T15:14:17Z, re-stamped `invariant-config-trust-walk.md`: `docs/configuration.md`
+  changed (the watch section), and the note describes the loader walk, the swap
+  check, the sticky exception and the merge rule, none of which that edit or
+  the earlier watch-section change of `internal/config` touched; its
+  citations into `config.go`, `walk.go`, `secure.go`, `merge.go`, `secrets.go`
+  and `trustedpath.go` still resolve.
 
 ## 2026-11-30
 
