@@ -49,7 +49,8 @@ own server and topic, or remove the block to run without notifications (see
 [docs/configuration.md](docs/configuration.md)).
 
 A first run on a fresh Ubuntu 24.04 container (output of `keepwatch check`,
-text format; the first run is the baseline, so no changes are listed):
+text format, shortened; the first run is the baseline, so no changes are
+listed):
 
 ```text
 keepwatch check: host web-01, 2026-12-02T17:31:22Z
@@ -66,15 +67,14 @@ findings:
       - needrestart: not installed
   [WARN] updates.security_pending (high) no pending security updates in the package lists, but the lists have no InRelease file, so their age is unknown, so newer updates may exist; 0 other upgrade(s) pending
       - apt-lists: package lists have no InRelease file, so their age is unknown; limit is 48 hours
-  [WARN] disk.usage (medium) 1 of 1 file system(s) at or above 80%: /etc/hosts
-      - /etc/hosts: 82% of the blocks used, 30% of the inodes used (ext4)
+  ...
 
 passing (1): system.reboot_required
 skipped (12): services.fail2ban_active, services.unattended_upgrades_active, ssh.password_authentication, ssh.permit_root_login, ssh.keyboard_interactive_authentication, ssh.x11_forwarding, fail2ban.sshd_jail, network.listeners, network.firewall_default, docker.exposure, ssh.authorized_keys, certs.expiry
 ```
 
-Later runs list the changes since the previous run, and with `--notify` only
-those changes are sent. The exit code (here 1) depends on the current findings
+Later runs list the changes since the previous run. With `--notify`, the
+changes worth an alert are sent (on a first run, the open findings). The exit code (here 1) depends on the current findings
 only, see [docs/running.md](docs/running.md).
 
 ## Usage

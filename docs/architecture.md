@@ -68,13 +68,14 @@ In words:
 | | `check` | `watch` |
 |---|---|---|
 | Lifetime | one run, then exit | runs until stopped |
-| Started by | `keepwatch-check.timer` (every few hours, interval set at `install`), or by hand | `keepwatch-watch.service`, only when `watch.enabled: true` |
+| Started by | `keepwatch-check.timer` (every 6 hours by default, `install --interval`), or by hand | `keepwatch-watch.service`, only when `watch.enabled: true` |
 | Reads | host state through allowlisted programs and files | the journal, and `state.json` read-only |
 | Writes | `state.json`, `history.json` | `incidents.json`, `audit.jsonl`, `cursor`, `login-baseline.json` |
-| Notifies | with `--notify`, changes worth an alert | incidents, through a bounded queue |
+| Notifies | with `--notify`, changes worth an alert | incidents from the journal rules, through a bounded queue |
 
 `report --weekly` is a third, small path: it runs no checks and reads what
-`check` stored in `history.json` (`keepwatch-report.timer`).
+`check` stored in `history.json` and `state.json`, and writes the state only
+to record a failed delivery (`keepwatch-report.timer`).
 
 The daemon is the only writer of the incident store and the audit log, and a
 lock file (`watch.lock`) keeps a second daemon out of the same state
@@ -85,8 +86,10 @@ directory. `check` is not locked. The reasoning is in
 
 - Incidents: the rules (ssh brute force, restart loop, OOM kill, login from
   an unknown source) emit signals; the daemon opens, updates and closes
-  incidents in `incidents.json`. Failed posture checks from `check` also
-  become incidents, through the `state.json` it polls.
+  incidents in `incidents.json`. Alert-worthy changes between two timer
+  runs also become incidents: the daemon polls `state.json`, and the first
+  state after a start is only a baseline. These are recorded, not notified,
+  because `check --notify` is the path that notifies about posture.
 - Audit log: `audit.jsonl` is append-only, and each record carries the SHA-256
   of its own bytes and the hash of the record before it. `keepwatch audit
   verify` walks the chain. See [okf/invariant-audit-chain.md](okf/invariant-audit-chain.md).
