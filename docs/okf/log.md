@@ -2,6 +2,13 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+## 2026-12-07
+
+- 2026-12-07T11:40:20Z, re-stamped `invariant-single-transformation.md` after
+  `internal/watch/alerts.go` gained `gapBase`, shared by `gap` and
+  `gapLimit`: the doc cites `alreadyClean`, which did not move, and the
+  notification message is still formatted from the incident's own fields.
+
 ## 2026-12-02
 
 - 2026-12-02T16:10:24Z, re-stamped `invariant-doctor-effective-unit.md`,
