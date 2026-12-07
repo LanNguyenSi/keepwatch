@@ -237,6 +237,39 @@ func TestDecodeLargeMessage(t *testing.T) {
 	}
 }
 
+// The error names the first bad journald-set field in the fixed order
+// __REALTIME_TIMESTAMP, _SYSTEMD_UNIT, _PID, _UID, _TRANSPORT, whatever the
+// order of the keys in the line. A repeated key is rejected when either copy
+// is bad, so a good copy never hides a bad one.
+func TestDecodeBadFieldOrderAndRepeats(t *testing.T) {
+	for _, tc := range []struct{ name, line, want string }{
+		{"pid_and_uid_uid_written_first", `{"__CURSOR":"c","_UID":["1"],"_PID":["2"]}`, "_PID is not a string"},
+		{"pid_and_uid_pid_written_first", `{"__CURSOR":"c","_PID":["2"],"_UID":["1"]}`, "_PID is not a string"},
+		{"uid_and_transport_uid_written_last", `{"__CURSOR":"c","_TRANSPORT":["kernel"],"_UID":["1"]}`, "_UID is not a string"},
+		{"unit_and_pid_unit_written_last", `{"__CURSOR":"c","_SYSTEMD_UNIT":["a"],"_PID":["2"]}`, "_SYSTEMD_UNIT is not a string"},
+		{"timestamp_and_pid_timestamp_written_last", `{"__CURSOR":"c","_PID":["2"],"__REALTIME_TIMESTAMP":["1"]}`, "__REALTIME_TIMESTAMP is not a string"},
+		{"pid_repeated_bad_first", `{"__CURSOR":"c","_PID":["1"],"_PID":"2"}`, "_PID is not a string"},
+		{"pid_repeated_good_first", `{"__CURSOR":"c","_PID":"2","_PID":["1"]}`, "_PID is not a string"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev, err := Decode([]byte(tc.line))
+			if err == nil {
+				t.Fatalf("%s: want error, got %#v", tc.line, ev)
+			}
+			var le *LineError
+			if !errors.As(err, &le) {
+				t.Fatalf("error %T is not a *LineError", err)
+			}
+			if le.Cursor != "c" {
+				t.Fatalf("cursor %q, want %q", le.Cursor, "c")
+			}
+			if got := le.Err.Error(); got != tc.want {
+				t.Fatalf("%s: error %q, want %q", tc.line, got, tc.want)
+			}
+		})
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	for _, name := range []string{"sshd_failed_password", "forged_sshd_syslog", "forged_unit_native", "hostile_user_escape", "hostile_user_newline", "bytearray_message", "no_cursor", "bad_pid", "null_uid_priority", "systemd_exit", "systemd_result", "multi_unit", "multi_message", "multi_message_string_first", "priority_high", "priority_99", "null_message"} {
 		b, err := os.ReadFile(filepath.Join("testdata", name+".json"))

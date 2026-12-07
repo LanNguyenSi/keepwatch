@@ -104,10 +104,9 @@ func (d *Daemon) release(fp string) {
 }
 
 // gap is the least wait before the next attempt after the given number of
-// failures: max(PerIncidentInterval/4, the longest Retry-After the ntfy
-// client waits for), doubled per failure, up to PerIncidentInterval.
+// failures: gapBase, doubled per failure, up to gapLimit.
 func (d *Daemon) gap(failures int) time.Duration {
-	base := max(d.opt.PerIncidentInterval/4, notify.MaxRetryAfter)
+	base := d.gapBase()
 	limit := d.gapLimit()
 	g := base
 	for i := 1; i < failures && g < limit; i++ {
@@ -116,9 +115,16 @@ func (d *Daemon) gap(failures int) time.Duration {
 	return min(g, limit)
 }
 
-// gapLimit is the upper bound of gap: max(PerIncidentInterval, base).
+// gapBase is the retry base shared by gap and gapLimit: a quarter of
+// PerIncidentInterval, never below the longest Retry-After the ntfy client
+// waits for.
+func (d *Daemon) gapBase() time.Duration {
+	return max(d.opt.PerIncidentInterval/4, notify.MaxRetryAfter)
+}
+
+// gapLimit is the upper bound of gap: max(PerIncidentInterval, gapBase).
 func (d *Daemon) gapLimit() time.Duration {
-	return max(d.opt.PerIncidentInterval, max(d.opt.PerIncidentInterval/4, notify.MaxRetryAfter))
+	return max(d.opt.PerIncidentInterval, d.gapBase())
 }
 
 // retryGap is the wait before the next attempt after a failed send: gap,

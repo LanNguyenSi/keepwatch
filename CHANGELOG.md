@@ -11,6 +11,7 @@ report.
 ### Changed
 
 - Add `docs/architecture.md` (components, state files, what leaves the host, package map), and open the README with its purpose and a real example of `keepwatch check`.
+- A rejected journal line names the same bad field every time: the journald-set fields are now checked in a fixed order, so the error no longer depends on the order a line happens to report its keys in.
 
 ## [0.3.0] - 2026-12-02
 

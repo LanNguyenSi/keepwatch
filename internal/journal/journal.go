@@ -132,10 +132,14 @@ func byteArray(b []byte) string {
 	}
 }
 
-// setByJournald is a field journald itself sets (names starting with an
-// underscore, and __CURSOR and __REALTIME_TIMESTAMP). Journald writes one
-// string for these, so any other shape (an array, a byte array, an object,
-// a number) is not trusted data: bad is set and Decode rejects the line.
+// setByJournald is a field the decoder takes as journald's own: __CURSOR,
+// __REALTIME_TIMESTAMP, _SYSTEMD_UNIT, _PID, _UID and _TRANSPORT. Journald
+// writes one string for these, so any other shape (an array, a byte array, an
+// object, a number) is not trusted data: bad is set and Decode rejects the
+// line. _COMM is journald-set too but is deliberately not one of them:
+// journald takes it from the name the process chose for itself, so any local
+// sender controls it (see the Comm field of event.Event), and it is decoded
+// like the sender-set fields, where an odd shape is data (value).
 type setByJournald struct {
 	v   string
 	bad bool
@@ -173,13 +177,15 @@ type entry struct {
 }
 
 // Decode turns one journalctl JSON line into an Event. Every error is a
-// *LineError. A line without __CURSOR is an error, and so is a bad _PID,
-// _UID or __REALTIME_TIMESTAMP, and a journald-set field (those and
-// _SYSTEMD_UNIT, _TRANSPORT) given as anything but a string or null.
-// Problems in
+// *LineError. A line without __CURSOR is an error, and so is a journald-set
+// field (__CURSOR and __REALTIME_TIMESTAMP, _SYSTEMD_UNIT, _PID, _UID and
+// _TRANSPORT) given as anything but a string or null. The error names the
+// rejected field, and the field a line with several bad ones is rejected for
+// is fixed: the first in the order just named, whatever the order of the keys
+// in the line. A repeated key is bad when either copy of it is. Problems in
 // sender-set fields are data: a field with several values yields the first,
-// and a PRIORITY that is not exactly one digit 0..7 becomes -1, like
-// an absent one. A missing _UID is -1, a missing _PID is 0, and a missing
+// and a PRIORITY that is not exactly one digit 0..7 becomes -1, like an
+// absent one. A missing _UID is -1, a missing _PID is 0, and a missing
 // __REALTIME_TIMESTAMP leaves Time zero.
 //
 // With the arguments from Args, journalctl emits a field of 4096 bytes or
@@ -203,12 +209,20 @@ func Decode(line []byte) (event.Event, error) {
 	fail := func(err error) (event.Event, error) {
 		return event.Event{}, &LineError{Cursor: cur, Err: err}
 	}
-	for name, f := range map[string]setByJournald{
-		"__REALTIME_TIMESTAMP": e.Realtime, "_SYSTEMD_UNIT": e.SystemdU,
-		"_PID": e.PID, "_UID": e.UID, "_TRANSPORT": e.Transport,
+	// A slice, not a map: the error must name the first bad field in this
+	// order, whichever way the line writes the keys.
+	for _, f := range []struct {
+		name string
+		val  setByJournald
+	}{
+		{"__REALTIME_TIMESTAMP", e.Realtime},
+		{"_SYSTEMD_UNIT", e.SystemdU},
+		{"_PID", e.PID},
+		{"_UID", e.UID},
+		{"_TRANSPORT", e.Transport},
 	} {
-		if f.bad {
-			return fail(fmt.Errorf("%s is not a string", name))
+		if f.val.bad {
+			return fail(fmt.Errorf("%s is not a string", f.name))
 		}
 	}
 	ev := event.Event{
