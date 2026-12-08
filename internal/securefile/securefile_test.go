@@ -131,9 +131,12 @@ func TestPickSocketTempParent(t *testing.T) {
 	})
 	t.Run("all candidates too long returns an error naming lengths and the limit", func(t *testing.T) {
 		over2 := strings.Repeat("c", limit-24) // longest path is limit+2
-		_, err := pickSocketTempParent([]string{over, over2}, limit)
+		got, err := pickSocketTempParent([]string{over, over2}, limit)
 		if err == nil {
 			t.Fatal("got nil error, want one")
+		}
+		if got != "" {
+			t.Fatalf("got %q, want the empty string next to the error", got)
 		}
 		for _, want := range []string{over, over2, "101", "102", "100"} {
 			if !strings.Contains(err.Error(), want) {
@@ -141,13 +144,23 @@ func TestPickSocketTempParent(t *testing.T) {
 			}
 		}
 	})
-	t.Run("default environment picks os.TempDir", func(t *testing.T) {
-		got, err := pickSocketTempParent(socketTempParents(), unixSocketPathLimit)
+	t.Run("default environment picks the first candidate that fits", func(t *testing.T) {
+		cands := socketTempParents()
+		got, err := pickSocketTempParent(cands, unixSocketPathLimit)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
-		if got != os.TempDir() {
-			t.Fatalf("got %q, want os.TempDir() %q", got, os.TempDir())
+		// Same worst-case measure as pickSocketTempParent: the longest path
+		// built under the TMPDIR candidate is "<candidate>/kw<19 digits>/s/a".
+		worst := len(filepath.Join(cands[0], "kw"+strings.Repeat("9", mkdirTempSuffixLen), "s", "a"))
+		want := cands[0]
+		if worst > unixSocketPathLimit {
+			// A TMPDIR too long for a socket address: the /tmp fallback wins.
+			want = cands[1]
+		}
+		if got != want {
+			t.Fatalf("got %q, want %q: os.TempDir() %q needs %d bytes, limit %d",
+				got, want, cands[0], worst, unixSocketPathLimit)
 		}
 	})
 }
