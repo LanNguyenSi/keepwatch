@@ -3,6 +3,7 @@ package securefile
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"net"
@@ -40,6 +41,115 @@ func entries(t *testing.T, p string) []string {
 		out = append(out, e.Name())
 	}
 	return out
+}
+
+// unixSocketPathLimit is the longest unix socket path this process can bind:
+// the sun_path field of the kernel sockaddr minus one byte for the NUL.
+var unixSocketPathLimit = len(syscall.RawSockaddrUnix{}.Path) - 1
+
+// mkdirTempSuffixLen is the longest random suffix os.MkdirTemp can produce
+// (the decimal form of the largest int63, 19 digits).
+const mkdirTempSuffixLen = 19
+
+// socketTempParents lists, in order, where to create the short base directory
+// for the unix socket test: os.TempDir() first (it honours TMPDIR), then /tmp
+// as the fallback for a temp location that is too long for a socket address.
+func socketTempParents() []string {
+	return []string{os.TempDir(), "/tmp"}
+}
+
+// pickSocketTempParent returns the first candidate under which the longest
+// socket path the test builds, <candidate>/kw<suffix>/s/a with a suffix of
+// mkdirTempSuffixLen bytes, still fits in limit bytes. The error names every
+// candidate, the length its longest path would have, and the limit.
+func pickSocketTempParent(candidates []string, limit int) (string, error) {
+	var parts []string
+	for _, c := range candidates {
+		worst := filepath.Join(c, "kw"+strings.Repeat("9", mkdirTempSuffixLen), "s", "a")
+		if len(worst) <= limit {
+			return c, nil
+		}
+		parts = append(parts, fmt.Sprintf("%q would make %d bytes", c, len(worst)))
+	}
+	return "", fmt.Errorf("no candidate fits a unix socket path of at most %d bytes: %s",
+		limit, strings.Join(parts, "; "))
+}
+
+// socketTestBaseDir creates the short base directory for the unix socket test.
+// It fails the test instead of skipping it: the test guards the security
+// property that a swapped-in socket is refused, and a silent skip hides lost
+// coverage.
+func socketTestBaseDir(t *testing.T) string {
+	t.Helper()
+	cands := socketTempParents()
+	parent, err := pickSocketTempParent(cands, unixSocketPathLimit)
+	if err != nil {
+		t.Fatalf("socket base dir: %v", err)
+	}
+	base, err := os.MkdirTemp(parent, "kw")
+	if err != nil {
+		t.Fatalf("os.MkdirTemp(%q, \"kw\") (candidates %v, limit %d bytes): %v", parent, cands, unixSocketPathLimit, err)
+	}
+	t.Cleanup(func() { os.RemoveAll(base) })
+	return base
+}
+
+func TestSocketTempParentsOrder(t *testing.T) {
+	t.Setenv("TMPDIR", "/kwt")
+	cands := socketTempParents()
+	if len(cands) != 2 || cands[0] != "/kwt" || cands[1] != "/tmp" {
+		t.Fatalf("candidates %q, want TMPDIR then /tmp", cands)
+	}
+	got, err := pickSocketTempParent(cands, 100)
+	if err != nil || got != "/kwt" {
+		t.Fatalf("got %q, %v; want the TMPDIR candidate first", got, err)
+	}
+}
+
+func TestPickSocketTempParent(t *testing.T) {
+	const limit = 100
+	// For a candidate holding no separator, the longest path is
+	// "<candidate>/kw<19 digits>/s/a", so it is 26 bytes longer than the
+	// candidate: len + 1 + 2 + 19 + 1 + 1 + 1 + 1.
+	fit := strings.Repeat("a", limit-26) // longest path is exactly limit
+	over := strings.Repeat("b", limit-25)
+	t.Run("first fitting candidate wins at the boundary", func(t *testing.T) {
+		got, err := pickSocketTempParent([]string{fit, "bb"}, limit)
+		if err != nil || got != fit {
+			t.Fatalf("got %q, %v; want the first candidate at exactly %d bytes", got, err, limit)
+		}
+		got, err = pickSocketTempParent([]string{"x", fit}, limit)
+		if err != nil || got != "x" {
+			t.Fatalf("got %q, %v; want the first candidate", got, err)
+		}
+	})
+	t.Run("first candidate too long falls back to the second", func(t *testing.T) {
+		got, err := pickSocketTempParent([]string{over, fit}, limit)
+		if err != nil || got != fit {
+			t.Fatalf("got %q, %v; want the second candidate", got, err)
+		}
+	})
+	t.Run("all candidates too long returns an error naming lengths and the limit", func(t *testing.T) {
+		over2 := strings.Repeat("c", limit-24) // longest path is limit+2
+		_, err := pickSocketTempParent([]string{over, over2}, limit)
+		if err == nil {
+			t.Fatal("got nil error, want one")
+		}
+		for _, want := range []string{over, over2, "101", "102", "100"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q does not mention %q", err, want)
+			}
+		}
+	})
+	t.Run("default environment picks os.TempDir", func(t *testing.T) {
+		got, err := pickSocketTempParent(socketTempParents(), unixSocketPathLimit)
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		if got != os.TempDir() {
+			t.Fatalf("got %q, want os.TempDir() %q", got, os.TempDir())
+		}
+	})
 }
 
 func TestOpenDirCreatesPrivate(t *testing.T) {
@@ -1097,13 +1207,10 @@ func TestFileAppearsBeforeExclusiveCreate(t *testing.T) {
 func TestSocketSwappedBeforeOpen(t *testing.T) {
 	for _, op := range []string{"read", "append"} {
 		t.Run(op, func(t *testing.T) {
-			// A unix socket path is limited to about 100 bytes, so use a short
-			// base directory instead of the test's temporary one.
-			base, err := os.MkdirTemp("/tmp", "kw")
-			if err != nil {
-				t.Skip(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(base) })
+			// A unix socket path is limited to about 100 bytes and the test
+			// name would make t.TempDir() too long, so use a short base
+			// directory under the test temp location instead.
+			base := socketTestBaseDir(t)
 			p := filepath.Join(base, "s")
 			d, err := OpenDir(p, true, nil)
 			if err != nil {
