@@ -496,6 +496,7 @@ func TestBaseCatalogAgainstCapturedHost(t *testing.T) {
 				"disk.usage":                              result.Pass,
 				"certs.expiry":                            result.Skipped, // no certificate file
 				"backups.freshness":                       result.Skipped, // no glob configured
+				"docker.health":                           result.Skipped, // no container with a healthcheck
 			}
 			if len(rs) != len(want) {
 				t.Fatalf("%d results, want %d", len(rs), len(want))

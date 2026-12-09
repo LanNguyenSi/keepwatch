@@ -174,3 +174,10 @@ checks:
     severity: high
     rationale: A backup job that stopped writing leaves the old files in place, and nobody notices until the data is needed. The check reads the age of the newest file that matches each configured pattern and does not pass for a directory that is gone or a pattern that matches nothing. It is skipped until you list at least one pattern.
     fix_hint: Find out why the backup job stopped (its log, its timer or cron entry, the disk it writes to) and run it once by hand. Name the backup files in the keepwatch configuration with checks.backups.freshness.params.globs, an absolute pattern such as /var/backups/app-*.dump per set of files.
+
+  - id: docker.health
+    title: No running container is unhealthy
+    kind: docker_health
+    severity: high
+    rationale: A container whose healthcheck fails is serving nothing useful while it still counts as running, so no unit status and no port check notices it. The check lists the running containers and fails for each one whose healthcheck reports unhealthy; containers without a healthcheck are not judged.
+    fix_hint: Look at why the healthcheck fails ("docker inspect --format '{{json .State.Health}}' <container>" shows the last results, "docker logs <container>" the application's side) and fix or restart the container. A container that has no HEALTHCHECK cannot be judged; add one to its image or compose file if it matters.

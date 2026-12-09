@@ -66,6 +66,7 @@ These are expected in the golden files, each with the reason keepwatch gives:
 | `network.firewall_default` | `skipped` | neither nft, iptables nor ip6tables is installed in the image, a container has no firewall backend of its own |
 | `updates.security_pending` | `warn` | the image carries no apt package lists (no `InRelease`), so the age of the lists is unknown; a pending update would not be seen |
 | `docker.exposure` | `skipped` | no docker, no daemon configuration |
+| `docker.health` | `skipped` | no docker |
 | `ssh.authorized_keys` | `skipped` | the test configuration names no expected keys |
 | `certs.expiry` | `skipped` | the image holds no certificate |
 | `backups.freshness` | `skipped` | the test configuration names no glob |

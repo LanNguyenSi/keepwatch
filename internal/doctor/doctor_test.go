@@ -136,7 +136,7 @@ func TestHealthyHostIsAllOK(t *testing.T) {
 		t.Fatalf("a healthy host:\n%s", dump(rep))
 	}
 	out := dump(rep)
-	for _, want := range []string{"ok      user: running as root", "config: " + cfgPath + " is valid (+1 conf.d files)", "catalog: 19 checks",
+	for _, want := range []string{"ok      user: running as root", "config: " + cfgPath + " is valid (+1 conf.d files)", "catalog: 20 checks",
 		"programs: every program", "ssh: /run/sshd exists", "notify: ntfy is configured", "state: state_dir " + stateDir + " is writable",
 		"units: the 5 unit files", "timers: keepwatch-check.timer is enabled and active", "doctor: all ok"} {
 		if !strings.Contains(out, want) {

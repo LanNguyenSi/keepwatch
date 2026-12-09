@@ -1,7 +1,6 @@
 package probes
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,9 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
@@ -485,12 +482,10 @@ func (d *dockerRun) tcpFindings(cmd, cfg []tcpHost) {
 	}
 }
 
-var hexID = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 // containers examines the running containers. It reports whether docker is
 // installed.
 func (d *dockerRun) containers(ctx context.Context) bool {
-	res, out := run(ctx, d.env, []string{"docker", "ps", "-q", "--no-trunc"}, 30*time.Second)
+	ids, capCause, out := runningContainers(ctx, d.env)
 	if out != nil {
 		if out.Status == result.Skipped {
 			d.notes = append(d.notes, "docker is not installed, containers not examined")
@@ -499,35 +494,25 @@ func (d *dockerRun) containers(ctx context.Context) bool {
 		d.causes = append(d.causes, out.Summary)
 		return true
 	}
-	if res.ExitCode != 0 {
-		d.causes = append(d.causes, "docker daemon not reachable: "+unexpectedExit("docker ps", res).Summary)
-		return true
-	}
-	var ids []string
-	for _, line := range strings.Split(string(res.Stdout), "\n") {
-		if line == "" {
-			continue
-		}
-		if !hexID.MatchString(line) {
-			d.causes = append(d.causes, fmt.Sprintf("docker ps printed \"%s\", not a container id", line))
-			return true
-		}
-		ids = append(ids, line)
-	}
 	d.haveDocker = true
-	if len(ids) > maxDockerContainers {
-		d.causes = append(d.causes, fmt.Sprintf("%d containers are running, only the first %d were examined", len(ids), maxDockerContainers))
-		ids = ids[:maxDockerContainers]
+	if capCause != "" {
+		d.causes = append(d.causes, capCause)
 	}
-	gone := 0
-	for len(ids) > 0 {
-		n := min(inspectChunk, len(ids))
-		g, ok := d.inspect(ctx, ids[:n])
-		if !ok {
-			return true
+	gone, cause := inspectEach(ctx, d.env, ids, func(c inspected) string { return c.ID }, func(c inspected) error {
+		reasons, err := containerReasons(c)
+		if err != nil {
+			return err
 		}
-		gone += g
-		ids = ids[n:]
+		d.examined++
+		if len(reasons) > 0 {
+			subject, detail := containerSubject(c)
+			d.ev = append(d.ev, result.Evidence{Subject: subject, Detail: detail + strings.Join(reasons, "; ")})
+		}
+		return nil
+	})
+	if cause != "" {
+		d.causes = append(d.causes, cause)
+		return true
 	}
 	if gone > 0 {
 		d.notes = append(d.notes, fmt.Sprintf("%d container(s) stopped while they were examined", gone))
@@ -550,62 +535,6 @@ type inspected struct {
 	} `json:"Mounts"`
 }
 
-// inspect reads one chunk of containers. It returns how many vanished and
-// false when the chunk could not be read (the cause is recorded).
-func (d *dockerRun) inspect(ctx context.Context, ids []string) (int, bool) {
-	argv := append([]string{"docker", "inspect", "--type", "container", "--"}, ids...)
-	res, out := runWith(ctx, d.env, argv, execx.Opts{Timeout: 60 * time.Second, MaxOutput: inspectMaxOutput}, false)
-	if out != nil {
-		d.causes = append(d.causes, out.Summary)
-		return 0, false
-	}
-	want := map[string]bool{}
-	for _, id := range ids {
-		want[id] = true
-	}
-	switch res.ExitCode {
-	case 0:
-	case 1:
-		if !onlyNoSuchContainer(string(res.Stderr), want) {
-			d.causes = append(d.causes, unexpectedExit("docker inspect", res).Summary)
-			return 0, false
-		}
-	default:
-		d.causes = append(d.causes, unexpectedExit("docker inspect", res).Summary)
-		return 0, false
-	}
-	var list []inspected
-	dec := json.NewDecoder(bytes.NewReader(res.Stdout))
-	if err := dec.Decode(&list); err != nil || dec.More() {
-		d.causes = append(d.causes, "docker inspect printed output that is not a JSON array of containers")
-		return 0, false
-	}
-	seen := map[string]bool{}
-	for _, c := range list {
-		if !want[c.ID] || seen[c.ID] {
-			d.causes = append(d.causes, "docker inspect printed a container that was not asked for")
-			return 0, false
-		}
-		seen[c.ID] = true
-		reasons, err := containerReasons(c)
-		if err != nil {
-			d.causes = append(d.causes, fmt.Sprintf("container %s: %v", c.ID[:12], err))
-			return 0, false
-		}
-		d.examined++
-		if len(reasons) > 0 {
-			subject, detail := containerSubject(c)
-			d.ev = append(d.ev, result.Evidence{Subject: subject, Detail: detail + strings.Join(reasons, "; ")})
-		}
-	}
-	gone := len(ids) - len(list)
-	if res.ExitCode == 0 && gone != 0 {
-		d.causes = append(d.causes, "docker inspect printed fewer containers than asked for")
-		return 0, false
-	}
-	return gone, true
-}
-
 var noSuchRe = regexp.MustCompile(`^Error response from daemon: No such container: ([0-9a-f]{64})$`)
 
 // onlyNoSuchContainer reports whether every line of stderr says that one of
@@ -626,11 +555,17 @@ var dockerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 // containerSubject returns the evidence subject of a container and a prefix
 // for its detail.
 func containerSubject(c inspected) (string, string) {
-	name := strings.TrimPrefix(c.Name, "/")
+	return containerSubjectOf(c.ID, c.Name)
+}
+
+// containerSubjectOf is containerSubject for the id and name of a container
+// as docker inspect prints them. The id is 64 hex characters.
+func containerSubjectOf(id, rawName string) (string, string) {
+	name := strings.TrimPrefix(rawName, "/")
 	if dockerNameRe.MatchString(name) {
 		return name, ""
 	}
-	return "id:" + c.ID[:12], fmt.Sprintf("name \"%s\"; ", name)
+	return "id:" + id[:12], fmt.Sprintf("name \"%s\"; ", name)
 }
 
 var dockerSocketPaths = map[string]bool{"/var/run/docker.sock": true, "/run/docker.sock": true}

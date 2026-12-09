@@ -9,8 +9,8 @@
           "excepted": 0,
           "fail": 0,
           "pass": 10,
-          "skipped": 8,
-          "total": 19,
+          "skipped": 9,
+          "total": 20,
           "warn": 1
         },
         "exit_code": 0,
@@ -175,6 +175,14 @@
             "severity": "high",
             "status": "skipped",
             "summary": "no glob configured, check skipped"
+          },
+          {
+            "check_id": "docker.health",
+            "evidence": [],
+            "kind": "docker_health",
+            "severity": "high",
+            "status": "skipped",
+            "summary": "program \"docker\" is not installed, check skipped"
           }
         ],
         "schema_version": 2,
@@ -199,8 +207,8 @@
           "excepted": 0,
           "fail": 0,
           "pass": 10,
-          "skipped": 8,
-          "total": 19,
+          "skipped": 9,
+          "total": 20,
           "warn": 1
         },
         "exit_code": 0,
@@ -365,6 +373,14 @@
             "severity": "high",
             "status": "skipped",
             "summary": "no glob configured, check skipped"
+          },
+          {
+            "check_id": "docker.health",
+            "evidence": [],
+            "kind": "docker_health",
+            "severity": "high",
+            "status": "skipped",
+            "summary": "program \"docker\" is not installed, check skipped"
           }
         ],
         "schema_version": 2,

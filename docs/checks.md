@@ -21,6 +21,7 @@ deviation: nothing failed, but something needs a look.
 | `firewall_default` | `nft -j list ruleset`, `iptables -V` and `-S INPUT`, `ip6tables -V` and `-S INPUT`; `ufw status verbose` for the explanation | none |
 | `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48) |
 | `docker_exposure` | `/etc/docker/daemon.json`, the running dockerd's command line, `docker ps` and `docker inspect` | none |
+| `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
 | `authorized_keys` | `sshd -T` (the shared run), `/etc/passwd`, and the users' authorized keys files | none (`authorized_keys.expected` is a top-level section) |
 | `disk_usage` | `/proc/self/mountinfo` and statfs on the mounts | `warn_percent` (80), `fail_percent` (90), `fstypes` (list) |
 | `cert_expiry` | certificate files | `paths` (list), `globs` (list, default Let's Encrypt), `warn_days` (30), `fail_days` (14) |
@@ -128,6 +129,29 @@ program it is skipped, unless a daemon configuration exists. Limit: an
 exception matches the container name, so it also covers any new reason the same
 container gets later (for example a privileged container that was only
 host-networked when the exception was written).
+
+`docker_health` (catalog check `docker.health`) fails for every running container
+whose healthcheck reports `unhealthy`; the subject is the container name (a name
+with other than letters, digits, `_`, `.` and `-`, or longer than 128 characters, is
+replaced by `id:` and the first 12 characters of the container id, and the detail
+gives the name, as for `docker_exposure`). It lists the containers with `docker ps`
+and reads them with `docker inspect`, the same way as `docker_exposure`, and only
+reads: it never starts, stops or restarts a container. A container whose status is
+`starting` is not a failure (the check does not wait for the start period to end);
+the summary counts it. A container without a healthcheck (no `State.Health`, or the
+status `none`) cannot be judged and is counted in the summary; with no running
+container that has a healthcheck the check is `skipped`. Without the `docker`
+program it is `skipped` too. A daemon that does not answer, output that cannot be
+read (an entry without `State`, a health status that is none of `healthy`,
+`starting`, `unhealthy` and `none`) and more than 500 running containers (only the
+first 500 are examined) make the status `error`, with the unhealthy containers found
+so far kept as evidence. A container that stopped between `docker ps` and `docker
+inspect` is left out and counted in the summary. Like `file_age`, the check runs in
+the check service and in `keepwatch check` only: it needs `docker.sock`, and the
+watch service has no `AF_UNIX`. A fail reaches a person only when a notifier is
+configured. Limit: a container whose healthcheck was never defined, or that stopped
+answering without a healthcheck noticing, is not seen; the check reports what Docker
+itself judged.
 
 `authorized_keys` compares the SHA256 fingerprints of the keys in each user's
 authorized keys files with the top-level `authorized_keys.expected` section

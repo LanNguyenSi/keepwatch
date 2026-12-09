@@ -11,6 +11,7 @@ report.
 ### Added
 
 - Check kind `file_age` and the catalog check `backups.freshness`: the age of the newest regular file that matches each configured absolute glob is a pass, warn (from `warn_hours`, default 26) or fail (from `fail_hours`, default 50). A missing directory, a pattern that matches no regular file and a modification time in the future are errors, never a pass; with no glob configured the check is skipped. It runs in the check service only.
+- Check kind `docker_health` and the catalog check `docker.health`: every running container whose healthcheck reports `unhealthy` is a failing item (subject the container name); containers without a healthcheck are not judged, and with none that has one the check is skipped. Without `docker` it is skipped, an unreachable daemon or output that cannot be read is an error, and at most 500 containers are examined, as for `docker_exposure`. It runs in the check service only.
 
 ### Changed
 

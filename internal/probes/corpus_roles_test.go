@@ -257,6 +257,24 @@ func corpusRoles() []corpusRole {
 			})
 		}},
 
+		// docker_health
+		{name: "docker_health ps that fails with a message", kind: "docker_health", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
+			r := newRunner().AddResult(dockerPs, execx.Result{ExitCode: 2, Stderr: []byte(f)})
+			return exec(healthProbe(t), r, probestest.FakeFS{})
+		}},
+		{name: "docker_health ps that cannot be run", kind: "docker_health", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			r := newRunner().AddError(dockerPs, errors.New("boom "+f))
+			return exec(healthProbe(t), r, probestest.FakeFS{})
+		}},
+		{name: "docker_health ps output that is no container id", kind: "docker_health", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
+			r := newRunner().AddResult(dockerPs, inline(f+"\n", 0))
+			return exec(healthProbe(t), r, probestest.FakeFS{})
+		}},
+		{name: "docker_health container with a name of its own", kind: "docker_health", status: result.Fail, run: func(t *testing.T, f string) probes.Outcome {
+			ids := idsN(1)
+			return healthRun(t, ids, healthDoc(ids, same("unhealthy"), func(_ int, c map[string]any) { c["Name"] = "/" + f + " name" }))
+		}},
+
 		// file_age
 		{name: "file_age newest file of a failing pattern", kind: "file_age", status: result.Fail, run: func(t *testing.T, f string) probes.Outcome {
 			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Times: map[string]time.Time{"/b/" + f: t0.Add(-60 * time.Hour)}})
