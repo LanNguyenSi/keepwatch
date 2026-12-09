@@ -8,6 +8,15 @@ report.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+Two new check kinds for the check service: `file_age` reports when the newest
+backup is too old, and `docker_health` reports containers whose healthcheck
+says `unhealthy`. `file_age` is skipped until globs are configured;
+`docker_health` runs on any host with `docker` and containers that have a
+healthcheck, so after the upgrade an unhealthy container shows up as a
+failing item without a configuration change.
+
 ### Added
 
 - Check kind `file_age` and the catalog check `backups.freshness`: the age of the newest regular file that matches each configured absolute glob is a pass, warn (from `warn_hours`, default 26) or fail (from `fail_hours`, default 50). A missing directory, a pattern that matches no regular file and a modification time in the future are errors, never a pass; with no glob configured the check is skipped. It runs in the check service only.
@@ -356,7 +365,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/LanNguyenSi/keepwatch/releases/tag/v0.1.0
