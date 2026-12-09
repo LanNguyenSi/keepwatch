@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -56,6 +57,10 @@ type FakeFS struct {
 	Errs map[string]error
 	// GlobErr, when set, is returned by every Glob.
 	GlobErr error
+	// Dirs lists directories that exist although no file in Files or Times
+	// lies below them; CheckDir also finds every directory above a file of
+	// Files or Times.
+	Dirs []string
 	// Owners maps a path to its owner's user id for Owner; a path that is
 	// not listed is owned by root (0) when it is, or is the directory of, a
 	// key of Files, and does not exist otherwise.
@@ -66,6 +71,7 @@ var (
 	_ probes.FS            = FakeFS{}
 	_ probes.Globber       = FakeFS{}
 	_ probes.ModTimer      = FakeFS{}
+	_ probes.DirChecker    = FakeFS{}
 	_ probes.TrustedReader = FakeFS{}
 	_ probes.HomeReader    = FakeFS{}
 	_ probes.OwnerReader   = FakeFS{}
@@ -124,6 +130,28 @@ func (f FakeFS) ModTime(p string) (time.Time, error) {
 		return time.Time{}, notExist(p)
 	}
 	return t, nil
+}
+
+// CheckDir implements probes.DirChecker: a directory exists when it is in
+// Dirs or is a parent of a path in Files or Times. Errs is consulted first.
+func (f FakeFS) CheckDir(p string) error {
+	if err, ok := f.Errs[p]; ok {
+		return err
+	}
+	if p == "/" || slices.Contains(f.Dirs, p) {
+		return nil
+	}
+	for k := range f.Files {
+		if strings.HasPrefix(k, p+"/") {
+			return nil
+		}
+	}
+	for k := range f.Times {
+		if strings.HasPrefix(k, p+"/") {
+			return nil
+		}
+	}
+	return notExist(p)
 }
 
 // ReadTrusted implements probes.TrustedReader; the resolved path is the path.

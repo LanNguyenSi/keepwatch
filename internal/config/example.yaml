@@ -34,6 +34,16 @@ checks:
       fail_percent: 95
   certs.expiry:
     enabled: false
+  # The age of the newest file per glob; the check is skipped until a glob is
+  # given. A glob is an absolute pattern. The check fails from fail_hours on,
+  # warns from warn_hours on, and is an error for a directory that does not
+  # exist or a pattern that matches no regular file.
+  # backups.freshness:
+  #   params:
+  #     globs:
+  #       - /var/backups/app-*.dump
+  #     warn_hours: 26
+  #     fail_hours: 50
 
 # The listener allowlist: anything listening on a port not listed here is
 # reported. port is 1-65535, proto is tcp or udp, and bind is an IP

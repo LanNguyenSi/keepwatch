@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Added
+
+- Check kind `file_age` and the catalog check `backups.freshness`: the age of the newest regular file that matches each configured absolute glob is a pass, warn (from `warn_hours`, default 26) or fail (from `fail_hours`, default 50). A missing directory, a pattern that matches no regular file and a modification time in the future are errors, never a pass; with no glob configured the check is skipped. It runs in the check service only.
+
 ### Changed
 
 - Add `docs/architecture.md` (components, state files, what leaves the host, package map), and open the README with its purpose and a real example of `keepwatch check`.

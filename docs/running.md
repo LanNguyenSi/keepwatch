@@ -123,7 +123,7 @@ Two rules keep the comparison honest:
 
 Items are compared by the SHA-256 of the subject the check produced, and every
 check produces the raw subject: the listener address and port, the file path of
-`cert_expiry`, the mount point of `disk_usage`, the TCP findings and container
+`cert_expiry`, the glob of `file_age`, the mount point of `disk_usage`, the TCP findings and container
 names and ids of `docker_exposure`, the path, pattern and line warnings and key
 fingerprints of `authorized_keys`, and the package names of `security_updates`.
 Only what is shown is cleaned: the report, the state and the notifications
@@ -143,8 +143,8 @@ digest described above; the stored keys must be sorted, unique, hash-sized, matc
 the digest and include every stored item, otherwise the file is not used. It holds
 no evidence detail text and no summaries, and nothing from a subject that is not
 already in it as displayed. A key set costs 72 bytes per key in the file; the
-largest state keepwatch can write (every one of the 18 checks capped, full and
-with the longest subjects) is 15.3 MB, so the limit below is 16 MiB.
+largest state keepwatch can write (every one of the 19 checks capped, full and
+with the longest subjects) is 16.2 MB, so the limit below is 16 MiB.
 
 keepwatch runs as root and the state decides what the operator is told, so it is
 checked:

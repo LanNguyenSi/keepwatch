@@ -71,8 +71,9 @@ const FileName = "state.json"
 // (64 hex characters, quotes, a comma, a newline and four spaces of indent), a
 // check lists at most result.MaxKeys = 10000 keys, so one capped check takes at
 // most 720,000 bytes. Only the kinds that cap their evidence can have a set (six
-// of the 18 checks of the base catalog). Were all 18 capped and full, each with
-// 99 display items of the longest escaped subject, the state would be 15.3 MB,
+// of the first 18 checks of the base catalog; file_age lists at most 50 items).
+// Were all 19 checks of the base catalog capped and full, each with
+// 99 display items of the longest escaped subject, the state would be 16.2 MB,
 // so 16 MiB holds even that; a test builds that worst case and checks it
 // against this constant.
 const MaxFileSize = 16 << 20

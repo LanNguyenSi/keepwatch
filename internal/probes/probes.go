@@ -131,6 +131,7 @@ var kinds = func() map[string]Kind {
 		authorizedKeys{},
 		diskUsage{},
 		certExpiry{},
+		fileAge{},
 	} {
 		m[k.Name()] = k
 	}

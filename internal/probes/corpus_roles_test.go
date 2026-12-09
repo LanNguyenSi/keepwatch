@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
@@ -254,6 +255,26 @@ func corpusRoles() []corpusRole {
 				c["Name"] = "/" + f + " name"
 				hostConfig(c)["Privileged"] = true
 			})
+		}},
+
+		// file_age
+		{name: "file_age newest file of a failing pattern", kind: "file_age", status: result.Fail, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Times: map[string]time.Time{"/b/" + f: t0.Add(-60 * time.Hour)}})
+		}},
+		{name: "file_age file with a time in the future", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Times: map[string]time.Time{"/b/" + f: t0.Add(time.Hour)}})
+		}},
+		{name: "file_age file that cannot be examined", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{
+				Times: map[string]time.Time{"/b/fixed": t0},
+				Errs:  map[string]error{"/b/fixed": errors.New("io " + f)},
+			})
+		}},
+		{name: "file_age directory that cannot be listed", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Errs: map[string]error{"/b": errors.New("denied " + f)}})
+		}},
+		{name: "file_age glob that fails", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Dirs: []string{"/b"}, GlobErr: errors.New("boom " + f)})
 		}},
 
 		// authorized_keys

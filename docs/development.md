@@ -68,6 +68,7 @@ These are expected in the golden files, each with the reason keepwatch gives:
 | `docker.exposure` | `skipped` | no docker, no daemon configuration |
 | `ssh.authorized_keys` | `skipped` | the test configuration names no expected keys |
 | `certs.expiry` | `skipped` | the image holds no certificate |
+| `backups.freshness` | `skipped` | the test configuration names no glob |
 | `system.reboot_required` | `skipped` (disabled in the configuration) | a container has no kernel to reboot; only the `reboot` scenario enables the check, and there the `pass` of the first run only says that the marker file is absent |
 
 No golden file holds a `pass` that exists only because the container lacks the
@@ -143,6 +144,27 @@ recovery with `reset-failed`, `systemctl stop`). Its results are lines of the sa
 answer files, without numbers; the numbers (memory, CPU throttling, time to
 incident) are in `log.txt` of the work directory, kept with `-keep`. The phase
 waits for restarts and the start limit, so a run takes several minutes per release.
+
+### Manual case: a backup below /home under ProtectHome=read-only
+
+`backups.freshness` is meant for files below `/home`, and the check service runs with
+`ProtectHome=read-only`: the directory is visible and cannot be written to. No automated
+test covers the installed unit with a pattern below `/home`; confirm it by hand on a host
+where `keepwatch install` has run (a disposable one, the steps create a directory below
+`/home`):
+
+1. `install -d /home/kwage/backups && touch /home/kwage/backups/app-1.dump`
+2. Under `checks:` in the configuration `install` was given, set
+   `backups.freshness` with `params: {globs: ["/home/kwage/backups/app-*.dump"]}` (see the
+   example in [checks](checks.md)); `keepwatch install` again if the file was changed.
+3. `systemctl start keepwatch-check.service`, then `journalctl -u keepwatch-check.service
+   -n 80`: `backups.freshness` is listed under "passing". With `ProtectHome=yes` in a drop-in the directory would be hidden and the check
+   would be an `error` ("directory /home/kwage/backups does not exist"); that is the
+   difference this case looks for.
+4. `touch -d '60 hours ago' /home/kwage/backups/app-1.dump` and start the unit again: the
+   check is listed under "findings" with the pattern as the subject and an age of about
+   60 hours.
+5. `rm -r /home/kwage` and take the configuration entry out again.
 
 The measurement depends on the kernel and the container runtime as well (`/proc` counts
 as hidden because `ProtectKernelTunables=yes` and `ProtectControlGroups=yes` imply

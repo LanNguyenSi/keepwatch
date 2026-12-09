@@ -14,13 +14,13 @@ import (
 
 func TestRegistry(t *testing.T) {
 	want := []string{
-		"authorized_keys", "cert_expiry", "disk_usage", "docker_exposure", "fail2ban_jail", "firewall_default", "listeners",
+		"authorized_keys", "cert_expiry", "disk_usage", "docker_exposure", "fail2ban_jail", "file_age", "firewall_default", "listeners",
 		"package_installed", "reboot_required", "security_updates", "service_active", "sshd_effective",
 	}
 	if got := probes.Names(); !eq(got, want) {
 		t.Fatalf("Names = %v, want %v", got, want)
 	}
-	noPrograms := map[string]bool{"cert_expiry": true, "disk_usage": true} // these read files and the kernel only
+	noPrograms := map[string]bool{"cert_expiry": true, "disk_usage": true, "file_age": true} // these read files and the kernel only
 	for _, n := range want {
 		k, ok := probes.Lookup(n)
 		if !ok || k.Name() != n || (len(k.Programs()) == 0) != noPrograms[n] {
@@ -40,7 +40,7 @@ func TestPrograms(t *testing.T) {
 	if want := []string{"dpkg-query", "fail2ban-client", "needrestart", "sshd", "ss", "systemctl"}; !eq(got, sorted(want)) {
 		t.Fatalf("Programs = %v", got)
 	}
-	got, err = probes.Programs("firewall_default", "security_updates", "docker_exposure", "authorized_keys", "disk_usage", "cert_expiry")
+	got, err = probes.Programs("firewall_default", "security_updates", "docker_exposure", "authorized_keys", "disk_usage", "cert_expiry", "file_age")
 	if err != nil {
 		t.Fatal(err)
 	}

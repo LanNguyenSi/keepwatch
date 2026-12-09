@@ -495,6 +495,7 @@ func TestBaseCatalogAgainstCapturedHost(t *testing.T) {
 				"ssh.authorized_keys":                     result.Skipped, // nothing expected is configured
 				"disk.usage":                              result.Pass,
 				"certs.expiry":                            result.Skipped, // no certificate file
+				"backups.freshness":                       result.Skipped, // no glob configured
 			}
 			if len(rs) != len(want) {
 				t.Fatalf("%d results, want %d", len(rs), len(want))
