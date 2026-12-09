@@ -3,7 +3,7 @@ type: invariant
 title: The audit chain is hashed over bytes nobody can re-spell, and says nothing about its end
 description: Why the audit log has a hand-written canonical encoding, what text may enter a record (cleaned summaries, raw-derived fingerprints), and the one thing the chain cannot show, a cut-off tail, with where that limit is stated and what would close it.
 tags: [audit, hash-chain, redaction, invariants, limits]
-timestamp: 2026-12-02T15:11:08Z
+timestamp: 2026-12-09T12:50:31Z
 sources:
   - internal/audit/record.go
   - internal/audit/format.go

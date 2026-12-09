@@ -2,6 +2,7 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-09T12:50:31Z, re-stamp after the file_age and docker_health check kinds: invariant-audit-chain, invariant-doctor-effective-unit, invariant-placement, invariant-single-transformation, limit-known-limits, module-execx, module-watch and overview-run re-verified; their claims are general (catalog-derived allowlist, ProtectHome read-only, state bound) and hold with the two new kinds.
 ## 2026-12-07
 
 - 2026-12-07T11:40:20Z, re-stamped `invariant-single-transformation.md` after
