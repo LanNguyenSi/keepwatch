@@ -13,3 +13,10 @@ func LimitEvidence(items []result.Evidence) ([]result.Evidence, int, *result.Evi
 
 // MaxEvidence is the display cap of a list.
 const MaxEvidence = maxEvidence
+
+// MaxAgeGlobs and MaxDockerContainers are the bounds of the items file_age and
+// docker_health can list; the state size test counts them as literals.
+const (
+	MaxAgeGlobs         = maxAgeGlobs
+	MaxDockerContainers = maxDockerContainers
+)

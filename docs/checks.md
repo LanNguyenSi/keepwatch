@@ -249,8 +249,9 @@ never passes on silence; each of these is an `error` for that glob:
   wildcard, or the parent directory of a pattern without one) does not exist or
   cannot be listed;
 - no regular file matches;
-- a match has a modification time in the future (it would hide every older
-  file);
+- a match has a modification time in the future, also after a second reading of
+  the clock (a backup that is still being written is not one; a future time
+  would hide every older file);
 - more than 20000 entries match (a pattern that is too broad).
 
 An `error` keeps the failing globs found next to it as evidence, as

@@ -152,7 +152,10 @@ func newestFile(env *Env, pattern string, now time.Time) (string, time.Time, err
 		default:
 			return "", time.Time{}, fmt.Errorf("%s: %v", m, err)
 		}
-		if mt.After(now) {
+		// A file that is being written while the check runs is newer than the
+		// clock reading taken at the start. Only a time that is also ahead of a
+		// reading taken after the lstat is a clock problem.
+		if mt.After(now) && mt.After(env.now()) {
 			return "", time.Time{}, fmt.Errorf("%s has a modification time in the future (%s)", m, mt.UTC().Format("2006-01-02 15:04 UTC"))
 		}
 		if newest == "" || mt.After(newestTime) {

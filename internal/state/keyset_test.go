@@ -170,7 +170,8 @@ func TestMaxFileSizeHoldsTheWorstCaseState(t *testing.T) {
 	// These kinds list a bounded number of items, far below result.MaxKeys:
 	// file_age one per glob (at most 50 globs are accepted) and docker_health one
 	// per examined container (at most 500 are examined). Every other kind is
-	// taken to be able to list result.MaxKeys.
+	// taken to be able to list result.MaxKeys. TestListBoundsMatchTheStateSizeTest
+	// in internal/probes fails when one of the two bounds is not what is counted here.
 	bounded := map[string]int{"file_age": 50, "docker_health": 500}
 	st := &State{SchemaVersion: SchemaVersion, RunAt: t0}
 	for _, e := range cat.Entries() {

@@ -368,6 +368,61 @@ func TestFileAgeManyFailingGlobsAreCut(t *testing.T) {
 	}
 }
 
+// More broken patterns than maxPartialSubjects: the summary names the first
+// five and counts the rest.
+func TestFileAgeCausesAreCut(t *testing.T) {
+	g := make([]any, 0, 7)
+	for i := 0; i < 7; i++ {
+		g = append(g, fmt.Sprintf("/m%d/*", i))
+	}
+	o := execAge(ageProbe(t, map[string]any{"globs": g}), probestest.FakeFS{})
+	wantStatus(t, o, result.Error)
+	for i := 0; i < 5; i++ {
+		if !strings.Contains(o.Summary, fmt.Sprintf("/m%d/*", i)) {
+			t.Errorf("pattern %d is not named: %s", i, o.Summary)
+		}
+	}
+	if !strings.Contains(o.Summary, "and 2 more problems") {
+		t.Errorf("no count of the rest: %s", o.Summary)
+	}
+	for _, hidden := range []string{"/m5/*", "/m6/*"} {
+		if strings.Contains(o.Summary, hidden) {
+			t.Errorf("%s is named: %s", hidden, o.Summary)
+		}
+	}
+}
+
+// A backup that is written while the check runs is newer than the clock reading
+// at the start of the run. That is not a clock problem; only a time that is
+// ahead of a reading taken after the file was examined is.
+func TestFileAgeFileWrittenDuringTheRun(t *testing.T) {
+	run := func(mtime time.Time) probes.Outcome {
+		readings := 0
+		env := &probes.Env{
+			Runner: fake.New(nil),
+			FS:     probestest.FakeFS{Times: map[string]time.Time{"/home/deploy/backups/app-a.dump": mtime}},
+			Now: func() time.Time {
+				readings++
+				if readings == 1 {
+					return t0
+				}
+				return t0.Add(10 * time.Second)
+			},
+		}
+		return ageProbe(t, map[string]any{"globs": []any{backupGlob}}).Run(context.Background(), env)
+	}
+	t.Run("between the readings", func(t *testing.T) {
+		o := run(t0.Add(5 * time.Second))
+		wantStatus(t, o, result.Pass)
+		wantSummary(t, o, "0h00m old")
+	})
+	t.Run("ahead of both readings", func(t *testing.T) {
+		o := run(t0.Add(time.Minute))
+		wantStatus(t, o, result.Error)
+		wantSummary(t, o, "modification time in the future")
+	})
+}
+
 // The real file system: the directory check, the regular-file filter and the
 // glob work together as the check service sees them.
 func TestFileAgeOnTheHostFileSystem(t *testing.T) {
