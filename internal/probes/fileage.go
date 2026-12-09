@@ -191,7 +191,8 @@ func (a ageProbe) Run(ctx context.Context, env *Env) Outcome {
 			continue
 		}
 		judged++
-		age := now.Sub(mt)
+		// a file written after the start of the run is zero seconds old
+		age := max(now.Sub(mt), 0)
 		if oldestGlob == "" || age > oldest {
 			oldest, oldestGlob = age, g
 		}

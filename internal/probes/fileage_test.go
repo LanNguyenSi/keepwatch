@@ -396,30 +396,54 @@ func TestFileAgeCausesAreCut(t *testing.T) {
 // at the start of the run. That is not a clock problem; only a time that is
 // ahead of a reading taken after the file was examined is.
 func TestFileAgeFileWrittenDuringTheRun(t *testing.T) {
-	run := func(mtime time.Time) probes.Outcome {
-		readings := 0
+	// run reads the clock from readings: the first value is the start of the
+	// run, the next ones are taken after a file was examined.
+	run := func(times map[string]time.Time, readings ...time.Time) probes.Outcome {
+		n := 0
 		env := &probes.Env{
 			Runner: fake.New(nil),
-			FS:     probestest.FakeFS{Times: map[string]time.Time{"/home/deploy/backups/app-a.dump": mtime}},
+			FS:     probestest.FakeFS{Times: times},
 			Now: func() time.Time {
-				readings++
-				if readings == 1 {
-					return t0
-				}
-				return t0.Add(10 * time.Second)
+				r := readings[min(n, len(readings)-1)]
+				n++
+				return r
 			},
 		}
 		return ageProbe(t, map[string]any{"globs": []any{backupGlob}}).Run(context.Background(), env)
 	}
+	one := func(mtime time.Time) map[string]time.Time {
+		return map[string]time.Time{"/home/deploy/backups/app-a.dump": mtime}
+	}
 	t.Run("between the readings", func(t *testing.T) {
-		o := run(t0.Add(5 * time.Second))
+		o := run(one(t0.Add(5*time.Second)), t0, t0.Add(10*time.Second))
 		wantStatus(t, o, result.Pass)
 		wantSummary(t, o, "0h00m old")
 	})
 	t.Run("ahead of both readings", func(t *testing.T) {
-		o := run(t0.Add(time.Minute))
+		o := run(one(t0.Add(time.Minute)), t0, t0.Add(10*time.Second))
 		wantStatus(t, o, result.Error)
 		wantSummary(t, o, "modification time in the future")
+	})
+	// The clock can step backwards while the check runs. A file that is in the
+	// past of the start of the run is judged by its age, whatever the later
+	// reading says.
+	t.Run("clock steps back", func(t *testing.T) {
+		o := run(one(t0.Add(-30*time.Minute)), t0, t0.Add(-time.Hour))
+		wantStatus(t, o, result.Pass)
+		wantSummary(t, o, "0h30m old")
+	})
+	// A forward step of the clock lets a file that is ahead of the start of the
+	// run through. It is zero seconds old, never a negative age.
+	t.Run("clock steps forward", func(t *testing.T) {
+		o := run(map[string]time.Time{
+			"/home/deploy/backups/app-new.dump": t0.Add(24 * time.Hour),
+			"/home/deploy/backups/app-old.dump": t0.Add(-100 * time.Hour),
+		}, t0, t0.Add(48*time.Hour))
+		wantStatus(t, o, result.Pass)
+		wantSummary(t, o, "0h00m old")
+		if strings.Contains(o.Summary, "-24h") {
+			t.Errorf("a negative age is shown: %s", o.Summary)
+		}
 	})
 }
 
