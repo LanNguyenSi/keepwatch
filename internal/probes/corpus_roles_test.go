@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
@@ -254,6 +255,44 @@ func corpusRoles() []corpusRole {
 				c["Name"] = "/" + f + " name"
 				hostConfig(c)["Privileged"] = true
 			})
+		}},
+
+		// docker_health
+		{name: "docker_health ps that fails with a message", kind: "docker_health", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
+			r := newRunner().AddResult(dockerPs, execx.Result{ExitCode: 2, Stderr: []byte(f)})
+			return exec(healthProbe(t), r, probestest.FakeFS{})
+		}},
+		{name: "docker_health ps that cannot be run", kind: "docker_health", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			r := newRunner().AddError(dockerPs, errors.New("boom "+f))
+			return exec(healthProbe(t), r, probestest.FakeFS{})
+		}},
+		{name: "docker_health ps output that is no container id", kind: "docker_health", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
+			r := newRunner().AddResult(dockerPs, inline(f+"\n", 0))
+			return exec(healthProbe(t), r, probestest.FakeFS{})
+		}},
+		{name: "docker_health container with a name of its own", kind: "docker_health", status: result.Fail, run: func(t *testing.T, f string) probes.Outcome {
+			ids := idsN(1)
+			return healthRun(t, ids, healthDoc(ids, same("unhealthy"), func(_ int, c map[string]any) { c["Name"] = "/" + f + " name" }))
+		}},
+
+		// file_age
+		{name: "file_age newest file of a failing pattern", kind: "file_age", status: result.Fail, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Times: map[string]time.Time{"/b/" + f: t0.Add(-60 * time.Hour)}})
+		}},
+		{name: "file_age file with a time in the future", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Times: map[string]time.Time{"/b/" + f: t0.Add(time.Hour)}})
+		}},
+		{name: "file_age file that cannot be examined", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{
+				Times: map[string]time.Time{"/b/fixed": t0},
+				Errs:  map[string]error{"/b/fixed": errors.New("io " + f)},
+			})
+		}},
+		{name: "file_age directory that cannot be listed", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Errs: map[string]error{"/b": errors.New("denied " + f)}})
+		}},
+		{name: "file_age glob that fails", kind: "file_age", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return execAge(ageProbe(t, map[string]any{"globs": []any{"/b/*"}}), probestest.FakeFS{Dirs: []string{"/b"}, GlobErr: errors.New("boom " + f)})
 		}},
 
 		// authorized_keys

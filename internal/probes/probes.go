@@ -131,6 +131,8 @@ var kinds = func() map[string]Kind {
 		authorizedKeys{},
 		diskUsage{},
 		certExpiry{},
+		fileAge{},
+		dockerHealth{},
 	} {
 		m[k.Name()] = k
 	}

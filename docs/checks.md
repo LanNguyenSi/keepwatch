@@ -21,9 +21,11 @@ deviation: nothing failed, but something needs a look.
 | `firewall_default` | `nft -j list ruleset`, `iptables -V` and `-S INPUT`, `ip6tables -V` and `-S INPUT`; `ufw status verbose` for the explanation | none |
 | `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48) |
 | `docker_exposure` | `/etc/docker/daemon.json`, the running dockerd's command line, `docker ps` and `docker inspect` | none |
+| `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
 | `authorized_keys` | `sshd -T` (the shared run), `/etc/passwd`, and the users' authorized keys files | none (`authorized_keys.expected` is a top-level section) |
 | `disk_usage` | `/proc/self/mountinfo` and statfs on the mounts | `warn_percent` (80), `fail_percent` (90), `fstypes` (list) |
 | `cert_expiry` | certificate files | `paths` (list), `globs` (list, default Let's Encrypt), `warn_days` (30), `fail_days` (14) |
+| `file_age` | the modification time of the files that match each glob | `globs` (list, default none), `warn_hours` (26), `fail_hours` (50) |
 
 Names that reach a command line (unit, package and jail names) are checked
 against a strict pattern, and a leading `-` is always rejected.
@@ -128,6 +130,29 @@ exception matches the container name, so it also covers any new reason the same
 container gets later (for example a privileged container that was only
 host-networked when the exception was written).
 
+`docker_health` (catalog check `docker.health`) fails for every running container
+whose healthcheck reports `unhealthy`; the subject is the container name (a name
+with other than letters, digits, `_`, `.` and `-`, or longer than 128 characters, is
+replaced by `id:` and the first 12 characters of the container id, and the detail
+gives the name, as for `docker_exposure`). It lists the containers with `docker ps`
+and reads them with `docker inspect`, the same way as `docker_exposure`, and only
+reads: it never starts, stops or restarts a container. A container whose status is
+`starting` is not a failure (the check does not wait for the start period to end);
+the summary counts it. A container without a healthcheck (no `State.Health`, or the
+status `none`) cannot be judged and is counted in the summary; with no running
+container that has a healthcheck the check is `skipped`. Without the `docker`
+program it is `skipped` too. A daemon that does not answer, output that cannot be
+read (an entry without `State`, a health status that is none of `healthy`,
+`starting`, `unhealthy` and `none`) and more than 500 running containers (only the
+first 500 are examined) make the status `error`, with the unhealthy containers found
+so far kept as evidence. A container that stopped between `docker ps` and `docker
+inspect` is left out and counted in the summary. Like `file_age`, the check runs in
+the check service and in `keepwatch check` only: it needs `docker.sock`, and the
+watch service has no `AF_UNIX`. A fail reaches a person only when a notifier is
+configured. Limit: a container whose healthcheck was never defined, or that stopped
+answering without a healthcheck noticing, is not seen; the check reports what Docker
+itself judged.
+
 `authorized_keys` compares the SHA256 fingerprints of the keys in each user's
 authorized keys files with the top-level `authorized_keys.expected` section
 (user name to a list of `SHA256:...` fingerprints, as `ssh-keygen -lf` prints
@@ -206,6 +231,57 @@ is an `error` with the reason. A link in a directory that a user can write to is
 refused although it names a root-owned certificate. A listed path that does not exist is an `error`;
 with no file found at all the check is `skipped`.
 
+`file_age` (catalog check `backups.freshness`) reports how old the newest file is
+that matches each of `globs`, absolute `filepath.Glob` patterns such as
+`/var/backups/app-*.dump`, one per set of files. It reads no content and runs no
+program: the pattern is expanded and every match is looked at with `lstat`.
+Symbolic links, directories and other non-regular files do not count, so a link
+to a fresh file cannot stand in for a backup. Per glob the newest regular file
+decides: an age of `fail_hours` or more is a `fail`, of `warn_hours` or more a
+`warn` (`warn_hours` must not exceed `fail_hours`), anything younger a `pass`.
+The subject of an evidence item is the glob, the detail names the newest file,
+its modification time and its age. The status of the check is the worst of its
+globs. No glob configured means `skipped`: the catalog enables every check, and a
+host without backups has nothing to report. Once a glob is configured the check
+never passes on silence; each of these is an `error` for that glob:
+
+- the directory the pattern starts in (the part before the first path element with a
+  wildcard, or the parent directory of a pattern without one) does not exist or
+  cannot be listed;
+- no regular file matches;
+- a match has a modification time in the future, also after a second reading of
+  the clock (a backup that is still being written is not one; a future time
+  would hide every older file);
+- more than 20000 entries match (a pattern that is too broad).
+
+An `error` keeps the failing globs found next to it as evidence, as
+`cert_expiry` does. A pattern may be listed once only; at most 50 globs are
+allowed. Because the check service runs with `PrivateTmp=yes`, a pattern below
+`/tmp` or `/var/tmp` sees the service's own empty directories, not the host's.
+The service's `ProtectHome=read-only` still lets it look at files below `/home`,
+which is where the backups of a user's application usually are; a pattern may
+name them. No age says whether the backup is usable, only that something was
+written recently: the content is never read. An example for the nightly
+PostgreSQL dumps of deploy-panel, which land in `~/deploy-panel-backups` as
+`deploy-panel-<YYYYMMDD_HHMMSS>.dump`:
+
+```yaml
+checks:
+  backups.freshness:
+    params:
+      globs:
+        - "/home/<user>/deploy-panel-backups/deploy-panel-*.dump"
+      warn_hours: 26
+      fail_hours: 50
+```
+
+A fail or an error reaches a person only when a notifier is configured
+(`notify.ntfy`, see [Running](running.md)); without one it shows in
+`keepwatch check` and its report only. The check runs in the
+check service and in `keepwatch check` only: the watch service is not given it.
+Its unit has no `AF_UNIX` and no capability on purpose, and an age check needs
+the file system, not the journal, so there is nothing for the watcher to do.
+
 At most 100 evidence items come back from a check, sorted by subject; when
 there are more, the last item is a marker "(N more not shown)" and the summary
 says "and N more". The marker keeps an exception for the shown items from
@@ -219,7 +295,7 @@ catalog's parameters key by key: a key set in the configuration replaces
 the catalog value as a whole. For the list parameters that means the
 configured list replaces the catalog default (`allow` and `aliases` of
 `sshd_effective`, `protos` of `listeners`, `fstypes` of `disk_usage`, `paths`
-and `globs` of `cert_expiry`); it never extends it. As for any
+and `globs` of `cert_expiry`, `globs` of `file_age`); it never extends it. As for any
 list in the configuration, lists set in `conf.d` drop-ins are appended to the
 main file's list before the checks see them, so a drop-in can widen an
 `allow`. The listener allowlist is the top-level `listeners.allow` section,

@@ -40,6 +40,12 @@ type ModTimer interface {
 	ModTime(path string) (time.Time, error)
 }
 
+// DirChecker is an FS that can tell whether a directory exists and can be
+// listed. Glob cannot: it reports a directory it cannot read as "no match".
+type DirChecker interface {
+	CheckDir(path string) error
+}
+
 // TrustedReader is an FS that can read a file the caller may not own, by
 // following symbolic links, as long as nobody but the trusted owners can
 // change anything on the way. It returns the content and the resolved path.
@@ -74,6 +80,13 @@ func (e *Env) modTime(path string) (time.Time, error) {
 		return m.ModTime(path)
 	}
 	return time.Time{}, errNoCapability
+}
+
+func (e *Env) checkDir(path string) error {
+	if d, ok := e.FS.(DirChecker); ok {
+		return d.CheckDir(path)
+	}
+	return errNoCapability
 }
 
 func (e *Env) owner(path string) (uint32, error) {
@@ -179,6 +192,32 @@ func (OSFS) ModTime(path string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%w: %s is not a regular file", ErrUnsafe, path)
 	}
 	return fi.ModTime(), nil
+}
+
+// CheckDir implements DirChecker: nil when path is a directory (a symbolic link
+// to one counts) that can be opened and listed. It reads at most one entry.
+func (OSFS) CheckDir(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", path)
+	}
+	f, err := os.OpenFile(path, nonblockRead, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil {
+		return err
+	} else if !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", path)
+	}
+	if _, err := f.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
 }
 
 // Owner implements OwnerReader. It does not open the path.

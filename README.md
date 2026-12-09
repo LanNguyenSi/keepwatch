@@ -54,7 +54,7 @@ listed):
 
 ```text
 keepwatch check: host web-01, 2026-12-02T17:31:22Z
-18 checks: 1 pass, 3 fail, 2 warn, 0 error, 12 skipped, 0 excepted
+20 checks: 1 pass, 3 fail, 2 warn, 0 error, 14 skipped, 0 excepted
 fail-on medium, exit code 1
 state: baseline run, no changes are reported: no previous state (first run)
 
@@ -70,7 +70,7 @@ findings:
   ...
 
 passing (1): system.reboot_required
-skipped (12): services.fail2ban_active, services.unattended_upgrades_active, ssh.password_authentication, ssh.permit_root_login, ssh.keyboard_interactive_authentication, ssh.x11_forwarding, fail2ban.sshd_jail, network.listeners, network.firewall_default, docker.exposure, ssh.authorized_keys, certs.expiry
+skipped (14): services.fail2ban_active, services.unattended_upgrades_active, ssh.password_authentication, ssh.permit_root_login, ssh.keyboard_interactive_authentication, ssh.x11_forwarding, fail2ban.sshd_jail, network.listeners, network.firewall_default, docker.exposure, ssh.authorized_keys, certs.expiry, backups.freshness, docker.health
 ```
 
 Later runs list the changes since the previous run. With `--notify`, the

@@ -249,7 +249,7 @@ services, and why each is set:
 | `SuccessExitStatus=1` | exit 1 means the host has findings; that is news for the notification, not a failed unit. Exit 3 (keepwatch could not do its job) and 4 (delivery failed) still fail the unit, and `doctor` reports a failed last run |
 | `ProtectSystem=strict` | the whole file system is read-only for the service ... |
 | `ReadWritePaths=<state_dir>` | ... except the state directory, the only place keepwatch writes. The apt simulation of `updates.security_pending` runs with `Debug::NoLocking=true` and an in-memory package cache, so it needs no other writable path (checked under systemd) |
-| `ProtectHome=read-only` | not `yes`: the `authorized_keys` check reads `/home/*/.ssh` and `/root/.ssh`; read-only is as far as it can go |
+| `ProtectHome=read-only` | not `yes`: the `authorized_keys` check reads `/home/*/.ssh` and `/root/.ssh`, and `backups.freshness` looks at backup files below `/home`; read-only is as far as it can go |
 | `PrivateTmp=yes` | probes and the programs they start get their own `/tmp` |
 | `PrivateDevices=yes` | no access to real device nodes; no check needs any (the results are the same with it) |
 | `NoNewPrivileges=yes` | nothing the checks start can gain privileges through set-uid files |
