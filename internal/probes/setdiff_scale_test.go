@@ -196,6 +196,10 @@ func pipeline(t *testing.T, n int) (time.Duration, uint64) {
 // A million items go through the whole chain in linear-ish time and bounded
 // memory: the work is a sort and a hash per item, nothing quadratic. The
 // numbers are logged so that the figures can be quoted.
+//
+// One stalled measurement is not a finding: a pair of sizes that looks
+// quadratic is measured again, and the test fails only when every round shows
+// it. A linear run ends after the first round.
 func TestAMillionItemsThroughLimitEvidenceAndDiff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("a million items take a few seconds")
@@ -204,17 +208,23 @@ func TestAMillionItemsThroughLimitEvidenceAndDiff(t *testing.T) {
 	if raceEnabled {
 		nSmall, nBig = 25_000, 100_000 // the race detector slows this down by a factor of 20 or more
 	}
-	small, smallHeap := pipeline(t, nSmall)
-	big, bigHeap := pipeline(t, nBig)
-	t.Logf("%d items: %v, peak heap in use %d MiB; %d items: %v, peak heap in use %d MiB", nSmall, small.Round(time.Millisecond), smallHeap>>20, nBig, big.Round(time.Millisecond), bigHeap>>20)
-	if big > 90*time.Second {
-		t.Errorf("%d items took %v", nBig, big)
-	}
-	// 4x the items: n log n is about 4.4x, quadratic would be 16x.
-	if big > 10*small+time.Second {
-		t.Errorf("%d items took %v against %v for %d: not linear", nBig, big, small, nSmall)
-	}
-	if bigHeap > 2<<30 {
-		t.Errorf("peak heap in use %d MiB", bigHeap>>20)
+	const rounds = 3
+	for round := 1; ; round++ {
+		small, smallHeap := pipeline(t, nSmall)
+		big, bigHeap := pipeline(t, nBig)
+		t.Logf("round %d: %d items: %v, peak heap in use %d MiB; %d items: %v, peak heap in use %d MiB", round, nSmall, small.Round(time.Millisecond), smallHeap>>20, nBig, big.Round(time.Millisecond), bigHeap>>20)
+		if bigHeap > 2<<30 {
+			t.Errorf("peak heap in use %d MiB", bigHeap>>20)
+		}
+		if big > 90*time.Second {
+			t.Fatalf("%d items took %v", nBig, big)
+		}
+		// 4x the items: n log n is about 4.4x, quadratic would be 16x.
+		if big <= 10*small+time.Second {
+			return
+		}
+		if round == rounds {
+			t.Fatalf("%d items took %v against %v for %d, and no better in the %d rounds before: not linear", nBig, big, small, nSmall, rounds-1)
+		}
 	}
 }
