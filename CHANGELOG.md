@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Changed
+
+- With `watch.enabled: true`, `keepwatch install` (also with `--dry-run` and `--print`) refuses with exit 2 before it writes anything when `journalctl` cannot be found the way the watch service finds it. It names the cause and the remedy; `keepwatch doctor` already reported the same as a problem.
+
 ## [0.4.0] - 2026-12-09
 
 Two new check kinds for the check service: `file_age` reports when the newest

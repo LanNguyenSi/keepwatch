@@ -32,6 +32,10 @@ type hostOps struct {
 	loadConfig    func(path string) (*config.Config, error)
 	state         doctor.StateProber
 	resolver      doctor.Resolver
+	// searchDirs are the directories the execution layer searches for
+	// programs; empty means the real ones. install passes them to the
+	// resolver it builds for the journalctl check when resolver is nil.
+	searchDirs []string
 }
 
 // opsFor builds the host access of a command; a variable so that tests can
@@ -59,6 +63,9 @@ func (h hostOps) withDefaults(e env, programs []string) hostOps {
 	}
 	if h.state == nil {
 		h.state = doctor.OSStateProber
+	}
+	if len(h.searchDirs) == 0 {
+		h.searchDirs = filepath.SplitList(execx.SearchPath)
 	}
 	return h
 }
@@ -172,6 +179,19 @@ func runInstall(e env, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		printConfigErr(stderr, "install", err)
 		return ExitUsage
+	}
+	// Refuse before anything is written when the watcher is on but the watch
+	// daemon could not find journalctl the way it runs it: install, --dry-run
+	// and --print all reach this one call before they write or print, and it
+	// agrees with the programs row of doctor. Without the host's resolver the
+	// command builds the very one the watch daemon builds its streamer with,
+	// so install judges what the daemon itself would find.
+	res := h.resolver
+	if res == nil {
+		res = journalStreamer(execx.WithSearchDirs(h.searchDirs...))
+	}
+	if err := install.CheckWatchJournalctl(res, ci.watch); err != nil {
+		return installExit("install", err, stderr)
 	}
 	spec := install.Spec{Binary: exe, ConfigPath: path, StateDir: ci.stateDir, Notify: ci.notify, Interval: interval, Weekly: weekly, Watch: ci.watch}
 	opts := install.InstallOptions{Spec: spec, DryRun: dryRun, ConfigFound: ci.found, TokenFile: ci.tokenFile}

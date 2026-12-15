@@ -3,7 +3,7 @@ type: module
 title: execx, the only seam that starts a program
 description: The execution layer's contract as its callers must know it - fixed program table, its own pipe copies, the two incomplete-output signals, the process-group kill that no os/exec default gives, and the streaming sibling of Run for long-lived programs.
 tags: [execx, probes, sandbox]
-timestamp: 2026-12-09T12:50:31Z
+timestamp: 2026-12-15T13:22:36Z
 sources:
   - internal/execx/execx.go
   - internal/execx/real.go
@@ -135,7 +135,7 @@ than their own must treat the lines they got as a prefix, not as a complete
 log. Nothing in the engine or the probes streams: the check allowlist from
 `engine.Programs` is untouched. The one streamer is the watch daemon's, a
 separate runner whose whole allowlist is `journalctl`
-(`internal/cli/watch.go:19#"var watchPrograms"`), so a program joins a stream
+(`internal/cli/watch.go:20#"var watchPrograms"`), so a program joins a stream
 only by being named in the allowlist of the runner that streams it, and the
 daemon cannot start any program a check runs. The daemon treats what it got as a prefix and
 restarts the stream from its saved cursor, which is what makes the prefix rule

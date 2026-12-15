@@ -70,6 +70,14 @@ is left alone. When systemd cannot be asked about the service, `install` takes t
 step anyway. The last line of the output says which of the two states the
 service is in.
 
+With `watch.enabled: true`, `install` first looks for `journalctl` (the one program
+the watch service runs) through the execution layer, the way the watch service
+resolves it, before it writes anything: when it is not installed, or the
+execution layer refuses it, `install` refuses (exit 2, nothing written, the same
+with `--dry-run` and `--print`) with the reason and the remedy (`doctor` reports
+the same as a problem). With `watch.enabled` false it is not looked for: the
+scheduled runs never run `journalctl`.
+
 With `watch.enabled: true`, `install` then checks the result of the start, because
 `systemctl enable --now` and `restart` exit 0 for a unit that fails a moment later,
 and for a unit that the start limit stopped (see [The watch

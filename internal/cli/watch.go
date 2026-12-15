@@ -8,6 +8,7 @@ import (
 
 	"github.com/LanNguyenSi/keepwatch/internal/config"
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
+	"github.com/LanNguyenSi/keepwatch/internal/install"
 	"github.com/LanNguyenSi/keepwatch/internal/lockfile"
 	"github.com/LanNguyenSi/keepwatch/internal/notify"
 	"github.com/LanNguyenSi/keepwatch/internal/redact"
@@ -15,8 +16,8 @@ import (
 )
 
 // watchPrograms is the whole allowlist of the watch daemon: it runs
-// journalctl and nothing else, whatever the checks of `check` run.
-var watchPrograms = []string{"journalctl"}
+// journalctl and nothing else, the name taken from install.WatchPrograms.
+var watchPrograms = install.WatchPrograms
 
 // journalStreamer is the streamer of the real command; tests pass options.
 func journalStreamer(opts ...execx.Option) *execx.Real {

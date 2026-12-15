@@ -22,12 +22,12 @@ import (
 // docs/install.md, with the doctor table.
 const watchRestartsWarn = 5
 
-// journalProgram is the one program the watch daemon runs.
-const journalProgram = "journalctl"
+// journalProgram is the one program the watch daemon runs (install holds it).
+const journalProgram = install.JournalProgram
 
 // daemonResolver is the resolver the watch daemon is built with: journalctl is
 // its whole allowlist. A variable so that a test can fix what the host has.
-var daemonResolver = func() Resolver { return execx.NewReal([]string{journalProgram}) }
+var daemonResolver = func() Resolver { return execx.NewReal(install.WatchPrograms) }
 
 // journalctl reports whether the watch daemon can find journalctl, which is
 // the only program it runs, the way it will: through the execution layer.
