@@ -8,6 +8,14 @@ report.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+Two fixes around the watch service. It no longer stays down after a death by
+SIGHUP or SIGPIPE, which systemd counts as a clean end, and `install` refuses
+when the watcher is on and `journalctl` cannot be found, instead of starting a
+service that fails. Run `keepwatch install` once after the upgrade: an
+installed unit file changes only then.
+
 ### Changed
 
 - With `watch.enabled: true`, `keepwatch install` (also with `--dry-run` and `--print`) refuses with exit 2 before it writes anything when `journalctl` cannot be found the way the watch service finds it. It names the cause and the remedy; `keepwatch doctor` already reported the same as a problem.
@@ -378,7 +386,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.1.0...v0.2.0
