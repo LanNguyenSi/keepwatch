@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,6 +31,11 @@ type hostRig struct {
 	cfgErr   error
 	resolver map[string]error
 	state    doctor.StateStatus
+	// production leaves hostOps.resolver nil, so the command builds the
+	// resolver the watch daemon builds its streamer with, searching only
+	// searchDirs (an executable journalctl there is found).
+	production bool
+	searchDirs []string
 	// cfgs and cfgErrs are the configurations by path; a path in neither
 	// loads cfg (or fails with cfgErr).
 	cfgs    map[string]*config.Config
@@ -64,11 +70,15 @@ func newHost(t *testing.T) *hostRig {
 	h.fs.AddDir("/run/sshd", 0o755, 0)
 	old := opsFor
 	opsFor = func(env) hostOps {
-		return hostOps{
+		o := hostOps{
 			fs: h.fs, runner: h.sd.Runner, geteuid: func() int { return h.uid }, exe: func() (string, error) { return h.exe, nil },
 			loadConfig: h.load,
 			state:      func(string) doctor.StateStatus { return h.state }, resolver: missingResolver(h.resolver),
 		}
+		if h.production {
+			o.resolver, o.searchDirs = nil, h.searchDirs
+		}
+		return o
 	}
 	t.Cleanup(func() { opsFor = old })
 	return h
@@ -294,9 +304,13 @@ func TestInstallFollowsWatchEnabled(t *testing.T) {
 // cannot be resolved the way the watch daemon resolves it, as the programs row
 // of doctor already reports: install, --dry-run and --print all exit 2, write
 // and print nothing, and name the cause and the remedy. With watch.enabled
-// false journalctl is not looked for and install behaves as before. Every
-// combination of the two inputs runs in each of the three modes, through the
-// command line.
+// false journalctl is not looked for and install succeeds. Every combination
+// of the two inputs runs in each of the three modes, through the command line.
+// The production rows keep hostOps.resolver nil, so the command builds the
+// resolver the watch daemon builds its streamer with, over one temporary
+// directory (the way TestWatchStreamerAllowsOnlyJournalctl makes one): with no
+// journalctl in it install refuses, with an executable journalctl in it it
+// succeeds.
 func TestInstallRefusesWhenTheWatcherCannotFindJournalctl(t *testing.T) {
 	notFound := fmt.Errorf("%w: journalctl", execx.ErrNotFound)
 	refused := fmt.Errorf("%w: journalctl (resolves to /tmp/journalctl)", execx.ErrNotAllowed)
@@ -305,11 +319,20 @@ func TestInstallRefusesWhenTheWatcherCannotFindJournalctl(t *testing.T) {
 		watch   bool
 		resolve error
 		want    string // a refusal names this; "" means install must succeed
+		remedy  string // the remedy names this too
+		// production leaves the rig's resolver nil and gives the command
+		// one temporary search directory; journalctl puts an executable
+		// journalctl into it.
+		production bool
+		journalctl bool
 	}{
-		{"not found", true, notFound, "journalctl is not installed"},
-		{"refused by the execution layer", true, refused, "the execution layer refuses journalctl"},
-		{"watch off, journalctl not found", false, notFound, ""},
-		{"watch off, journalctl refused", false, refused, ""},
+		{"not found", true, notFound, "journalctl is not installed", "package systemd", false, false},
+		{"refused by the execution layer", true, refused, "the execution layer refuses journalctl", "the real file in /usr/sbin, /usr/bin, /sbin or /bin", false, false},
+		{"watch off, journalctl not found", false, notFound, "", "", false, false},
+		{"watch off, journalctl refused", false, refused, "", "", false, false},
+		{"production resolver, no journalctl in the search directory", true, nil, "journalctl is not installed", "package systemd", true, false},
+		{"production resolver, journalctl in the search directory", true, nil, "", "", true, true},
+		{"watch off, production resolver, no journalctl in the search directory", false, nil, "", "", true, false},
 	}
 	modes := [][]string{{"install"}, {"install", "--dry-run"}, {"install", "--print"}}
 	for _, c := range cases {
@@ -318,18 +341,28 @@ func TestInstallRefusesWhenTheWatcherCannotFindJournalctl(t *testing.T) {
 			h.withConfigFile()
 			h.cfg.Watch.Enabled = c.watch
 			h.resolver["journalctl"] = c.resolve
+			if c.production {
+				h.production = true
+				bin := t.TempDir()
+				if c.journalctl {
+					if err := os.WriteFile(filepath.Join(bin, "journalctl"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				h.searchDirs = []string{bin}
+			}
 			code, stdout, stderr := runCmd(args...)
 			if c.want == "" {
 				if code != ExitOK {
-					t.Errorf("%s %v: exit = %d stderr = %q, want success: journalctl is not looked for with the watcher off", c.name, args, code, stderr)
+					t.Errorf("%s %v: exit = %d stderr = %q, want success", c.name, args, code, stderr)
 				}
 				continue
 			}
 			if code != ExitUsage || stdout != "" {
 				t.Errorf("%s %v: exit = %d stdout = %q, want 2 with no stdout", c.name, args, code, stdout)
 			}
-			if !strings.Contains(stderr, c.want) || !strings.Contains(stderr, "watch.enabled to false") {
-				t.Errorf("%s %v: stderr = %q, want the cause %q and the remedy", c.name, args, stderr, c.want)
+			if !strings.Contains(stderr, c.want) || !strings.Contains(stderr, c.remedy) || !strings.Contains(stderr, "watch.enabled to false") {
+				t.Errorf("%s %v: stderr = %q, want the cause %q, the remedy %q and the way out through watch.enabled", c.name, args, stderr, c.want, c.remedy)
 			}
 			if len(h.fs.Log) != 0 || len(h.sd.Runner.Calls) != 0 {
 				t.Errorf("%s %v: a refused install did something: %v %v", c.name, args, h.fs.Log, h.sd.Runner.Calls)
@@ -805,6 +838,9 @@ func TestDefaultHostAccessIsTheRealOne(t *testing.T) {
 	}
 	if h.geteuid == nil || h.exe == nil || h.loadConfig == nil || h.state == nil {
 		t.Error("a default is missing")
+	}
+	if got := strings.Join(h.searchDirs, ":"); got != execx.SearchPath {
+		t.Errorf("searchDirs = %v, want the real ones %q", h.searchDirs, execx.SearchPath)
 	}
 	if h.geteuid() != os.Geteuid() {
 		t.Errorf("geteuid = %d", h.geteuid())

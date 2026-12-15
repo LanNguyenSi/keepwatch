@@ -51,10 +51,10 @@ adjacent ones stop short.
   nor the placement walk (`internal/install/trustedpath.go:36#"POSIX ACLs and file capabilities are not examined"`)
   reads ACLs, file capabilities or the mount table, so a POSIX ACL or a
   writable bind mount over a checked directory passes
-  (`docs/install.md:183#"bind mounts over a checked directory"`).
+  (`docs/install.md:182#"bind mounts over a checked directory"`).
 - **Trust is a photograph.** The placement walk says who can change a path
   now; it notices no later change, and a failing unit tells nobody until
-  `doctor` or the next run looks   (`docs/install.md:185#"does not notice a change later"`).
+  `doctor` or the next run looks   (`docs/install.md:184#"does not notice a change later"`).
   The watch daemon stretches the photograph over a much longer process
   lifetime: it opens `state_dir` once, through the checks of `securefile`, and
   its incident store, audit log, cursor and login baseline go through that one
@@ -201,7 +201,7 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:499#"judged by its existence"`,
+  (`docs/install.md:498#"judged by its existence"`,
   `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are

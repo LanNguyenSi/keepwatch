@@ -76,8 +76,7 @@ resolves it, before it writes anything: when it is not installed, or the
 execution layer refuses it, `install` refuses (exit 2, nothing written, the same
 with `--dry-run` and `--print`) with the reason and the remedy (`doctor` reports
 the same as a problem). With `watch.enabled` false it is not looked for: the
-scheduled runs never run `journalctl`, so install behaves as it did before the
-watch service existed.
+scheduled runs never run `journalctl`.
 
 With `watch.enabled: true`, `install` then checks the result of the start, because
 `systemctl enable --now` and `restart` exit 0 for a unit that fails a moment later,

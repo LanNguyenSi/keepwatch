@@ -102,11 +102,11 @@ type fileAction struct {
 }
 
 // Preflight is everything install decides before it needs root or systemd,
-// and it only looks: the grammar of the values (Render), the presence of the
-// configuration file, and the placement of every path the services depend on
-// (CheckPlacement over Manifest). It returns the unit files to write. Install
-// starts with it, and "install --print" is this and nothing more, so a unit
-// file that is printed is one that install would write.
+// and it only looks: the grammar of the values (Render), presence of the
+// configuration file, placement of every path the services depend on
+// (CheckPlacement over Manifest). The caller runs CheckWatchJournalctl first.
+// It returns the unit files to write; install starts with this, and "install
+// --print" is this and nothing more: a printed unit is one install writes.
 func Preflight(fsys FS, o InstallOptions) ([]File, error) {
 	files, err := Render(o.Spec)
 	if err != nil {
