@@ -410,7 +410,7 @@ fi
 # watch service with systemd-run as its program.
 sed -e 's#^ExecStart=.*#ExecStart=/usr/bin/systemd-run --wait -q /usr/bin/touch /etc/kwescaped#' \
   -e 's#^Description=.*#Description=keepwatch watch sandbox escape probe#' \
-  -e 's#^Type=simple$#Type=oneshot#' -e 's#^Restart=on-failure$#Restart=no#' \
+  -e 's#^Type=simple$#Type=oneshot#' -e 's#^Restart=on-failure$#Restart=no#' -e '/^RestartForceExitStatus=/d' \
   "$units/$wunit" >"$units/kwescape.service"
 systemctl daemon-reload
 since=$(date '+%Y-%m-%d %H:%M:%S')
@@ -501,6 +501,37 @@ for sig in INT TERM; do
     watch_fail "after SIG$sig: $(prop ActiveState)/$(prop SubState), Result $(prop Result), status $(prop ExecMainStatus), daemon_stop $(records daemon_stop) (was $stops)"
   fi
 done
+
+# SIGHUP of the main process: systemd counts it as a clean end, which
+# Restart=on-failure alone leaves down; RestartForceExitStatus starts the
+# service again. SIGPIPE is not listed: systemd starts the service with it
+# ignored (IgnoreSIGPIPE=yes), so it changes nothing.
+# shellcheck disable=SC2329 # called through within
+restarted_after_signal() {
+  is ActiveState active && [ "$(prop MainPID)" != "$main" ] && [ "$(prop MainPID)" != 0 ] &&
+    [ "$(prop NRestarts)" -eq $((restarts + 1)) ]
+}
+fresh_start || true
+main=$(prop MainPID)
+restarts=$(prop NRestarts)
+kill -HUP "$main"
+if within 30 restarted_after_signal; then
+  watch_ok "SIGHUP of the main process is restarted, with a new MainPID and NRestarts one higher"
+else
+  watch_fail "after SIGHUP: $(prop ActiveState)/$(prop SubState), Result $(prop Result), MainPID $(prop MainPID) (was $main), NRestarts $(prop NRestarts) (was $restarts)"
+fi
+within 10 have_child || true
+main=$(prop MainPID)
+restarts=$(prop NRestarts)
+kill -PIPE "$main"
+sleep 15
+if is ActiveState active && [ "$(prop MainPID)" = "$main" ] && [ "$(prop NRestarts)" = "$restarts" ] && have_child; then
+  watch_ok "SIGPIPE of the main process changes nothing: same MainPID, same NRestarts, still active"
+else
+  watch_fail "after SIGPIPE: $(prop ActiveState)/$(prop SubState), Result $(prop Result), MainPID $(prop MainPID) (was $main), NRestarts $(prop NRestarts) (was $restarts)"
+fi
+# The next case needs the service stopped: a start of a running one does nothing.
+systemctl stop "$wunit"
 
 # A start that always fails (watch.enabled false: exit 3) ends in the failed
 # state through the start limit, and stays there until reset-failed. systemd

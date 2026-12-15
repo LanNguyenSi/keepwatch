@@ -12,6 +12,14 @@ report.
 
 - With `watch.enabled: true`, `keepwatch install` (also with `--dry-run` and `--print`) refuses with exit 2 before it writes anything when `journalctl` cannot be found the way the watch service finds it. It names the cause and the remedy; `keepwatch doctor` already reported the same as a problem.
 
+### Fixed
+
+- The watch service unit now sets `RestartForceExitStatus=SIGHUP`. systemd
+  counts a death by SIGHUP as a clean end, so with `Restart=on-failure` alone
+  the watcher stayed down with `Result=success` after it. Run `keepwatch
+  install` once after the upgrade so that the unit file is rewritten; until
+  then the old unit stays in place.
+
 ## [0.4.0] - 2026-12-09
 
 Two new check kinds for the check service: `file_age` reports when the newest

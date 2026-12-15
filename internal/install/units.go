@@ -469,7 +469,12 @@ StartLimitBurst=` + watchStartBurst + `
 	// watchProcess: how the watch service is started again and what it may do.
 	watchProcess = `# A crash starts it again after a pause; a clean exit or "systemctl stop" ends
 # it. There is no SuccessExitStatus: any exit status but 0 is a failure.
+# systemd counts a death by SIGHUP as a clean end, which the restart policy
+# above leaves down; the watcher must not stay down after it, so SIGHUP starts
+# it again as well. SIGPIPE is not listed: systemd starts services with it
+# ignored, so it cannot end the watcher.
 Restart=on-failure
+RestartForceExitStatus=SIGHUP
 RestartSec=` + watchRestartSec + `
 # The watcher runs as root but needs no capability: it reads what the file
 # modes give the owner and changes nothing outside state_dir. Empty drops all.
