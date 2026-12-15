@@ -4,7 +4,7 @@
 
 ## 2026-12-15
 
-- 2026-12-15T13:42:20Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` after the watch service unit gained `RestartForceExitStatus=SIGHUP`. None of them says what a signal does to the watcher, and the sandbox options and placement rules did not change. Only citation lines moved.
+- 2026-12-15T14:33:55Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` after the watch service unit gained `RestartForceExitStatus=SIGHUP SIGPIPE`. None of them says what a signal does to the watcher, and the sandbox options and placement rules did not change. Only citation lines moved. `invariant-audit-chain.md`, `invariant-single-transformation.md`, `module-watch.md` and `overview-run.md` were re-stamped with them: they cite `docs/running.md`, where one sentence on the restart policy changed.
 
 - 2026-12-15T13:22:36Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md`, `limit-known-limits.md`, `module-execx.md` and `module-watch.md` after `install` learned to refuse when the watcher is on and `journalctl` cannot be found. The daemon's allowlist is still `journalctl` alone, its name now comes from `internal/install`; unit contents, placement rules and the order of locking and assembling did not change. Only citation lines moved.
 
