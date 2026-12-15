@@ -3,7 +3,7 @@ type: invariant
 title: One list, one rule for where the scheduled run's paths may lie
 description: install and doctor share a single manifest of paths and a single placement check, and two tests pin the sandbox table that check uses to both the unit hardening and a measured real sandbox.
 tags: [install, doctor, sandbox, systemd, invariants]
-timestamp: 2026-12-15T13:22:36Z
+timestamp: 2026-12-15T14:33:55Z
 sources:
   - internal/install/placement.go
   - internal/install/trustedpath.go
@@ -83,7 +83,7 @@ watch service, which shares the sandbox lines except its own `ProtectHome` and
 `RestrictAddressFamilies` lines) in
 both directions (an option that hides paths needs an
 entry, an entry needs an option that is actually set)
-(`internal/install/units_test.go:593#"func TestSandboxPathsFollowTheHardening"`,
+(`internal/install/units_test.go:594#"func TestSandboxPathsFollowTheHardening"`,
 `internal/install/units.go:454#"serviceHardening = "`), and
 `TestSandboxPathsFollowTheMeasuredSandbox` binds it to what a real sandbox
 was measured to hide in `test/systemd/`, also both directions

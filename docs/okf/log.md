@@ -4,6 +4,8 @@
 
 ## 2026-12-15
 
+- 2026-12-15T14:33:55Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` after the watch service unit gained `RestartForceExitStatus=SIGHUP SIGPIPE`. None of them says what a signal does to the watcher, and the sandbox options and placement rules did not change. Only citation lines moved. `invariant-audit-chain.md`, `invariant-single-transformation.md`, `module-watch.md` and `overview-run.md` were re-stamped with them: they cite `docs/running.md`, where one sentence on the restart policy changed.
+
 - 2026-12-15T13:22:36Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md`, `limit-known-limits.md`, `module-execx.md` and `module-watch.md` after `install` learned to refuse when the watcher is on and `journalctl` cannot be found. The daemon's allowlist is still `journalctl` alone, its name now comes from `internal/install`; unit contents, placement rules and the order of locking and assembling did not change. Only citation lines moved.
 
 - 2026-12-15T10:49:04Z, okf-staleness workflow re-synced from the okf-kit 0.29.0 template, so text a pull request controls (file names, messages) reaches the job summary and the annotations only escaped; the pin moved from okf-kit@0.21.0 to okf-kit@0.29.0. The newer SHA pins of both actions and `persist-credentials: false` are kept. Measured on this bundle before the change with `okf-kit check --json --require-anchors docs/okf`: at okf-kit@0.21.0, 0 errors, 0 warnings, 0 notices (exit 0); at okf-kit@0.29.0, 0 errors, 0 warnings, 0 notices (exit 0). No error is new.

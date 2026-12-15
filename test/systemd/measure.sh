@@ -410,7 +410,7 @@ fi
 # watch service with systemd-run as its program.
 sed -e 's#^ExecStart=.*#ExecStart=/usr/bin/systemd-run --wait -q /usr/bin/touch /etc/kwescaped#' \
   -e 's#^Description=.*#Description=keepwatch watch sandbox escape probe#' \
-  -e 's#^Type=simple$#Type=oneshot#' -e 's#^Restart=on-failure$#Restart=no#' \
+  -e 's#^Type=simple$#Type=oneshot#' -e 's#^Restart=on-failure$#Restart=no#' -e '/^RestartForceExitStatus=/d' \
   "$units/$wunit" >"$units/kwescape.service"
 systemctl daemon-reload
 since=$(date '+%Y-%m-%d %H:%M:%S')
@@ -501,6 +501,62 @@ for sig in INT TERM; do
     watch_fail "after SIG$sig: $(prop ActiveState)/$(prop SubState), Result $(prop Result), status $(prop ExecMainStatus), daemon_stop $(records daemon_stop) (was $stops)"
   fi
 done
+
+# SIGHUP and SIGPIPE: systemd counts a death by either as a clean end, which
+# Restart=on-failure alone leaves down; RestartForceExitStatus starts the
+# service again. A SIGPIPE sent from outside is dropped by Go, so the watcher
+# dies of SIGPIPE the way it does in production: it writes to a broken stderr.
+# That needs journald stopped and started with its sockets (the stream to the
+# old journald is dead) and a daemon error that makes it write: journalctl
+# moved away and its child killed.
+# shellcheck disable=SC2329 # called through within
+restarted_after_signal() {
+  is ActiveState active && [ "$(prop MainPID)" != "$main" ] && [ "$(prop MainPID)" != 0 ] &&
+    [ "$(prop NRestarts)" -eq $((restarts + 1)) ]
+}
+fresh_start || true
+main=$(prop MainPID)
+restarts=$(prop NRestarts)
+kill -HUP "$main"
+if within 30 restarted_after_signal; then
+  watch_ok "SIGHUP of the main process is restarted, with a new MainPID and NRestarts one higher"
+else
+  watch_fail "after SIGHUP: $(prop ActiveState)/$(prop SubState), Result $(prop Result), MainPID $(prop MainPID) (was $main), NRestarts $(prop NRestarts) (was $restarts)"
+fi
+# Start from a running watcher, whatever the SIGHUP case left.
+fresh_start || true
+main=$(prop MainPID)
+restarts=$(prop NRestarts)
+jc=$(command -v journalctl)
+journald_sockets="systemd-journald.socket systemd-journald-dev-log.socket systemd-journald-audit.socket"
+# shellcheck disable=SC2086 # the unit names are separate words
+systemctl stop $journald_sockets systemd-journald.service 2>/dev/null || true
+# shellcheck disable=SC2086
+systemctl start $journald_sockets systemd-journald.service 2>/dev/null || true
+child=$(journal_child)
+mv "$jc" "$jc.kwaway" || true
+[ -n "$child" ] && kill -KILL "$child" || true
+# shellcheck disable=SC2329 # called through within
+waits_to_restart() { [ "$(prop SubState)" = auto-restart ]; }
+died=0
+if within 40 waits_to_restart; then
+  died=1
+  endcode=$(prop ExecMainCode)
+  endstatus=$(prop ExecMainStatus)
+fi
+# Put journalctl back at once, whatever happened.
+[ -e "$jc.kwaway" ] && mv "$jc.kwaway" "$jc"
+echo "  broken stderr: ExecMainCode ${endcode:-none}, ExecMainStatus ${endstatus:-none}" >>"$out/log.txt"
+# CLD_KILLED is 2 (systemd 249 prints the number, later versions the name); exit
+# 1 would restart without the option, so it must be signal 13.
+if [ "$died" = 1 ] && { [ "$endcode" = 2 ] || [ "$endcode" = killed ]; } && [ "$endstatus" = 13 ] &&
+  within 40 restarted_after_signal && within 10 have_child; then
+  watch_ok "SIGPIPE from a write to a broken stderr is restarted, with a new MainPID and NRestarts one higher"
+else
+  watch_fail "after a write to a broken stderr: $(prop ActiveState)/$(prop SubState), Result $(prop Result), end code ${endcode:-none} status ${endstatus:-none}, MainPID $(prop MainPID) (was $main), NRestarts $(prop NRestarts) (was $restarts)"
+fi
+# The next case needs the service stopped: a start of a running one does nothing.
+systemctl stop "$wunit"
 
 # A start that always fails (watch.enabled false: exit 3) ends in the failed
 # state through the start limit, and stays there until reset-failed. systemd

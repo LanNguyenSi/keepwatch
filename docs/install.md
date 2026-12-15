@@ -308,6 +308,7 @@ are about the file system); what differs, and why:
 |---|---|
 | `Type=simple` | a service that stays up; systemd counts it as started once it is forked, so there is no `TimeoutStartSec` |
 | `Restart=on-failure`, `RestartSec=10s` | a crash, or an exit with any status but 0, starts it again after 10 seconds. A clean exit (SIGTERM or SIGINT, exit 0) and `systemctl stop` end it; there is no `SuccessExitStatus` |
+| `RestartForceExitStatus=SIGHUP SIGPIPE` | systemd counts a death by SIGHUP or SIGPIPE as a clean end (`Result=success`), which `Restart=on-failure` does not start again, so the watcher would stay down. Both start it again after 10 seconds as well. The watcher dies of SIGPIPE when it writes to a broken stdout or stderr, for example when journald was stopped and started and the daemon then stops on an error and says so on stderr; Go drops a SIGPIPE sent from outside. SIGTERM and SIGINT are not listed: they are the clean stops |
 | `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`) | with a restart every 10 seconds the default limit (5 starts in 10 seconds) is never reached, and a start that always fails (an invalid configuration, a `state_dir` it cannot use) would loop for ever. The sixth start within 300 seconds is refused, which leaves the unit failed instead |
 | `CapabilityBoundingSet=` (empty) | the watcher reads the journal through `journalctl` and writes only below `state_dir`; it needs no capability. As root without capabilities it reads what the file modes give the owner root, and nothing of other users that their modes keep from it |
 | `ProtectHome=read-only` | the watcher reads nothing below `/home` or `/root` (the login rule knows keys from `authorized_keys.expected` in the configuration, not from the key files). `yes` would still be wrong: `install` places the binary, the configuration and `state_dir` by one rule for every service, which allows them below `/home` and `/root`, and `yes` would hide them from the watch service alone, which would then fail to start |
@@ -325,17 +326,26 @@ restart cases below.
 
 What systemd does when the watcher ends:
 
-- A crash (an exit status other than 0, or killed by a signal other than SIGHUP,
-  SIGINT, SIGTERM and SIGPIPE, which systemd counts as a clean end): started again
-  after 10 seconds.
+- A crash (an exit status other than 0, or killed by a signal other than SIGINT
+  and SIGTERM): started again after 10 seconds. SIGHUP and SIGPIPE count as a
+  clean end for systemd (`Result=success`) but are listed in
+  `RestartForceExitStatus`, so they start it again as well.
 - `journalctl` ends or is killed: the watcher starts it again itself, from the saved
   cursor, and the service stays up. Only when `journalctl` keeps ending without
   progress does the watcher stop with exit 1, and systemd starts it again.
 - SIGTERM or SIGINT to the main process, or `systemctl stop`: exit 0, not started
   again.
-- SIGHUP or SIGPIPE to the main process ends the watcher too, and systemd shows
-  the end as a success and does not start it again: after such a signal the watcher
-  stays down until someone starts it.
+- SIGHUP to the main process ends the watcher, and systemd starts it again after
+  10 seconds (`RestartForceExitStatus`; the end shows as `Result=success`, and
+  `NRestarts` counts the restart). A SIGHUP that arrives while the watcher shuts
+  down after SIGTERM restarts it too; `systemctl stop` is the reliable stop. A unit
+  file written by an earlier version lacks the option: run `keepwatch install` once
+  after the upgrade to rewrite it.
+- A SIGPIPE sent to the main process from outside changes nothing: Go drops it. A
+  write to a broken stdout or stderr ends the watcher by SIGPIPE (it happens when
+  journald was stopped and started and the daemon then stops on an error and says
+  so on stderr); systemd shows the end as a success, and the option starts it
+  again after 10 seconds.
 - A start that always fails: the unit is started once and restarted four times
   after 10 seconds each; a sixth start within 300 seconds is refused by the start
   limit (`StartLimitBurst=5`, `StartLimitIntervalSec=300`), and the unit is `failed`

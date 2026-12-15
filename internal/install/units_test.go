@@ -108,7 +108,7 @@ func TestRenderWatch(t *testing.T) {
 	}
 	d := lines(defaultSpec())
 	for _, want := range []string{
-		"Type=simple", "Restart=on-failure", "RestartSec=" + watchRestartSec,
+		"Type=simple", "Restart=on-failure", "RestartForceExitStatus=SIGHUP SIGPIPE", "RestartSec=" + watchRestartSec,
 		"CapabilityBoundingSet=", "NoNewPrivileges=yes", "ReadWritePaths=/var/lib/keepwatch",
 		"MemoryMax=" + watchMemoryMax, "MemorySwapMax=0", "Environment=GOMEMLIMIT=" + watchGoMemLimit, "CPUQuota=" + watchCPUQuota,
 		"StartLimitIntervalSec=300", "StartLimitBurst=5",
@@ -501,12 +501,13 @@ var hardeningClasses = map[string]optionClass{
 	"TimeoutStartSec":         {"", false, "a time limit"},
 
 	// The watch service.
-	"Restart":               {"on-failure", false, "when systemd starts the service again, no path"},
-	"RestartSec":            {"", false, "a time limit"},
-	"StartLimitIntervalSec": {"", false, "a time limit; with StartLimitBurst it lets a start that always fails end in the failed state, which RestartSec=10s and the default limit never would"},
-	"StartLimitBurst":       {"", false, "a count of starts, no path"},
-	"MemorySwapMax":         {"0", false, "a resource limit: no swap, so MemoryMax is a real ceiling; no path"},
-	"CapabilityBoundingSet": {"", false, "the capabilities of the service, no path; it hides nothing from root, which reads what the file modes give the owner (an empty value is pinned by TestRenderWatch)"},
+	"Restart":                {"on-failure", false, "when systemd starts the service again, no path"},
+	"RestartForceExitStatus": {"", false, "which exits and signals start the service again, no path"},
+	"RestartSec":             {"", false, "a time limit"},
+	"StartLimitIntervalSec":  {"", false, "a time limit; with StartLimitBurst it lets a start that always fails end in the failed state, which RestartSec=10s and the default limit never would"},
+	"StartLimitBurst":        {"", false, "a count of starts, no path"},
+	"MemorySwapMax":          {"0", false, "a resource limit: no swap, so MemoryMax is a real ceiling; no path"},
+	"CapabilityBoundingSet":  {"", false, "the capabilities of the service, no path; it hides nothing from root, which reads what the file modes give the owner (an empty value is pinned by TestRenderWatch)"},
 }
 
 // couplingErrors checks the hardening text against the table of hidden paths

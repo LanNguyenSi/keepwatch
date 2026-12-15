@@ -469,7 +469,13 @@ StartLimitBurst=` + watchStartBurst + `
 	// watchProcess: how the watch service is started again and what it may do.
 	watchProcess = `# A crash starts it again after a pause; a clean exit or "systemctl stop" ends
 # it. There is no SuccessExitStatus: any exit status but 0 is a failure.
+# systemd counts a death by SIGHUP or SIGPIPE as a clean end, which the restart
+# policy above leaves down. The watcher dies of SIGPIPE when it writes to a
+# broken stdout or stderr (journald was stopped and started, then the daemon
+# stops on an error and says so on stderr); Go drops a SIGPIPE sent from
+# outside. It must not stay down after either, so both start it again.
 Restart=on-failure
+RestartForceExitStatus=SIGHUP SIGPIPE
 RestartSec=` + watchRestartSec + `
 # The watcher runs as root but needs no capability: it reads what the file
 # modes give the owner and changes nothing outside state_dir. Empty drops all.

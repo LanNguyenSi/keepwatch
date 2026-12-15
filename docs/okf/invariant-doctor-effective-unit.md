@@ -3,7 +3,7 @@ type: invariant
 title: doctor judges the unit systemd runs, not the file install wrote
 description: The file-equals-rendering comparison plus four properties asked of systemd per service, and the classification rule that tells a hostile drop-in from a host-wide one.
 tags: [doctor, systemd, units, invariants]
-timestamp: 2026-12-15T13:22:36Z
+timestamp: 2026-12-15T14:33:55Z
 sources:
   - internal/doctor/doctor.go
   - internal/doctor/watch.go
@@ -22,14 +22,14 @@ contains alone.
 from the values the file itself holds (program, `--config`, `--notify`,
 `ReadWritePaths`) and compares line by line
 (`internal/doctor/doctor.go:861#"RenderInstalled(u.name, u.content)"`,
-`internal/install/units.go:664#"func FirstDifference"`), naming the first
+`internal/install/units.go:670#"func FirstDifference"`), naming the first
 difference. Re-rendering from the file's own values, rather than from the
 configuration, is what keeps a hand-edited option visible: `Inspect` reads
 only the last `ExecStart` and a few values, so without this comparison a
 second `ExecStart` line (which a oneshot service also runs) or an added
 option would pass every other check
 (`internal/doctor/doctor.go:858#"a second ExecStart line"`,
-`internal/install/units.go:598#"func Inspect"`).
+`internal/install/units.go:604#"func Inspect"`).
 
 **Systemd gets the last word.** For the check and the report service, when
 the file exists, `doctor` asks `systemctl show` for eight properties at once
