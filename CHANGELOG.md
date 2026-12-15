@@ -14,11 +14,12 @@ report.
 
 ### Fixed
 
-- The watch service unit now sets `RestartForceExitStatus=SIGHUP`. systemd
-  counts a death by SIGHUP as a clean end, so with `Restart=on-failure` alone
-  the watcher stayed down with `Result=success` after it. Run `keepwatch
-  install` once after the upgrade so that the unit file is rewritten; until
-  then the old unit stays in place.
+- The watch service unit now sets `RestartForceExitStatus=SIGHUP SIGPIPE`.
+  systemd counts a death by either signal as a clean end, so with
+  `Restart=on-failure` alone the watcher stayed down with `Result=success`
+  after it. The watcher dies of SIGPIPE when it writes to a broken stdout or
+  stderr. Run `keepwatch install` once after the upgrade so that the unit file
+  is rewritten; until then the old unit stays in place.
 
 ## [0.4.0] - 2026-12-09
 

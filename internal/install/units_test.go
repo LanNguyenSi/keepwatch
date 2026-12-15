@@ -108,7 +108,7 @@ func TestRenderWatch(t *testing.T) {
 	}
 	d := lines(defaultSpec())
 	for _, want := range []string{
-		"Type=simple", "Restart=on-failure", "RestartForceExitStatus=SIGHUP", "RestartSec=" + watchRestartSec,
+		"Type=simple", "Restart=on-failure", "RestartForceExitStatus=SIGHUP SIGPIPE", "RestartSec=" + watchRestartSec,
 		"CapabilityBoundingSet=", "NoNewPrivileges=yes", "ReadWritePaths=/var/lib/keepwatch",
 		"MemoryMax=" + watchMemoryMax, "MemorySwapMax=0", "Environment=GOMEMLIMIT=" + watchGoMemLimit, "CPUQuota=" + watchCPUQuota,
 		"StartLimitIntervalSec=300", "StartLimitBurst=5",

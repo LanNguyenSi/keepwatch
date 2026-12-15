@@ -385,7 +385,9 @@ another `keepwatch watch` holds the lock of `state_dir` or when the daemon stopp
 an error (the journal could not be followed again, the audit log is full), and 3 when
 the configuration, `state_dir`, a file in it or the audit log cannot be used (also
 `watch.enabled: false`, and `--notify` without `notify.ntfy`). Only exit 0 is a clean
-stop, so `Restart=on-failure` starts it again after a failure and after nothing else.
+stop, so `Restart=on-failure` starts it again after a failure, and
+`RestartForceExitStatus=SIGHUP SIGPIPE` after a death by one of those two signals
+as well, which systemd would count as a clean end.
 
 ### What it reads and writes
 

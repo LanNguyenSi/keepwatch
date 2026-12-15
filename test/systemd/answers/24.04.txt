@@ -72,7 +72,7 @@ ok   watch: after the new journalctl failed logins still open an ssh_brute_force
 ok   watch: SIGINT of the main process ends it with exit 0 and daemon_stop, not restarted
 ok   watch: SIGTERM of the main process ends it with exit 0 and daemon_stop, not restarted
 ok   watch: SIGHUP of the main process is restarted, with a new MainPID and NRestarts one higher
-ok   watch: SIGPIPE of the main process changes nothing: same MainPID, same NRestarts, still active
+ok   watch: SIGPIPE from a write to a broken stderr is restarted, with a new MainPID and NRestarts one higher
 ok   watch: a start that always fails reaches failed through the start limit after five starts
 ok   watch: start is refused while the start limit is hit
 ok   watch: install after the start limit reports the watch service as running
