@@ -58,8 +58,8 @@ store.
 **The lock keeps a second daemon out, and nothing else.** `runWatch` takes the
 lock of `state_dir` before it assembles the daemon, because assembling opens
 the audit log and repairs a torn end of it, which a second instance must never
-do (`internal/cli/watch.go:103#"lockfile.Acquire(cfg.StateDir)"`,
-`internal/cli/watch.go:122#"assembleWatch(cfg, cfg.StateDir"`). The lock is an
+do (`internal/cli/watch.go:104#"lockfile.Acquire(cfg.StateDir)"`,
+`internal/cli/watch.go:123#"assembleWatch(cfg, cfg.StateDir"`). The lock is an
 exclusive `flock` on `watch.lock`, and `internal/lockfile` states the limit
 itself: `check` and the timer services stay unlocked
 (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`). A `check`

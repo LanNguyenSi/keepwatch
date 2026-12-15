@@ -173,6 +173,13 @@ func runInstall(e env, args []string, stdout, stderr io.Writer) int {
 		printConfigErr(stderr, "install", err)
 		return ExitUsage
 	}
+	// Refuse before anything is written when the watcher is on but the watch
+	// daemon could not find journalctl the way it runs it: install, --dry-run
+	// and --print all reach this one call before they write or print, and it
+	// agrees with the programs row of doctor.
+	if err := install.CheckWatchJournalctl(h.resolver, ci.watch); err != nil {
+		return installExit("install", err, stderr)
+	}
 	spec := install.Spec{Binary: exe, ConfigPath: path, StateDir: ci.stateDir, Notify: ci.notify, Interval: interval, Weekly: weekly, Watch: ci.watch}
 	opts := install.InstallOptions{Spec: spec, DryRun: dryRun, ConfigFound: ci.found, TokenFile: ci.tokenFile}
 

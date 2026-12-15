@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -286,6 +287,54 @@ func TestInstallFollowsWatchEnabled(t *testing.T) {
 	}
 	if code, stdout, _ := runCmd("uninstall"); code != ExitOK || h.fs.Exists(watch) || h.sd.Active[install.WatchService] || h.sd.Enabled[install.WatchService] {
 		t.Errorf("uninstall: exit = %d, the watch service is left behind\n%s", code, stdout)
+	}
+}
+
+// With watch.enabled true, install refuses before it writes when journalctl
+// cannot be resolved the way the watch daemon resolves it, as the programs row
+// of doctor already reports: install, --dry-run and --print all exit 2, write
+// and print nothing, and name the cause and the remedy. With watch.enabled
+// false journalctl is not looked for and install behaves as before. Every
+// combination of the two inputs runs in each of the three modes, through the
+// command line.
+func TestInstallRefusesWhenTheWatcherCannotFindJournalctl(t *testing.T) {
+	notFound := fmt.Errorf("%w: journalctl", execx.ErrNotFound)
+	refused := fmt.Errorf("%w: journalctl (resolves to /tmp/journalctl)", execx.ErrNotAllowed)
+	cases := []struct {
+		name    string
+		watch   bool
+		resolve error
+		want    string // a refusal names this; "" means install must succeed
+	}{
+		{"not found", true, notFound, "journalctl is not installed"},
+		{"refused by the execution layer", true, refused, "the execution layer refuses journalctl"},
+		{"watch off, journalctl not found", false, notFound, ""},
+		{"watch off, journalctl refused", false, refused, ""},
+	}
+	modes := [][]string{{"install"}, {"install", "--dry-run"}, {"install", "--print"}}
+	for _, c := range cases {
+		for _, args := range modes {
+			h := newHost(t)
+			h.withConfigFile()
+			h.cfg.Watch.Enabled = c.watch
+			h.resolver["journalctl"] = c.resolve
+			code, stdout, stderr := runCmd(args...)
+			if c.want == "" {
+				if code != ExitOK {
+					t.Errorf("%s %v: exit = %d stderr = %q, want success: journalctl is not looked for with the watcher off", c.name, args, code, stderr)
+				}
+				continue
+			}
+			if code != ExitUsage || stdout != "" {
+				t.Errorf("%s %v: exit = %d stdout = %q, want 2 with no stdout", c.name, args, code, stdout)
+			}
+			if !strings.Contains(stderr, c.want) || !strings.Contains(stderr, "watch.enabled to false") {
+				t.Errorf("%s %v: stderr = %q, want the cause %q and the remedy", c.name, args, stderr, c.want)
+			}
+			if len(h.fs.Log) != 0 || len(h.sd.Runner.Calls) != 0 {
+				t.Errorf("%s %v: a refused install did something: %v %v", c.name, args, h.fs.Log, h.sd.Runner.Calls)
+			}
+		}
 	}
 }
 
