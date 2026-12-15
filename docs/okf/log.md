@@ -2,6 +2,10 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+## 2026-12-15
+
+- 2026-12-15T10:49:04Z, okf-staleness workflow re-synced from the okf-kit 0.29.0 template, so text a pull request controls (file names, messages) reaches the job summary and the annotations only escaped; the pin moved from okf-kit@0.21.0 to okf-kit@0.29.0. The newer SHA pins of both actions and `persist-credentials: false` are kept. Measured on this bundle before the change with `okf-kit check --json --require-anchors docs/okf`: at okf-kit@0.21.0, 0 errors, 0 warnings, 0 notices (exit 0); at okf-kit@0.29.0, 0 errors, 0 warnings, 0 notices (exit 0). No error is new.
+
 ## 2026-12-09
 
 - 2026-12-09T15:12:48Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` after the v0.4.0 release commit: `docs/install.md` changed only in the version of the example archive (0.3.0 to 0.4.0), and none of the three docs states that version. Only timestamps changed.
