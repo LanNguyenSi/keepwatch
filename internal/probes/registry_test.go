@@ -14,7 +14,7 @@ import (
 
 func TestRegistry(t *testing.T) {
 	want := []string{
-		"authorized_keys", "cert_expiry", "disk_usage", "docker_exposure", "docker_health", "fail2ban_jail", "file_age", "firewall_default", "listeners",
+		"authorized_keys", "cert_expiry", "disk_usage", "docker_exposure", "docker_health", "fail2ban_jail", "failed_units", "file_age", "firewall_default", "listeners",
 		"package_installed", "reboot_required", "security_updates", "service_active", "sshd_effective",
 	}
 	if got := probes.Names(); !eq(got, want) {
@@ -46,6 +46,9 @@ func TestPrograms(t *testing.T) {
 	}
 	if want := []string{"apt-cache", "apt-get", "docker", "ip6tables", "iptables", "nft", "sshd", "ufw"}; !eq(got, sorted(want)) {
 		t.Fatalf("Programs = %v", got)
+	}
+	if got, err := probes.Programs("failed_units"); err != nil || !eq(got, []string{"systemctl"}) {
+		t.Fatalf("Programs(failed_units) = %v, %v", got, err)
 	}
 	if got, err := probes.Programs(); err != nil || len(got) != 0 {
 		t.Fatalf("Programs() = %v, %v", got, err)

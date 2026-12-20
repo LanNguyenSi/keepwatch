@@ -162,6 +162,65 @@ else
   fail=1
 fi
 
+# --- 2b. The installed service names a failed unit ----------------------------
+#
+# A oneshot service that ends in /bin/false is a failed unit. The installed
+# check service, run with all its hardening, has to name it, so systemctl
+# reaches systemd from inside that sandbox on this release; after
+# systemctl reset-failed it must not name it as a finding any more. The output
+# of each run is what the service wrote to the journal.
+failed_unit=kwfailed.service
+cat >"$units/$failed_unit" <<'EOF'
+[Unit]
+Description=keepwatch harness: a unit that fails
+
+[Service]
+Type=oneshot
+ExecStart=/bin/false
+EOF
+systemctl daemon-reload
+systemctl start "$failed_unit" 2>/dev/null || true
+# check_output runs the installed check service and prints what that run wrote.
+check_output() {
+  local cursor after=()
+  journalctl --sync
+  cursor=$(journalctl -u keepwatch-check.service -n 0 --show-cursor --no-pager | sed -n 's/^-- cursor: //p')
+  [ -z "$cursor" ] || after=(--after-cursor="$cursor")
+  systemctl start keepwatch-check.service || true
+  journalctl --sync
+  journalctl -u keepwatch-check.service "${after[@]}" -o cat --no-pager
+}
+# lists_unit TEXT: whether the findings of a report name the failed unit.
+lists_unit() { grep -Eq '^      - kwfailed\.service' <<<"$1"; }
+check_fails() { grep -Eq '^  \[FAIL\] system\.failed_units ' <<<"$1"; }
+check_errors() { grep -Eq '^  \[ERROR\] system\.failed_units ' <<<"$1"; }
+
+if [ "$(systemctl is-failed "$failed_unit" || true)" != failed ]; then
+  echo "FAIL the unit of the harness is not failed: $(systemctl is-failed "$failed_unit" || true)" >>"$out/product.txt"
+  fail=1
+else
+  first=$(check_output)
+  if lists_unit "$first" && check_fails "$first" && ! check_errors "$first"; then
+    echo "ok   the installed check service names a failed unit" >>"$out/product.txt"
+  else
+    echo "FAIL the installed check service does not name a failed unit:" >>"$out/product.txt"
+    printf '%s\n' "$first" >>"$out/log.txt"
+    fail=1
+  fi
+  systemctl reset-failed "$failed_unit"
+  second=$(check_output)
+  if ! lists_unit "$second" && ! check_errors "$second"; then
+    echo "ok   the installed check service does not name a unit that was reset" >>"$out/product.txt"
+  else
+    echo "FAIL the installed check service names a unit that was reset, or the check is an error:" >>"$out/product.txt"
+    printf '%s\n' "$second" >>"$out/log.txt"
+    fail=1
+  fi
+fi
+rm -f "$units/$failed_unit"
+systemctl daemon-reload
+systemctl reset-failed "$failed_unit" 2>/dev/null || true
+
 # --- 3. The questions to keepwatch --------------------------------------------
 #
 # For every directory of the measurement: does keepwatch refuse a path below it,

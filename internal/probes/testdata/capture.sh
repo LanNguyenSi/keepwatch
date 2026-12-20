@@ -11,9 +11,11 @@
 # with /sbin/init as PID 1 (privileged).
 #
 # KW_SECTIONS selects what to capture: a comma separated list of base,
-# firewall, apt, aptrepo, aptphased, aptphasing, keys, keycases, certs, disk, docker (default: all). The last six
-# sections (except aptphasing, which runs in the systemd containers) run in the
-# plain containers, which need the extra packages ufw,
+# firewall, apt, aptrepo, aptphased, aptphasing, keys, keycases, certs, disk,
+# docker, failedunits (default: all). Of the last seven sections, aptphasing
+# and failedunits run in the systemd containers (failedunits takes one command
+# in the plain ones too) and the others run in the plain containers, which need
+# the extra packages ufw,
 # nftables, iptables, apt, openssh-client, openssl, e2fsprogs, util-linux
 # (setpriv), docker.io and curl; the docker section starts its own dockerd
 # there (storage driver vfs, so it works inside a container) and leaves the
@@ -138,6 +140,58 @@ for v in 2204 2404; do
   # ---- needrestart ---------------------------------------------------
   cap "$plain" $d needrestart_kernel needrestart -b -k -r l
   cap "$sd" $d needrestart_kernel_in_container needrestart -b -k -r l
+done
+
+# ---- failedunits: the listing of failed units --------------------------------
+# The one command of the failed_units kind. The units made to fail are these,
+# and TestFailedUnitsFromCapturedListings holds the same names as its oracle:
+#   kwfail.service                                 an ordinary failed service
+#   kw\x2dfail.service                             a name with an escape
+#   -dash.service                                  a name that starts with "-"
+#   kwlongname-0123456789-...-0123456789.service   a name longer than 80
+#                                                  characters, with a description
+#                                                  of 200 characters
+#   kwgone.service                                 failed, its unit file removed
+#                                                  afterwards
+#   kwsock.socket, kwmnt.mount                     units that are not services
+# -.mount, the root mount, cannot be made to fail, so the name that starts with
+# "-" is a service. failed_none: no unit failed; failed_one: kwfail.service
+# only; failed_several: all of them. no_systemd: the plain container, where
+# systemctl cannot reach systemd. KW_SECTIONS=failedunits captures only these.
+failedunits_defs='long=kwlongname-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789-0123456789.service; '
+for v in 2204 2404; do
+  want failedunits || continue
+  eval "plain=\${KW_PLAIN_$v:-} sd=\${KW_SYSTEMD_$v:-}"
+  d=ubuntu$v
+  listfailed=(systemctl --system list-units --all --state=failed --no-pager --output=json)
+  if [ -n "$plain" ]; then
+    cap "$plain" $d systemctl_list_failed_no_systemd "${listfailed[@]}"
+  fi
+  [ -n "$sd" ] || continue
+  ex "$sd" "$failedunits_defs"'cd /etc/systemd/system
+    printf "[Unit]\nDescription=Kw fail one\n[Service]\nExecStart=/bin/false\n" > kwfail.service
+    printf "[Unit]\nDescription=Kw fail with escape\n[Service]\nExecStart=/bin/false\n" > '\''kw\x2dfail.service'\''
+    printf "[Service]\nExecStart=/bin/false\n" > ./-dash.service
+    printf "[Unit]\nDescription=Long name %s\n[Service]\nExecStart=/bin/false\n" "$(printf "d%.0s" $(seq 1 200))" > "$long"
+    printf "[Unit]\nDescription=Gone soon\n[Service]\nExecStart=/bin/false\n" > kwgone.service
+    printf "[Socket]\nListenStream=/proc/kw/sock\n" > kwsock.socket
+    printf "[Service]\nExecStart=/bin/true\n" > kwsock.service
+    mkdir -p /kwmnt
+    printf "[Mount]\nWhat=tmpfs\nWhere=/kwmnt\nType=tmpfs\nOptions=bogusopt=1\n" > kwmnt.mount
+    systemctl daemon-reload; systemctl reset-failed'
+  cap "$sd" $d systemctl_list_failed_none "${listfailed[@]}"
+  ex "$sd" 'systemctl start kwfail.service || true; sleep 1'
+  cap "$sd" $d systemctl_list_failed_one "${listfailed[@]}"
+  ex "$sd" "$failedunits_defs"'cd /etc/systemd/system
+    for u in '\''kw\x2dfail.service'\'' ./-dash.service "$long" kwgone.service kwsock.socket kwmnt.mount; do
+      systemctl start -- "${u#./}" || true
+    done
+    rm kwgone.service; systemctl daemon-reload; sleep 1'
+  cap "$sd" $d systemctl_list_failed_several "${listfailed[@]}"
+  ex "$sd" "$failedunits_defs"'cd /etc/systemd/system
+    systemctl stop kwmnt.mount kwsock.socket || true
+    rm -f kwfail.service '\''kw\x2dfail.service'\'' ./-dash.service "$long" kwgone.service kwsock.socket kwsock.service kwmnt.mount
+    rmdir /kwmnt; systemctl daemon-reload; systemctl reset-failed'
 done
 
 # ---- sections added for the second group of kinds ---------------------------

@@ -9,8 +9,8 @@
           "excepted": 0,
           "fail": 0,
           "pass": 10,
-          "skipped": 9,
-          "total": 20,
+          "skipped": 10,
+          "total": 21,
           "warn": 1
         },
         "exit_code": 0,
@@ -183,6 +183,14 @@
             "severity": "high",
             "status": "skipped",
             "summary": "program \"docker\" is not installed, check skipped"
+          },
+          {
+            "check_id": "system.failed_units",
+            "evidence": [],
+            "kind": "failed_units",
+            "severity": "medium",
+            "status": "skipped",
+            "summary": "program \"systemctl\" is not installed, check skipped"
           }
         ],
         "schema_version": 2,
@@ -207,8 +215,8 @@
           "excepted": 0,
           "fail": 0,
           "pass": 10,
-          "skipped": 9,
-          "total": 20,
+          "skipped": 10,
+          "total": 21,
           "warn": 1
         },
         "exit_code": 0,
@@ -381,6 +389,14 @@
             "severity": "high",
             "status": "skipped",
             "summary": "program \"docker\" is not installed, check skipped"
+          },
+          {
+            "check_id": "system.failed_units",
+            "evidence": [],
+            "kind": "failed_units",
+            "severity": "medium",
+            "status": "skipped",
+            "summary": "program \"systemctl\" is not installed, check skipped"
           }
         ],
         "schema_version": 2,
