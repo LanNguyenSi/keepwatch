@@ -1,0 +1,222 @@
+{
+  "questions": [
+    {
+      "id": "QN-1",
+      "target": "AC-3",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "The first unit fails on a host where nothing was failed before. Must the message of `check --notify` name the unit? Today such a message holds only the check id and \"now failing (was pass)\"; the unit is named in the report, and in the message only when the check was already failing.",
+      "options": [
+        {
+          "label": "name-for-this-check",
+          "consequence": "when the new check starts to fail (from any other status, or as a new check after the upgrade), its line in the message also names the failed units that no exception covers: up to three, then \"and N more\"; messages about other checks stay as they are"
+        },
+        {
+          "label": "name-for-all-checks",
+          "consequence": "the same for every check that starts to fail, so the messages about the existing checks change as well"
+        },
+        {
+          "label": "id-only",
+          "consequence": "the message code stays as it is: the message says that the check fails now, and the operator looks up the unit in the report"
+        }
+      ],
+      "recommended": "name-for-this-check",
+      "recommended_reason": "the first failure on a healthy host is the usual case, and without the name the message does not say what failed; the other checks are outside the request",
+      "evidence": "L4-487444da78c1 says each failed unit is named and check --notify tells about it, which can be read either way; internal/render/notice.go changeLine adds a subject only for item changes, and internal/cli/notify_test.go pins the line without one; three names is the limit findingLine uses for a first run"
+    },
+    {
+      "id": "QN-2",
+      "target": "AC-5",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "How does the next run show that a unit is no longer failed? Today the wording depends on what is left: \"item gone\" with the unit name while other units are still failed, \"fixed (was failing)\" for the check without a unit name when none is failed, and \"fail -> excepted\" when only excepted units remain failed.",
+      "options": [
+        {
+          "label": "existing-wording",
+          "consequence": "nothing changes in the comparison: the three wordings above count as \"shown as fixed\""
+        },
+        {
+          "label": "fixed-per-unit",
+          "consequence": "for the new check every recovered unit gets a line that says \"fixed\" and names it, in all three cases; the comparison and the report get a rule for this check"
+        },
+        {
+          "label": "fixed-per-item-all-checks",
+          "consequence": "the same for every check, so reports about the existing checks change as well"
+        }
+      ],
+      "recommended": "existing-wording",
+      "recommended_reason": "the recovery is visible in all three cases, and it reads the same as for every other check",
+      "evidence": "L5-7eed6c03ca97 says the next run shows it as fixed; internal/diff/diff.go and changeText in internal/render/render.go give the three wordings; a recovery alone sends no message (docs/running.md)"
+    },
+    {
+      "id": "QN-3",
+      "target": "L2-e4da076dea3d",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "Which severity does the new check get? It applies to every failed unit alike and can be overridden in the configuration. A new failure is an alert at every severity.",
+      "options": [
+        {
+          "label": "low",
+          "consequence": "a failed unit alone leaves the exit code of `keepwatch check` at 0 with the default `--fail-on medium`"
+        },
+        {
+          "label": "medium",
+          "consequence": "a failed unit makes the exit code 1 by default; the message has priority 3"
+        },
+        {
+          "label": "high",
+          "consequence": "exit code 1 by default; the message has priority 4 and the alarm tag, also for a unit such as apt-news.service"
+        }
+      ],
+      "recommended": "medium",
+      "recommended_reason": "it is the severity of certs.expiry, the consequence the request names, and it counts toward the exit code by default",
+      "evidence": "the request names no severity; internal/catalog/catalog.yaml has certs.expiry at medium and docker.health at high; docs/running.md gives --fail-on medium as the default; internal/cli/notify_test.go pins priority 3 for medium and 4 for high"
+    },
+    {
+      "id": "QN-4",
+      "target": "AC-1",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "Are only the units of the system manager meant, or also failed units of users' own systemd managers (`systemctl --user`)?",
+      "options": [
+        {
+          "label": "system-only",
+          "consequence": "a failed unit that runs in a user's own manager is not reported, and docs/checks.md says so"
+        },
+        {
+          "label": "system-and-users",
+          "consequence": "the check also asks the manager of every user who has one running; it needs access to each of them from the sandbox of the check service, and a subject that also names the user"
+        }
+      ],
+      "recommended": "system-only",
+      "recommended_reason": "keepwatch asks only the system manager today, and the request gives no example of a user's unit",
+      "evidence": "L3-13fb3ab1526c says \"systemd units\" and does not mention user managers; internal/probes/service.go asks the system manager only"
+    },
+    {
+      "id": "QN-5",
+      "target": "L6-9bb3e84c35d5",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "Under which id does the new check appear? The id is written in exceptions and under `checks:` in the configuration and is shown in reports and messages, so it stays once released. The kind is named `failed_units` with each option.",
+      "options": [
+        {
+          "label": "system.failed_units",
+          "consequence": "stands beside system.reboot_required"
+        },
+        {
+          "label": "services.failed_units",
+          "consequence": "stands beside services.fail2ban_active, although mounts, timers and other units that are not services are reported too"
+        }
+      ],
+      "recommended": "system.failed_units",
+      "recommended_reason": "the check covers units of every type, not only services",
+      "evidence": "the request names no id; internal/catalog/catalog.yaml says ids are dotted and stable, and has both the system. and the services. group"
+    },
+    {
+      "id": "QN-6",
+      "target": "AC-12",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "QN-1 says that the message names up to three subjects and then \"and N more\". What does N count when a check has more than 100 failing subjects, of which the report lists 99? Example: 150 failing subjects, no exception.",
+      "options": [
+        {
+          "label": "whole-list",
+          "consequence": "\"and 147 more\": every failing subject that no listed exception covers; the first-run message keeps counting the listed ones only (\"and 96 more\" for the same check)"
+        },
+        {
+          "label": "whole-list-everywhere",
+          "consequence": "\"and 147 more\", and the first-run message changes to the same count"
+        },
+        {
+          "label": "listed-only",
+          "consequence": "\"and 96 more\", as in the first-run message today; the message gives a smaller number than the summary in the report"
+        }
+      ],
+      "recommended": "whole-list",
+      "recommended_reason": "a number that is too small misleads exactly when much is broken, and the first-run message is outside what QN-1 decided",
+      "evidence": "the repository does both: findingLine in internal/render/notice.go counts the listed items for the first-run message, and the weekly report counts the whole set (TestDigestCappedCheckCountsTheWholeSet in internal/render/notice_test.go); neither the request nor the answer to QN-1 says which"
+    },
+    {
+      "id": "QN-7",
+      "target": "AC-8",
+      "class": "blind-spot",
+      "blocking": true,
+      "question": "systemctl exits with 0, lists no failed unit and writes a text to stderr, for example a warning. Does that count as \"no unit is failed\"?",
+      "options": [
+        {
+          "label": "error-when-empty",
+          "consequence": "the check is error for an empty listing with a text on stderr; when units are listed they are reported as fail and the text is ignored"
+        },
+        {
+          "label": "error-always",
+          "consequence": "any text on stderr makes the check error, also when failed units are listed; a harmless warning then hides their names from the message"
+        },
+        {
+          "label": "ignore-stderr",
+          "consequence": "the check passes; a text on stderr is ignored whenever the exit status is 0"
+        }
+      ],
+      "recommended": "error-when-empty",
+      "recommended_reason": "an empty listing is the one output that looks the same whether systemctl answered or not, and a wrong pass is the failure the request rules out",
+      "evidence": "L8-324b5cb064eb says the check must not pass when systemctl cannot answer, not what counts as no answer; internal/probes/probes.go allows a pass only for output that was fully understood, while the existing kinds do not look at stderr when the exit status is 0 (internal/probes/run.go, dockerlist.go); whether systemctl does this on either release is not recorded"
+    }
+  ],
+  "answers": [
+    {
+      "question": "QN-1",
+      "answer": "Yes, the message names the subjects also when a check turns to fail, for all checks, with a bounded number of names.",
+      "option": "name-for-all-checks",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T11:34:43Z"
+    },
+    {
+      "question": "QN-2",
+      "answer": "The existing wording (fixed, item gone) is enough and stays as it is.",
+      "option": "existing-wording",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T11:34:43Z"
+    },
+    {
+      "question": "QN-3",
+      "answer": "medium",
+      "option": "medium",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T11:34:44Z"
+    },
+    {
+      "question": "QN-4",
+      "answer": "Only the units of the system manager.",
+      "option": "system-only",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T11:34:44Z"
+    },
+    {
+      "question": "QN-5",
+      "answer": "system.failed_units",
+      "option": "system.failed_units",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T12:39:20Z"
+    },
+    {
+      "question": "QN-6",
+      "answer": "whole-list",
+      "option": "whole-list",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T12:41:51Z"
+    },
+    {
+      "question": "QN-7",
+      "answer": "error-when-empty",
+      "option": "error-when-empty",
+      "channel": "chat",
+      "author": "LanNguyenSi",
+      "time": "2026-12-20T12:47:28Z"
+    }
+  ]
+}

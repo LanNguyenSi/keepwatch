@@ -1,0 +1,1 @@
+{"schema_version":1,"phase":"baseline","producer":"local","time":"2026-12-20T12:49:05.826Z","commit":"43170b154ef11f8172bbc98f108601e002fa3761","dirty":false,"commands_digest":"57c1c915440fb10c3160eb7d63a1e7af93ae762c2f91187f9363a067c78ad51f","selector":"TestChangeNoticeContent","command":["go","test","-count=1","./...","-run","TestChangeNoticeContent"],"exit":0,"result":"pass"}
