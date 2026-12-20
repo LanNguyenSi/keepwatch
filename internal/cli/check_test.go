@@ -1035,7 +1035,9 @@ func TestCheckShowsThatAUnitRecovered(t *testing.T) {
 					}
 					for j, c := range s.changes {
 						g := v.Changes[j]
-						if g.Kind != c.kind || g.CheckID != "system.failed_units" || g.Subject != c.subject || g.From != c.from || g.To != c.to || g.Alert != c.alert {
+						// from and to say something for a change of status only
+						statusOK := c.kind != "status_change" || g.From == c.from && g.To == c.to
+						if g.Kind != c.kind || g.CheckID != "system.failed_units" || g.Subject != c.subject || !statusOK || g.Alert != c.alert {
 							t.Errorf("step %d, change %d: %+v, want %+v", i+1, j+1, g, c)
 						}
 					}

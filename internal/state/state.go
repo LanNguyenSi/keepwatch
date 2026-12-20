@@ -73,7 +73,7 @@ const FileName = "state.json"
 // most 720,000 bytes. Only the kinds that cap their evidence can have a set. Were
 // all but two checks of the base catalog capped and full, each with 99 display
 // items of the longest escaped subject, and file_age (at most 50 items) and
-// docker_health (at most 500) full, the state would be 15.6 MB, so 16 MiB holds
+// docker_health (at most 500) full, the state would be 16.4 MB, so 16 MiB holds
 // even that; a test builds that worst case and checks it against this constant.
 const MaxFileSize = 16 << 20
 
