@@ -469,23 +469,33 @@ func TestPendingUpdatesAreOneSignalPerCheck(t *testing.T) {
 		wantSeverity result.Severity
 	}{
 		{"new_failure names the first ten, then one more", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, pkgs(0, 11)...),
-			"u: 11 packages pending: n0, n1, n2, n3, n4, n5, n6, n7, n8, n9 and 1 more", result.High},
+			"u: 11 new packages pending: n0, n1, n2, n3, n4, n5, n6, n7, n8, n9 and 1 more", result.High},
 		{"exactly ten have no 'and more'", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, pkgs(0, 10)...),
-			"u: 10 packages pending: n0, n1, n2, n3, n4, n5, n6, n7, n8, n9", result.High},
+			"u: 10 new packages pending: n0, n1, n2, n3, n4, n5, n6, n7, n8, n9", result.High},
 		{"one package is singular", upd("u", result.Pass, result.Low), upd("u", result.Fail, result.Low, pkgs(0, 1)...),
-			"u: 1 package pending: n0", result.Low},
+			"u: 1 new package pending: n0", result.Low},
 		{"subject_new of a failing check", upd("u", result.Fail, result.Medium, pkgs(0, 2)...), upd("u", result.Fail, result.Medium, pkgs(0, 5)...),
-			"u: 5 packages pending: n0, n1, n2, n3, n4", result.Medium},
+			"u: 3 new packages pending: n2, n3, n4", result.Medium},
 		{"excepted items are neither counted nor named", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, excepted...),
-			"u: 2 packages pending: n0, n2", result.High},
+			"u: 2 new packages pending: n0, n2", result.High},
 		{"a stopped exception is a new package", upd("u", result.Fail, result.High, excepted...), upd("u", result.Fail, result.High, pkgs(0, 3)...),
-			"u: 3 packages pending: n0, n1, n2", result.High},
+			"u: 1 new package pending: n1", result.High},
 		{"names follow the order of the current run", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, reversed...),
-			"u: 3 packages pending: n9, n1, n5", result.High},
-		{"a cut list counts the unlisted ones (subject_new and hidden_new)", cutPrev, cutCur,
-			"u: 6 packages pending: n0, n1, n4 and 3 more", result.High},
-		{"set_changed counts the unlisted ones", hugePrev, hugeCur,
-			"u: 10002 packages pending: n0, n1, n2 and 9999 more", result.High},
+			"u: 3 new packages pending: n9, n1, n5", result.High},
+		{"a failing cut list counts the unlisted ones", upd("u", result.Pass, result.High), state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+			Items: pkgs(0, 2), Total: 5, Keys: keysOf(5), Digest: "d2"},
+			"u: 5 new packages pending: n0, n1 and 3 more", result.High},
+		{"one new package among eleven pending", upd("u", result.Fail, result.High, pkgs(0, 11)...), upd("u", result.Fail, result.High, pkgs(0, 12)...),
+			"u: 1 new package pending: n11", result.High},
+		{"more than ten new packages: ten names, then the rest", upd("u", result.Fail, result.High, pkgs(0, 1)...), upd("u", result.Fail, result.High, pkgs(0, 13)...),
+			"u: 12 new packages pending: n1, n10, n11, n12, n2, n3, n4, n5, n6, n7 and 2 more", result.High},
+		{"only unlisted new packages have no names", cutPrev, state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+			Items: pkgs(0, 2), Total: 6, Keys: keysOf(6), Digest: "d2"},
+			"u: 2 new packages pending", result.High},
+		{"subject_new next to hidden_new", cutPrev, cutCur,
+			"u: 2 new packages pending: n4 and 1 more", result.High},
+		{"set_changed gives the totals and no names", hugePrev, hugeCur,
+			"u: pending packages changed: 10001 before, 10002 now", result.High},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -502,7 +512,7 @@ func TestPendingUpdatesAreOneSignalPerCheck(t *testing.T) {
 
 	t.Run("a check that is new and failing", func(t *testing.T) {
 		g := polls(t, "", st(t0, chk("other", result.Pass, result.Low)), st(later, chk("other", result.Pass, result.Low), upd("u", result.Fail, result.High, pkgs(0, 2)...)))
-		if len(g) != 1 || g[0].Fingerprint != pendingFP("u") || g[0].Summary != "u: 2 packages pending: n0, n1" {
+		if len(g) != 1 || g[0].Fingerprint != pendingFP("u") || g[0].Summary != "u: 2 new packages pending: n0, n1" {
 			t.Fatalf("got %+v", g)
 		}
 	})
@@ -516,7 +526,7 @@ func TestPendingUpdatesAreOneSignalPerCheck(t *testing.T) {
 		if first[0].Fingerprint != second[0].Fingerprint {
 			t.Errorf("new_failure and a later subject_new differ: %s %s", first[0].Fingerprint, second[0].Fingerprint)
 		}
-		if second[0].Summary != "u: 6 packages pending: n3, n4, n5, n6, n7, n8" {
+		if second[0].Summary != "u: 6 new packages pending: n3, n4, n5, n6, n7, n8" {
 			t.Errorf("summary %q", second[0].Summary)
 		}
 	})
@@ -576,7 +586,7 @@ func TestPendingUpdatesLeaveOtherSignalsAlone(t *testing.T) {
 		}{
 			{event.FingerprintOf(RuleID, "a", "new_failure", ""), "a: new_failure"},
 			{event.FingerprintOf(RuleID, "u", "severity_change", ""), "u: severity_change"},
-			{pendingFP("u"), "u: 3 packages pending: n0, n1, n2"},
+			{pendingFP("u"), "u: 2 new packages pending: n1, n2"},
 			{event.FingerprintOf(RuleID, "z", "new_failure", ""), "z: new_failure"},
 		}
 		for i, w := range want {

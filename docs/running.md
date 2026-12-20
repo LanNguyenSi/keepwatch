@@ -480,14 +480,21 @@ daemon was down, or across a restart of the daemon, is not turned into an incide
 The pending packages of a `security_updates` check are one posture incident per
 check, whatever the package names are: its subject is the check id, and a later run
 with other new packages updates the same incident (count, last-seen time, title and
-summary). The summary says how many packages were pending in the last run that brought
-new ones, and names the first ten in the order of the report, then "and N more".
-Listed packages an exception covers are neither counted nor named; packages that a
-cut list does not show are counted. Three things follow:
+summary). The summary says what the last run with new packages brought, not what is
+pending in all: "3 new packages pending: a, b, c" (singular "1 new package pending:
+a"), the first ten names, then "and N more". When the check turns to `fail`, every
+failing package is new. After that, each new package is named, and new packages that
+a cut list does not name are counted without a name. For a list too long to compare
+item by item the number of new packages is not known: the summary then says that the
+pending packages changed and gives the totals before and after, and names none.
+Listed packages an exception covers are neither counted nor named; when the check
+turns to `fail`, packages that a cut list does not show are counted. Three things
+follow:
 
 - A run in which packages only disappear, or the check passes, gives no signal, so
-  the incident keeps its text and stays open until it is closed by hand or after 7
-  days without a signal. `keepwatch check` shows what is pending now.
+  the incident keeps its text, which says what the last run with new packages
+  brought, and stays open until it is closed by hand or after 7 days without a
+  signal. `keepwatch check` shows what is pending now.
 - An acked incident stays acked when new packages come. Close it after the updates
   are installed, and the next new package reopens it.
 - A check that goes to `error`, a changed severity and every other kind of check give

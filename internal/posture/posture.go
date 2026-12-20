@@ -90,16 +90,21 @@ const maxPendingNames = 10
 // every other Signal keeps its place. The caller has applied the minimum
 // severity already, so only changes that pass it are grouped.
 func signalsOf(changes []diff.Change, prev, cur *state.State, now time.Time) []event.Signal {
+	pending := map[string][]diff.Change{} // the pending changes of each check
+	for _, ch := range changes {
+		if pendingChange(ch) {
+			pending[ch.CheckID] = append(pending[ch.CheckID], ch)
+		}
+	}
 	var out []event.Signal
-	grouped := map[string]bool{} // ids of the checks that have their Signal
 	for _, ch := range changes {
 		if !pendingChange(ch) {
 			out = append(out, signalOf(ch, prev, cur, now))
 			continue
 		}
-		if !grouped[ch.CheckID] {
-			grouped[ch.CheckID] = true
-			out = append(out, pendingSignal(ch, cur, now))
+		if group := pending[ch.CheckID]; group != nil {
+			out = append(out, pendingSignal(group, cur, now))
+			delete(pending, ch.CheckID)
 		}
 	}
 	return out
@@ -123,56 +128,97 @@ func pendingChange(ch diff.Change) bool {
 	return false
 }
 
-// pendingSignal is the Signal of a security_updates check with pending
-// packages. The action is one, install the updates, so the incident is one per
-// check: the fingerprint holds the rule and the check id and nothing of the
-// packages, and a later poll with other packages (also another kind of change)
-// updates the incident's count, last seen, title and summary. The subject is
-// the check id. The severity is that of ch: every change of a check carries
-// the check's severity in the current run.
+// pendingSignal is the Signal of a security_updates check whose poll brought
+// pending packages; changes are all its pending changes of that poll, in the
+// order diff reports them. The action is one, install the updates, so the
+// incident is one per check: the fingerprint holds the rule and the check id
+// and nothing of the packages, and a later poll with other packages (also
+// another kind of change) updates the incident's count, last seen, title and
+// summary. The subject is the check id. The severity is that of the first
+// change: every change of a check carries the check's severity in the current
+// run.
 //
-// The summary is built from the current run only. Names are the cleaned
-// subjects of the listed items, as the state holds them: they are not cleaned
-// again and no name is made from a raw key. The count is the number of listed
-// items an exception does not cover, plus the items a cut list does not list
-// (the check's total minus the listed items; the state holds no key twice).
-// The state marks listed items only as excepted, so an excepted item that a cut
-// list hides cannot be told apart and is counted.
-func pendingSignal(ch diff.Change, cur *state.State, now time.Time) event.Signal {
+// The summary says what this poll brought, not what is pending in all:
+//
+//   - new_failure or check_added (the check fails and did not before): every
+//     failing package of the current run is new. They are the listed items an
+//     exception does not cover, plus the items a cut list does not list (the
+//     check's total minus the listed items; the state holds no key twice). The
+//     state marks listed items only as excepted, so an excepted item that a
+//     cut list hides cannot be told apart and is counted. diff reports no item
+//     change next to these two.
+//   - subject_new and hidden_new: each subject_new is one new package, named by
+//     its display subject (cleaned already, never cleaned again, and no name is
+//     made from a raw key), in the order of the changes; hidden_new adds the
+//     number of new packages that no list names, without a name.
+//   - set_changed: the list is too long to compare, so how many are new is not
+//     known; the summary gives the totals before and after and names none.
+//     diff reports it only for a pair of runs it cannot compare item by item,
+//     where it reports no subject_new or hidden_new, so it never comes
+//     together with them; if it did, the totals would win.
+//
+// At most maxPendingNames names are listed, then "and N more".
+func pendingSignal(changes []diff.Change, cur *state.State, now time.Time) event.Signal {
+	first := changes[0]
 	var names []string
 	count := 0
-	if c := cur.Find(ch.CheckID); c != nil {
-		for _, it := range c.Items {
-			if it.Excepted {
-				continue
-			}
+	var setChanged *diff.Change
+	whole := false
+	for i, ch := range changes {
+		switch ch.Kind {
+		case diff.NewFailure, diff.CheckAdded:
+			whole = true
+		case diff.SubjectNew:
 			count++
-			if len(names) < maxPendingNames {
+			names = append(names, ch.Subject)
+		case diff.HiddenNew:
+			count += ch.HiddenNew
+		case diff.SetChanged:
+			setChanged = &changes[i]
+		}
+	}
+	if whole {
+		names, count = nil, 0
+		if c := cur.Find(first.CheckID); c != nil {
+			for _, it := range c.Items {
+				if it.Excepted {
+					continue
+				}
+				count++
 				names = append(names, it.Subject)
 			}
-		}
-		if hidden := c.SetTotal() - len(c.Items); hidden > 0 {
-			count += hidden
+			if hidden := c.SetTotal() - len(c.Items); hidden > 0 {
+				count += hidden
+			}
 		}
 	}
-	noun := "packages"
-	if count == 1 {
-		noun = "package"
-	}
-	summary := fmt.Sprintf("%s: %d %s pending", ch.CheckID, count, noun)
-	if len(names) > 0 {
-		summary += ": " + strings.Join(names, ", ")
-		if count > len(names) {
-			summary += fmt.Sprintf(" and %d more", count-len(names))
+	var summary string
+	switch {
+	case setChanged != nil:
+		summary = fmt.Sprintf("%s: pending packages changed: %d before, %d now", first.CheckID, setChanged.OldTotal, setChanged.NewTotal)
+	default:
+		noun := "packages"
+		if count == 1 {
+			noun = "package"
+		}
+		summary = fmt.Sprintf("%s: %d new %s pending", first.CheckID, count, noun)
+		if len(names) > maxPendingNames {
+			names = names[:maxPendingNames]
+		}
+		if len(names) > 0 {
+			summary += ": " + strings.Join(names, ", ")
+			if count > len(names) {
+				summary += fmt.Sprintf(" and %d more", count-len(names))
+			}
 		}
 	}
 	return event.Signal{
 		RuleID:      RuleID,
-		Fingerprint: event.FingerprintOf(RuleID, ch.CheckID, "pending_updates"),
-		Severity:    ch.Severity,
+		Fingerprint: event.FingerprintOf(RuleID, first.CheckID, "pending_updates"),
+		Severity:    first.Severity,
 		Time:        now,
 		Notify:      false,
-		Subject:     ch.CheckID,
+		Subject:     first.CheckID,
 		Summary:     summary,
 	}
 }
