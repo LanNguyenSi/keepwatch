@@ -248,7 +248,10 @@
 // signals (of earlier runs) whose problem the run shows as gone
 // (posture.Run.Gone), so a signal waiting in the queue cannot open or reopen
 // an incident for a fixed problem; the drops are counted through the noise
-// path (posture_fixed). Then it closes, in one store write
+// path (posture_fixed). Their records have the kind input_error, like the
+// other posture queue records (posture_overflow): the audit log has no
+// neutral kind for a signal the daemon set aside, and a new kind would be a
+// change of the record format for one expected path. Then it closes, in one store write
 // (incident.Store.CloseFixed), the open and acked posture incidents whose
 // scope the run shows as gone: their check passes, or their item is no
 // longer in the complete key set of a check that still fails or warns. Each

@@ -736,9 +736,13 @@ func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 			if tc.baseline && res.Signals != nil {
 				t.Errorf("baseline signals %+v", res.Signals)
 			}
-			got, gone := res.Run.Gone(scopes[tc.scope])
-			if got != tc.want || gone != (tc.want != "") {
-				t.Errorf("Gone = %q %v, want %q", got, gone, tc.want)
+			// Asked twice of the same run: the second answer comes from
+			// what the first one worked out for the check and must agree.
+			for i := 0; i < 2; i++ {
+				got, gone := res.Run.Gone(scopes[tc.scope])
+				if got != tc.want || gone != (tc.want != "") {
+					t.Errorf("Gone (call %d) = %q %v, want %q", i+1, got, gone, tc.want)
+				}
 			}
 			// The run is handed out once.
 			if again, err := s.Poll(t0); err != nil || again.Run != nil {

@@ -1015,8 +1015,12 @@ func TestPostureFixClosesIncidents(t *testing.T) {
 		runs      [4][]state.Check // baseline, opens, maybe closes, reopens
 		ack       bool             // ack the incident before the third run
 		restart   bool             // a new source (a daemon start) polls the third run first
+		opens     int              // other incidents the third run opens
 		wantClose string           // the reason in the record; empty: stays open
 	}{
+		{name: "one item gone, another new, in the same run", opens: 1, runs: [4][]state.Check{
+			{pchk("c", result.Fail, "w")}, {pchk("c", result.Fail, "w", "x")}, {pchk("c", result.Fail, "w", "z")}, {pchk("c", result.Fail, "w", "x")},
+		}, wantClose: posture.GoneItem},
 		{name: "the check passes", runs: [4][]state.Check{
 			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")},
 		}, wantClose: posture.GonePass},
@@ -1029,7 +1033,7 @@ func TestPostureFixClosesIncidents(t *testing.T) {
 		{name: "fixed while the daemon was down", restart: true, runs: [4][]state.Check{
 			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")},
 		}, wantClose: posture.GonePass},
-		{name: "the check is in error", runs: [4][]state.Check{
+		{name: "the check is in error", opens: 1, runs: [4][]state.Check{
 			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Error)},
 		}},
 		{name: "the check warns", runs: [4][]state.Check{
@@ -1065,6 +1069,9 @@ func TestPostureFixClosesIncidents(t *testing.T) {
 			}
 			step(c.runs[2])
 			got, _ := h.store.Get(in.ID)
+			if n := len(h.store.List()); n != 1+c.opens {
+				t.Fatalf("%d incidents after the third run, want %d: %+v", n, 1+c.opens, h.store.List())
+			}
 			var closes []audit.Record
 			for _, rec := range h.records() {
 				if rec.Kind == audit.IncidentClose {
@@ -1102,7 +1109,8 @@ func TestPostureFixClosesIncidents(t *testing.T) {
 }
 
 // A signal still queued for a problem that a later run shows as gone is
-// dropped and counted; it opens no incident afterwards.
+// dropped and counted; it opens no incident afterwards. A queued signal whose
+// problem the run still shows is kept and opens its incident.
 func TestPostureQueuedSignalOfAFixedProblemIsDropped(t *testing.T) {
 	h := newHarness(t, hopts{opt: Options{AuditBudget: 1}})
 	if pp := h.d.posturePerPass(); pp != 1 {
@@ -1116,21 +1124,23 @@ func TestPostureQueuedSignalOfAFixedProblemIsDropped(t *testing.T) {
 		h.clk.add(DefaultHousekeepingInterval)
 		housekeepOnce(t, h)
 	}
-	step(pchk("a", result.Pass), pchk("b", result.Pass))
-	step(pchk("a", result.Fail, "x"), pchk("b", result.Fail, "x")) // one handled, one queued
+	step(pchk("a", result.Pass), pchk("b", result.Pass), pchk("c", result.Pass), pchk("d", result.Pass))
+	// One signal is handled (a), three are queued (b, c, d).
+	step(pchk("a", result.Fail, "x"), pchk("b", result.Fail, "x"), pchk("c", result.Fail, "x"), pchk("d", result.Fail, "x"))
 	if n := len(h.store.List()); n != 1 {
 		t.Fatalf("incidents after the first pass: %d", n)
 	}
 	first := h.store.List()[0]
-	// The next run fixes both checks: the queued signal is dropped, the
-	// stored incident is closed.
-	step(pchk("a", result.Pass), pchk("b", result.Pass))
+	// The next run fixes a, b and d and still shows c failing: the queued
+	// signals of b and d are dropped, the one of c is kept, a is closed.
+	step(pchk("a", result.Pass), pchk("b", result.Pass), pchk("c", result.Fail, "x"), pchk("d", result.Pass))
 	for i := 0; i < 3; i++ {
 		h.clk.add(DefaultHousekeepingInterval)
 		housekeepOnce(t, h)
 	}
 	list := h.store.List()
-	if len(list) != 1 || list[0].ID != first.ID || list[0].State != incident.StateClosed {
+	if len(list) != 2 || list[0].ID != first.ID || list[0].State != incident.StateClosed ||
+		list[1].State != incident.StateOpen || list[1].Fingerprint != event.FingerprintOf(posture.RuleID, "c", "new_failure", "") {
 		t.Fatalf("incidents %+v", list)
 	}
 	h.d.mu.Lock()
@@ -1140,14 +1150,22 @@ func TestPostureQueuedSignalOfAFixedProblemIsDropped(t *testing.T) {
 	if err != nil || queued != 0 {
 		t.Fatalf("queued %d, %v", queued, err)
 	}
+	// Both drops are in the log: written one by one or counted.
 	dropped := 0
 	for _, rec := range h.records() {
-		if rec.Kind == audit.InputError && strings.Contains(rec.Summary, "its problem is gone") {
-			dropped++
+		if rec.Kind != audit.InputError || !strings.Contains(rec.Summary, "its problem is gone") {
+			continue
 		}
+		n := 1
+		if strings.Contains(rec.Summary, " more within ") {
+			if _, err := fmt.Sscanf(rec.Summary, "%d more", &n); err != nil {
+				t.Fatalf("count record %q", rec.Summary)
+			}
+		}
+		dropped += n
 	}
-	if dropped != 1 {
-		t.Fatalf("drop records = %d: %v", dropped, h.kinds())
+	if dropped != 2 {
+		t.Fatalf("dropped signals in the log = %d, want 2: %v", dropped, h.kinds())
 	}
 }
 
