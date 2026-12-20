@@ -1,0 +1,13 @@
+# The only commands a spec-gate runner may execute. A selector is the name of a
+# top-level Go test, one line of the discovery output. `go test -run` reads it
+# as a pattern, so a new test that a spec binds needs a name that is not a
+# prefix or a part of another test's name.
+discovery:
+  argv: ["go", "test", "-list", "^Test", "./..."]
+commands:
+  unit:
+    argv: ["go", "test", "-count=1", "./...", "-run", "{selector}"]
+  vet:
+    argv: ["go", "vet", "./..."]
+  test-all:
+    argv: ["go", "test", "-race", "./..."]

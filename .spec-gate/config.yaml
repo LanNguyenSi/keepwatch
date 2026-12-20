@@ -1,0 +1,3 @@
+# Who may approve a spec, and which accounts are agents.
+approvers: [LanNguyenSi]
+agent_identities: ["triologue-agents[bot]"]
