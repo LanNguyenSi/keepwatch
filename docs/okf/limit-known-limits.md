@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-20T18:00:02Z
+timestamp: 2026-12-20T18:23:46Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -39,7 +39,7 @@ adjacent ones stop short.
   else takes it: `check`, `report --weekly`, the timer services and their files
   (`state.json`, `history.json`) are not coordinated with each other or with
   the daemon (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`,
-  `docs/running.md:384-385#"not coordinated"`). A `check` that moves
+  `docs/running.md:386-387#"not coordinated"`). A `check` that moves
   `state.json` while the daemon polls it is legal, and the daemon's posture
   source only tries a load that raced a save once more. The one place the code
   narrows the window is the weekly delivery failure record: the state is read
