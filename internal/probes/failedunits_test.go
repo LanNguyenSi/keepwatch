@@ -132,6 +132,7 @@ func TestFailedUnitsNeverPassWithoutAnAnswer(t *testing.T) {
 		{name: "cut before the closing bracket", res: inline(strings.TrimSuffix(two, "]\n")+"\n", 0), want: result.Error},
 		{name: "last line end missing", res: inline(strings.TrimSuffix(good, "\n"), 0), want: result.Error},
 		{name: "last line end missing on an empty list", res: inline("[]", 0), want: result.Error},
+		{name: "a white space in place of the last line end", res: inline("[] ", 0), want: result.Error},
 		{name: "text after the list", res: inline("[]\nunits listed\n", 0), want: result.Error},
 		{name: "a second list behind the first", res: inline("[]\n[]\n", 0), want: result.Error},
 		{name: "a unit that is not failed", res: inline(`[{"unit":"ssh.service","load":"loaded","active":"active","sub":"running","description":"x"}]`+"\n", 0), want: result.Error},
