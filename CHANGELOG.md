@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Changed
+
+- The limit of `state.json` is 24 MiB instead of 16 MiB. The largest state the base catalog can write is 16.4 MB, which left no room for another check whose list can be full. Two states of that size, which is what the watch service holds at most, take about 104 MB of memory; its `MemoryMax` is 256 MiB. The format of the file is the same.
+
 ## [0.5.0] - 2026-12-20
 
 keepwatch now reports every systemd unit that is failed, and a message says

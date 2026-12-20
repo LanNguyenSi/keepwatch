@@ -144,7 +144,7 @@ the digest and include every stored item, otherwise the file is not used. It hol
 no evidence detail text and no summaries, and nothing from a subject that is not
 already in it as displayed. A key set costs 72 bytes per key in the file; the
 largest state keepwatch can write (every check capped and full, with the longest
-subjects, except two that list at most 50 and 500 items) is 16.4 MB, so the limit below is 16 MiB.
+subjects, except two that list at most 50 and 500 items) is 16.4 MB; the limit below is 24 MiB.
 
 keepwatch runs as root and the state decides what the operator is told, so it is
 checked:
@@ -156,7 +156,7 @@ checked:
   hand): they must be root-owned. `install` and `doctor` do examine them, see
   [Where the paths must lie](install.md#where-the-paths-must-lie).
 - The state file is opened without following links and checked on the open
-  descriptor: a regular file of at most 16 MiB, owned by root or the running user,
+  descriptor: a regular file of at most 24 MiB, owned by root or the running user,
   not writable by group or other.
 - It is written atomically: a temporary file in the same directory (created
   exclusively, mode 0600), flushed, renamed over `state.json`, then the directory
@@ -168,7 +168,9 @@ reported. A state file that is a symlink, foreign-owned, group- or
 other-writable, too large, truncated, not valid JSON, of another schema version
 or invalid is reported as a warning (stderr and in the report) and the run is a
 new baseline (this includes a file of an older schema version, which has no key
-sets to compare with: the first run after an upgrade is a baseline); it is never an abort and never a silent "nothing changed". The
+sets to compare with: the first run after an upgrade to a new schema version is a
+baseline, and an older keepwatch that finds a file above its own, lower size limit
+starts with one as well); it is never an abort and never a silent "nothing changed". The
 file is replaced at the end of the run, so nothing needs repairing; to start from
 scratch, delete `state.json`. A state directory that cannot be trusted (or a
 state that cannot be saved) is different: the report is still printed, state is

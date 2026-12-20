@@ -3,7 +3,7 @@ type: overview
 title: The life of one check run
 description: The fixed order a `keepwatch check` moves through the packages, and what a failure at each stage deliberately leaves behind.
 tags: [run-flow, state, notification, exit-codes]
-timestamp: 2026-12-20T15:23:06Z
+timestamp: 2026-12-20T18:23:46Z
 sources:
   - internal/cli/cli.go
   - internal/cli/check.go

@@ -159,8 +159,9 @@ func TestOlderSchemasAreABaselineWithAWarning(t *testing.T) {
 }
 
 // MaxFileSize must hold the largest state keepwatch can write: every check of
-// the base catalog capped and full, with the longest display subjects. The
-// numbers in the MaxFileSize comment come from here.
+// the base catalog capped and full, with the longest display subjects, filled up
+// to 31 such checks, ten more than the catalog had when the limit was set, so
+// that a new check does not need a new limit.
 func TestMaxFileSizeHoldsTheWorstCaseState(t *testing.T) {
 	cat, err := catalog.Base()
 	if err != nil {
@@ -174,7 +175,15 @@ func TestMaxFileSizeHoldsTheWorstCaseState(t *testing.T) {
 	// in internal/probes fails when one of the two bounds is not what is counted here.
 	bounded := map[string]int{"file_age": 50, "docker_health": 500}
 	st := &State{SchemaVersion: SchemaVersion, RunAt: t0}
+	type entry struct{ ID, Kind string }
+	var entries []entry
 	for _, e := range cat.Entries() {
+		entries = append(entries, entry{e.ID, e.Kind})
+	}
+	for i := 0; len(entries) < 31; i++ {
+		entries = append(entries, entry{fmt.Sprintf("future.check_%d", i), "future"})
+	}
+	for _, e := range entries {
 		c := Check{ID: e.ID, Kind: e.Kind, Status: result.Fail, Severity: result.High, Items: []Item{}}
 		keys := result.MaxKeys
 		if n, ok := bounded[e.Kind]; ok {

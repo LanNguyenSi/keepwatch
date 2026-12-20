@@ -4,6 +4,8 @@
 
 ## 2026-12-20
 
+- 2026-12-20T18:23:46Z, re-stamped `invariant-audit-chain.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-watch.md` and `overview-run.md` after the size limit of `state.json` went from 16 to 24 MiB: none of them states the limit, and the changed lines of `docs/running.md`, `state.go` and `daemon.go` hold only that number, its reason and what an older version does with a larger file. Two line numbers of `state.go` in `invariant-single-transformation.md` moved; the other docs changed only in their timestamps.
+
 - 2026-12-20T16:46:14Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` with the v0.5.0 release: `docs/install.md` changed only in the version of the example archive, which none of them states. Only timestamps changed.
 
 - 2026-12-20T15:23:06Z, re-stamped `invariant-audit-chain.md`, `invariant-placement.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-execx.md`, `module-watch.md` and `overview-run.md` after the check kind `failed_units` and the failing names in the message of `check --notify`. Re-verified: the names go through the one cleaning function before they are cut, the kind starts its program through the injected Runner, the sandbox table and the placement rule did not change, and the state keeps its schema and its limit. Only timestamps changed.
