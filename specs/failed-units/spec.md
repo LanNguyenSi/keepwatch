@@ -3,7 +3,7 @@ id: failed-units
 source: source/meta.json
 base_commit: 43170b154ef11f8172bbc98f108601e002fa3761
 commands_ref: 43170b154ef11f8172bbc98f108601e002fa3761
-status: draft
+status: proposed
 retired_ids: []
 ---
 
