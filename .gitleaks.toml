@@ -1,4 +1,4 @@
-# gitleaks config: default rules plus a value-scoped allowlist for the four
+# gitleaks config: default rules plus a value-scoped allowlist for the five
 # test fixtures that contain fake secrets on purpose. A finding is ignored
 # only when its matched text contains one of the known fake values below, so
 # a real secret added to these files later is still reported in every scan
@@ -10,12 +10,13 @@
 # these files wholesale in working-tree scans. Verified empirically: with a
 # paths+regexes+AND entry a planted GitHub token in an allowlisted test file
 # went undetected by "dir"; without paths it is detected. The regexes are
-# specific enough to occur only in the four files named below.
+# specific enough to occur only in the five files named below.
 #
 # Known fake values and the file each one lives in:
 #   QXV0aFNlY3JldA                       internal/cli/install_test.go (fake basic-auth query)
 #   QXV0aFNlY3JldA                       internal/notify/validate_test.go (same fake URL)
 #   tk_0123456789abcdefghijklmnopqrs      internal/cli/notify_test.go (testToken)
+#   ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8  internal/render/notice_test.go (fake token that a cut would split)
 #   hunter2 in ENCRYPTION_KEY=hunter2    internal/redact/redact_test.go (redaction fixture)
 #   hunter2 in SECRET_KEY=hunter2        internal/redact/redact_test.go (redaction fixture)
 #   hunter2 in SIGNING_KEY=hunter2       internal/redact/redact_test.go (redaction fixture)
@@ -36,6 +37,7 @@ regexTarget = "match"
 regexes = [
   '''QXV0aFNlY3JldA''',
   '''tk_0123456789abcdefghijklmnopqrs''',
+  '''ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8''',
   '''ENCRYPTION_KEY=hunter2''',
   '''SECRET_KEY=hunter2''',
   '''SIGNING_KEY=hunter2''',
