@@ -1,0 +1,193 @@
+- id: TP-1
+  covers: [AC-1, AC-2, AC-9, DF-1, DF-4]
+  kind: red-first
+  level: probe against captured output
+  claim: The new kind turns the listing of failed units captured on each release into one evidence item per unit with the complete unit name as the subject.
+  input: Output captured on Ubuntu 22.04 (systemd 249) and 24.04 (systemd 255) with no failed unit, one, and several, among them a unit that is not a service, a name with a \x2d escape, a name longer than 80 characters and a failed unit whose file was removed.
+  expected: pass without evidence for the capture with no failed unit; fail for the others, with the set of subjects equal to the set of units that were made to fail, each name complete and unchanged.
+  oracle: The unit names written down in capture.sh, which creates the failing units, not the parsed output.
+  red_reason: The kind does not exist, so preparing it fails.
+- id: TP-2
+  covers: [AC-8, DF-3]
+  kind: red-first
+  level: probe against a fake runner
+  claim: The new check never passes when systemctl gives no complete answer.
+  input: One table with a timeout, a death by signal, truncated output, a non-zero exit status with empty output, a non-zero exit status with a well-formed listing, a line that is not a unit line, a line cut in the middle, a unit in a state other than failed, the captured "System has not been booted with systemd" answer of both releases, exit status 0 with an empty listing and a text on stderr, exit status 0 with two failed units listed and a text on stderr, and systemctl not installed.
+  expected: error for every row, with two exceptions, skipped when systemctl is not installed, and fail with exactly the two listed units as subjects when units are listed next to a text on stderr.
+  oracle: The rule for all kinds in docs/checks.md and the decision DC-7, written out as the wanted status of each table row.
+  red_reason: The kind does not exist, so preparing it fails.
+- id: TP-3
+  covers: [AC-10, NG-6]
+  kind: red-first
+  level: probe against a fake runner
+  claim: The new check runs read-only systemctl queries and nothing else.
+  input: A run with no failed unit and a run with several, with the argument lists the runner received.
+  expected: Every recorded command is systemctl with a verb that lists or shows units, and the complete argument lists equal the ones written in the test; none holds --user, --global or --machine.
+  oracle: The literal argument lists in the test.
+  red_reason: The kind does not exist, so no command is recorded.
+- id: TP-4
+  covers: [DF-5]
+  kind: red-first
+  level: probe against a fake runner
+  claim: More failed units than the report lists are still counted and compared.
+  input: A listing with 150 failed units.
+  expected: 99 listed items and the marker "(51 more not shown)", and a key set with a total of 150.
+  oracle: The limit stated in docs/checks.md.
+  red_reason: The kind does not exist, so preparing it fails.
+- id: TP-5
+  covers: [AC-3, AC-4, AC-5, AC-11]
+  kind: red-first
+  level: whole command with a fake ntfy server
+  claim: A newly failed unit is an alert that check --notify sends with the name of the unit, and a recovery alone sends nothing.
+  input: Five runs of check --notify with no failed unit, then certbot.service failed, then certbot.service and esm-cache.service failed, then the same two again, then none.
+  expected: "The second run lists new_failure as an alert, names certbot.service in the report and sends one message with the line \"- ` system.failed_units ` (` medium `): ` now failing (was pass) `: ` certbot.service `\". The third lists subject_new as an alert and sends one message with the line \"- ` system.failed_units ` (` medium `): ` new item `: ` esm-cache.service `\". The fourth and the fifth send none. The server has three requests in total, the first of them the first-run message."
+  oracle: The requests the fake ntfy server received and the report on stdout, compared with the literal lines.
+  red_reason: The catalog of the test names a kind that does not exist.
+- id: TP-6
+  covers: [AC-5, AC-8, NG-7]
+  kind: red-first
+  level: whole command
+  claim: A unit that is no longer failed is shown as recovered in the existing wording, and a run in which systemctl cannot answer shows no recovery.
+  input: Five sequences. First two failed units, then one of them, then none. Second certbot.service and an excepted apt-news.service failed, then only apt-news.service. Third one failed unit, then a run in which systemctl times out. Fourth only an excepted apt-news.service failed, then none. Fifth certbot.service and an excepted apt-news.service failed, then only certbot.service.
+  expected: First sequence, run two lists one change subject_gone with the name of the recovered unit ("item gone" in the text report) and run three lists one change fixed without a subject ("fixed (was failing)"). Second sequence, run two lists one status_change from fail to excepted. Third sequence, run two reports error and lists a status_change from fail to error, neither fixed nor subject_gone. Fourth sequence, run two lists one status_change from excepted to pass. Fifth sequence, run two lists no change for the new check, which is still failing with certbot.service. No change for a recovery is an alert and no recovered unit is a finding.
+  oracle: The JSON report and the text report on stdout.
+  red_reason: The catalog of the test names a kind that does not exist.
+- id: TP-7
+  covers: [AC-6, DF-4]
+  kind: red-first
+  level: whole command
+  claim: An exception covers the one unit it names.
+  input: An exception with a reason for apt-news.service, with only apt-news.service failed, and with apt-news.service and certbot.service failed; and an exception for a unit name with a \x2d escape.
+  expected: excepted in the first case; in the second fail with apt-news.service marked as excepted and certbot.service not; excepted in the third.
+  oracle: The JSON report on stdout.
+  red_reason: The catalog of the test names a kind that does not exist.
+- id: TP-8
+  covers: [AC-7, AC-11, AC-14, NG-3]
+  kind: red-first
+  level: whole command with the base catalog and a fake ntfy server
+  claim: After an upgrade the new check runs without a configuration entry, and a unit that is failed already is an alert that names it.
+  input: The state file of a run with the base catalog without the new check, a configuration that does not mention it, the same host with certbot.service failed, and check --notify.
+  expected: "The report has system.failed_units of the kind failed_units as fail with the severity medium and the subject certbot.service, and a check_added change for it that is an alert; the 20 existing checks have the ids, kinds and severities written in the test and no change; the exit code is 1; the one message has priority 3 and the line \"- ` system.failed_units ` (` medium `): ` new check, status fail `: ` certbot.service `\"."
+  oracle: The JSON report on stdout, the exit code and the request the fake ntfy server received.
+  red_reason: The base catalog has no check that lists failed units.
+- id: TP-9
+  covers: [DF-2]
+  kind: red-first
+  level: engine with the base catalog
+  claim: A failed fail2ban.service is reported by its own check and by the new one.
+  input: The base catalog on a host where fail2ban.service is in the state failed.
+  expected: services.fail2ban_active is fail, and the new check is fail with the subject fail2ban.service.
+  oracle: The two results of the one run.
+  red_reason: The base catalog has no check that lists failed units.
+- id: TP-10
+  covers: [AC-1, AC-2, AC-9]
+  kind: runtime
+  claim: The installed check service names a really failed unit on both releases, in every run of the systemd harness.
+  environment: The containers of test/systemd/run.sh for Ubuntu 22.04 and 24.04, whose PID 1 is systemd, with keepwatch installed by keepwatch install.
+  steps:
+    - Add a step to test/systemd/measure.sh, after the one that starts the installed check service and before the watch service, that creates a oneshot service running /bin/false, starts it and confirms with systemctl is-failed that it is failed.
+    - The step starts keepwatch-check.service, reads its output from the journal and writes one "ok" or "FAIL" line to the answers.
+    - The step resets the unit with systemctl reset-failed, starts keepwatch-check.service again, reads its output and writes a second line, then removes the unit.
+    - Add the two lines to test/systemd/answers/22.04.txt and 24.04.txt and run make systemd.
+  expected: The first output lists system.failed_units as failing with the name of the unit; the second does not list the unit as a finding; the new check is error in neither; make systemd ends with exit code 0 for both releases.
+  control: negative
+  method: script
+  evidence_location: the run of .github/workflows/systemd.yml on the implementation pull request
+  notes: A step in the harness and not a pasted output, because the workflow runs on every pull request and once a week, so a change of the sandbox that cuts systemctl off from systemd is found later too.
+- id: TP-11
+  covers: [NG-1]
+  kind: stays-green
+  claim: The watch daemon is allowed to run journalctl and none of the programs of the checks.
+  probe_hint: Set watchPrograms in internal/cli/watch.go to a list that also holds systemctl; the test fails.
+- id: TP-12
+  covers: [NG-4]
+  kind: stays-green
+  claim: The largest state keepwatch can write, with every check of the base catalog in it, fits in the limit of the state file and loads.
+  probe_hint: Lower MaxFileSize in internal/state/state.go to 8 MiB; the test fails.
+- id: TP-13
+  covers: [NG-3]
+  kind: static
+  claim: The whole test suite passes with the new check in the base catalog.
+  check_command_ref: test-all
+  notes: A test run does not show that old table rows and golden files were left alone; TP-8, TP-15, TP-16 and TP-18 to TP-23 prove NG-3, NG-5, NG-7 and NG-8. TestGolden has no row of its own because its name is a part of TestGoldenCanonicalBytesAndHash; it runs here.
+- id: TP-14
+  covers: [AC-11, AC-12, AC-13, DF-6, DF-7, NG-8]
+  kind: red-first
+  level: the notice built from results and a comparison, with checks of existing kinds
+  claim: The message names the failing subjects for exactly the changes in which a check turns to fail, with at most three names and without excepted subjects.
+  input: One table. A listeners check that turns to fail from pass, skipped, excepted, warn and error, and one that is new and fails. One, three and five failing subjects; five of which the first and the fourth are excepted; no evidence; a subject of 300 characters; a cut list of 150 failing subjects (99 listed and the marker), once without an exception and once with two of the listed subjects excepted; the first of these also as a first run; the same list with all 99 listed subjects excepted. Two exception_expired results with one subject each. A check that turns to error with partial evidence, an authorized_keys check that turns to warn, and a severity_change of a failing check. Enough failing checks with long subjects to fill the body, one of them critical.
+  expected: Every change to fail has the names after the text of today. One and three subjects give all names and no "more"; five give the first three "and 2 more"; with two excepted the three others are named and no "more" follows; no evidence gives the line of today; the long subject is cut to its first 200 characters and "..."; the cut list gives three names "and 147 more", with two excepted three others "and 145 more", and as a first run three names "and 96 more" as today; with all listed ones excepted the line of today; the marker is never named; the two exception_expired results give one line with both subjects. The lines for error, warn and severity_change hold no subject. The full body has at most 3600 bytes, keeps the critical line and says how many lines are left out.
+  oracle: The literal lines written in the table.
+  red_reason: The line of a check that starts to fail holds no subject.
+- id: TP-15
+  covers: [AC-11, AC-12, NG-5]
+  kind: red-first
+  level: whole command with a fake ntfy server
+  claim: The message names the subjects of an existing check that turns to fail, without the excepted one, and the report keeps its change line.
+  input: A run of check --notify in which the listeners check passes, then one with TCP listeners on 0.0.0.0 at the ports 8081, 8082, 8083, 8084 and 8085, with an exception for tcp/0.0.0.0:8081.
+  expected: "The second run sends one message with the line \"- ` t.listeners ` (` low `): ` now failing (was pass) `: ` tcp/0.0.0.0:8082 `, ` tcp/0.0.0.0:8083 `, ` tcp/0.0.0.0:8084 ` and 1 more\", and tcp/0.0.0.0:8081 is not in the message. The complete change line of the text report is \"! t.listeners (low): now failing (was pass)\", and the change in the JSON report has no subject."
+  oracle: The request the fake ntfy server received and the report on stdout, compared with the literal lines.
+  red_reason: The line of a check that starts to fail holds no subject.
+- id: TP-16
+  covers: [AC-11, NG-3]
+  kind: stays-green
+  claim: A check that turns to fail still sends one alert with the title, the priority, the tags and the text "now failing (was pass)" of today; the test is not edited.
+  probe_hint: Put the subjects in front of the text "now failing (was pass)" or inside its code span in internal/render/notice.go; the test fails.
+- id: TP-17
+  covers: [AC-15]
+  kind: red-first
+  level: the notice built from results and a comparison
+  claim: No secret, control character or Markdown of a subject reaches the message through the names of a check that turns to fail.
+  input: A redactor with one configured pattern, and two cases, a check that turns from pass to fail (new_failure) and a check that is new and fails (check_added). In each the three raw subjects of the failing check are a text with a password assignment, a text that the configured pattern matches, an escape character, a line break and runs of one and three backticks; a text in which a token of a built-in pattern begins at character 190 and ends after character 200, with more text behind it; and a harmless one.
+  expected: In both cases the line names three subjects. The body holds neither the password, nor the text of the configured pattern, nor any part of the token, nor a control character other than the line ends of the message; the first name shows the replacement text of the redactor and the visible escape sequences; the second is cut after 200 characters of the redacted text; outside the code spans the line holds only the words of keepwatch.
+  oracle: The raw secrets written in the test, searched in the body as a whole and by the first ten characters of the token, and the existing check assertSafeMarkdown.
+  red_reason: The line holds no name, so the replacement text and the harmless subject are missing from it.
+- id: TP-18
+  covers: [NG-5]
+  kind: stays-green
+  claim: The JSON report keeps schema version 2, its changes and its cleaned subjects.
+  probe_hint: Set SchemaVersion in internal/render/view.go to 3; the test fails.
+- id: TP-19
+  covers: [NG-5]
+  kind: stays-green
+  claim: The change lines of the weekly report hold no names of failing subjects, compared as a complete text.
+  probe_hint: Append a text to the line that changeLine in internal/render/digest.go returns; the test fails.
+- id: TP-20
+  covers: [NG-3]
+  kind: stays-green
+  claim: Twelve existing checks keep their id, kind and identifying parameter in the base catalog.
+  probe_hint: Change the service of services.fail2ban_active in internal/catalog/catalog.yaml; the test fails.
+- id: TP-21
+  covers: [AC-13, NG-3]
+  kind: stays-green
+  claim: The complete message for a new item, a fix and a check without evidence that turns to fail is the one of today.
+  probe_hint: Append a text to every line that changeLine in internal/render/notice.go returns; the test fails.
+- id: TP-22
+  covers: [NG-8]
+  kind: stays-green
+  claim: The complete first-run message, with three names and "and 2 more" for five subjects, is the one of today.
+  probe_hint: Set maxSubjectsListed in internal/render/notice.go to 4; the test fails.
+- id: TP-23
+  covers: [NG-7, NG-5]
+  kind: stays-green
+  claim: The text report of existing checks still says "now failing (was pass)", "new item" with the subject, and "fixed (was failing)".
+  probe_hint: Change the text for fixed in changeText of internal/render/render.go; the test fails.
+- id: TP-24
+  covers: [DF-3, NG-3]
+  kind: runtime
+  claim: On a system without systemctl the real binary skips the new check, and the other results stay as they are.
+  environment: The containers of test/e2e for Ubuntu 22.04 and 24.04, which have no systemctl.
+  steps:
+    - Run make e2e with the golden files extended by the new check.
+    - Compare the changed golden files with those of the base commit.
+  expected: make e2e ends with exit code 0 for both releases; in every golden file the only differences are the entry of system.failed_units with the status skipped and the counts that include it.
+  control: base
+  method: script
+  evidence_location: the run of .github/workflows/e2e.yml on the implementation pull request, and the diff of test/e2e/golden in it
+- id: TP-25
+  covers: [NG-6, DF-1, AC-11]
+  kind: manual
+  claim: The documentation says what the new check does and does not report, and what the message names.
+  expected: docs/checks.md has the new kind, says that units of every type count, also those of keepwatch itself, and that the managers of users are not asked; docs/running.md describes the names in the message and their limit; CHANGELOG.md has both changes under Unreleased.
+  verifier: the reviewer of the implementation pull request
+  evidence_location: the review of the implementation pull request

@@ -1,0 +1,29 @@
+{
+  "single_goal": {
+    "value": "yes",
+    "evidence": "L1-3cbe7c10f7f7 'Report failed systemd units' and L3-13fb3ab1526c name one goal; L4 to L11 are conditions and limits of that one check, not further goals."
+  },
+  "code_related": {
+    "value": "yes",
+    "evidence": "L3-13fb3ab1526c: 'keepwatch check reports systemd units that are in the state \"failed\"'. No existing check kind does this (internal/probes/probes.go lists the 14 kinds; internal/probes/service.go asks about one named unit), so probe code and a catalog entry change."
+  },
+  "core_is_decision": {
+    "value": "no",
+    "evidence": "L3-13fb3ab1526c to L11-39b8a684b9a9 state the wanted behaviour and its limits; the request asks for no choice between options. What is left open is detail (see Open questions in discovery.md)."
+  },
+  "scope_within_request": {
+    "value": "yes",
+    "evidence": "L3-13fb3ab1526c adds one check to keepwatch check, the kind of change the repository's catalog and probe registry are built for; L10-e6e104f08409 (only reads) and L11-39b8a684b9a9 (watch daemon does not change) bound it."
+  },
+  "multiple_repos": {
+    "value": "no",
+    "evidence": "L2-e4da076dea3d and L3-13fb3ab1526c name keepwatch only; the engine, catalog, probes, diff, notice, tests and docs are all in this repository."
+  },
+  "trivial": {
+    "value": "no",
+    "evidence": "L4-487444da78c1, L5-7eed6c03ca97, L6-9bb3e84c35d5, L8-324b5cb064eb and L9-eaa9a58efcec need a new probe with strict parsing of systemctl output on two releases, failure cases, a catalog entry, tests, captured fixtures, e2e golden files and docs."
+  },
+  "blocking_unknowns": [],
+  "class": "actionable",
+  "rule_version": 1
+}

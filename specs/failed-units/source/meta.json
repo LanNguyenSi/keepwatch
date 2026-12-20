@@ -1,0 +1,64 @@
+{
+  "adapter": "file",
+  "origin": "ticket-failed-units.md",
+  "fetched_at": "2026-12-20T11:31:24.547Z",
+  "sha256": "a40d674c858e201a53799244a211028d725a16ce638587485898ae8ae5743ba2",
+  "trust": "untrusted",
+  "sections": [
+    {
+      "name": "body",
+      "author": null,
+      "sha256": "a40d674c858e201a53799244a211028d725a16ce638587485898ae8ae5743ba2"
+    }
+  ],
+  "attachments": [],
+  "raw": true,
+  "lines": [
+    {
+      "id": "L1-3cbe7c10f7f7",
+      "kind": "text"
+    },
+    {
+      "id": "L2-e4da076dea3d",
+      "kind": "text"
+    },
+    {
+      "id": "L3-13fb3ab1526c",
+      "kind": "text"
+    },
+    {
+      "id": "L4-487444da78c1",
+      "kind": "text"
+    },
+    {
+      "id": "L5-7eed6c03ca97",
+      "kind": "text"
+    },
+    {
+      "id": "L6-9bb3e84c35d5",
+      "kind": "text"
+    },
+    {
+      "id": "L7-24901dd67fed",
+      "kind": "text"
+    },
+    {
+      "id": "L8-324b5cb064eb",
+      "kind": "text"
+    },
+    {
+      "id": "L9-eaa9a58efcec",
+      "kind": "text"
+    },
+    {
+      "id": "L10-e6e104f08409",
+      "kind": "text"
+    },
+    {
+      "id": "L11-39b8a684b9a9",
+      "kind": "text"
+    }
+  ],
+  "base_commit": "43170b154ef11f8172bbc98f108601e002fa3761",
+  "commands_ref": "43170b154ef11f8172bbc98f108601e002fa3761"
+}
