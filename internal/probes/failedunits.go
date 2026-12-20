@@ -1,7 +1,6 @@
 package probes
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -117,16 +116,16 @@ func (failedUnitsProbe) Run(ctx context.Context, env *Env) Outcome {
 // returns an error for anything it does not fully understand; the message names
 // the problem and holds no text of the host.
 func parseFailedUnits(b []byte) ([]result.Evidence, error) {
-	if len(b) < 3 || b[0] != '[' || b[len(b)-2] != ']' || b[len(b)-1] != '\n' {
-		return nil, fmt.Errorf("not one array that ends in a line end (%d bytes)", len(b))
+	// systemctl ends the array with a line end, so a listing without one was cut
+	// or is not the one that was asked for. "null" is valid JSON and decodes to an
+	// empty list without an error: the listing has to be an array.
+	if len(b) == 0 || b[0] != '[' || b[len(b)-1] != '\n' {
+		return nil, fmt.Errorf("not one array with a line end behind it (%d bytes)", len(b))
 	}
+	// Unmarshal reads one value and refuses anything behind it.
 	var list []listedUnit
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if err := dec.Decode(&list); err != nil {
+	if err := json.Unmarshal(b, &list); err != nil {
 		return nil, fmt.Errorf("not a list of units (%d bytes)", len(b))
-	}
-	if rest := bytes.TrimSpace(b[dec.InputOffset():]); len(rest) != 0 {
-		return nil, fmt.Errorf("text after the list (%d bytes)", len(rest))
 	}
 	ev := make([]result.Evidence, 0, len(list))
 	seen := make(map[string]bool, len(list))
