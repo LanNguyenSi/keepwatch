@@ -140,14 +140,11 @@ func failingNames(ch diff.Change, results []result.Result, c func(string) string
 	failing := 0
 	seen := map[string]bool{}
 	for _, r := range results {
-		if r.CheckID != ch.CheckID || r.Status != result.Fail {
+		if r.CheckID != ch.CheckID {
 			continue
 		}
 		listed := map[string]bool{}
 		for _, e := range r.Listed() {
-			if listed[e.Subject] {
-				continue
-			}
 			listed[e.Subject] = true
 			if e.Excepted || seen[e.Subject] {
 				continue
