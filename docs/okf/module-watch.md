@@ -65,7 +65,7 @@ itself: `check` and the timer services stay unlocked
 (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`). A `check`
 that moves `state.json` while the daemon runs is therefore legal; the posture
 source reads that file read-only and tries a load that raced a save once more
-(`internal/posture/posture.go:43#"A load that races with a save is tried once more"`).
+(`internal/posture/posture.go:44#"A load that races with a save is tried once more"`).
 
 **At least once, never lost, and why that is enough.** Only handled lines move
 the cursor, and the cursor is saved after the work: a signal at once, other

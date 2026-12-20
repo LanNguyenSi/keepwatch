@@ -149,7 +149,7 @@ adjacent ones stop short.
   source keeps its baseline in memory, so the first state it sees after a
   start is a new baseline: a change that happened while the daemon was down, or
   across a restart of it, is never turned into an incident
-  (`internal/posture/posture.go:9#"The baseline lives in memory"`).
+  (`internal/posture/posture.go:10#"The baseline lives in memory"`).
   `check --notify` still reports such a change, and it stays the one path that
   notifies about posture.
 - **Thresholds count lines, not attempts.** The rules count matching journal
