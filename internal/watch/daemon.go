@@ -243,7 +243,7 @@
 // --notify` still reports them. A poll error is audited as input_error
 // through the noise path (posture_poll), cleaned, on every pass it happens,
 // and the queue is worked on anyway. The stall under d.mu a pass adds is one
-// load of the state file (state.MaxFileSize, 16 MiB, and its comparison
+// load of the state file (state.MaxFileSize, 24 MiB, and its comparison
 // with the run before) and at most posturePerPass incident store writes with
 // their records, no more than AuditBudget signals of one journal line.
 //

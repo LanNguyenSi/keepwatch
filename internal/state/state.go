@@ -73,9 +73,15 @@ const FileName = "state.json"
 // most 720,000 bytes. Only the kinds that cap their evidence can have a set. Were
 // all but two checks of the base catalog capped and full, each with 99 display
 // items of the longest escaped subject, and file_age (at most 50 items) and
-// docker_health (at most 500) full, the state would be 16.4 MB, so 16 MiB holds
+// docker_health (at most 500) full, the state would be 16.4 MB, so 24 MiB holds
 // even that; a test builds that worst case and checks it against this constant.
-const MaxFileSize = 16 << 20
+// One more check that can be full adds 0.85 MB, so there is room for ten.
+//
+// The watch service holds two states at a time, the one of the last run and
+// the one it loads. Two different states of 24.7 MB gave a peak of 104 MB
+// resident on Linux with the GOMEMLIMIT of 64 MiB its unit sets, two of 33 MB
+// gave 131 MB; its MemoryMax is 256 MiB. A higher limit needs a new measurement.
+const MaxFileSize = 24 << 20
 
 // Limits applied when a state file is read, so a hostile or corrupt file
 // cannot make the diff do unbounded work.

@@ -493,7 +493,7 @@ func TestSaveFailureKeepsThePreviousStateAndLeavesNoTempFile(t *testing.T) {
 func TestSaveRefusesAStateTooLargeToReadBack(t *testing.T) {
 	s, dir := newStore(t)
 	big := &State{SchemaVersion: SchemaVersion, RunAt: t0, Checks: []Check{{ID: "a.b", Kind: "k", Status: result.Fail, Severity: result.Low}}}
-	for i := 0; i < 60000; i++ {
+	for i := 0; i <= MaxFileSize/200; i++ { // each item is more than 200 bytes
 		big.Checks[0].Items = append(big.Checks[0].Items, Item{Key: result.SubjectKey(fmt.Sprint(i)), Subject: strings.Repeat("x", 200)})
 	}
 	if err := s.Save(big); err == nil || !strings.Contains(err.Error(), "larger than the limit") {
