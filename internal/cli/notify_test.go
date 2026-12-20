@@ -736,3 +736,41 @@ func TestNotifyASignalDuringTheDeliveryIsAnInterruptedRun(t *testing.T) {
 		})
 	}
 }
+
+// An existing check that turns to fail names its failing subjects in the
+// message, without the one an exception covers, and the report keeps the
+// change line it has.
+func TestNotifyNamesTheListenersOfACheckThatTurnsToFail(t *testing.T) {
+	cfg := "exceptions:\n  - check: t.listeners\n    match: tcp/0.0.0.0:8081\n    reason: ok\n    expires: 2099-12-31\n"
+	const line = "- ` t.listeners ` (` low `): ` now failing (was pass) `: ` tcp/0.0.0.0:8082 `, ` tcp/0.0.0.0:8083 `, ` tcp/0.0.0.0:8084 ` and 1 more"
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			n := newFakeNtfy(t)
+			f := notifyFixture(t, n, goodHost(), cfg)
+			f.check("--notify")
+			f.next(hostWithListeners(listenerHost(8081, 5)))
+			code, out, errb := f.check("--notify", "--format", format)
+			if code != 0 || n.count() != 2 {
+				t.Fatalf("exit %d, %d requests, stderr %q", code, n.count(), errb)
+			}
+			body := n.last().Body
+			if !strings.Contains("\n"+body, "\n"+line+"\n") {
+				t.Errorf("the message lacks the line:\n%s\nin:\n%s", line, body)
+			}
+			if strings.Contains(body, "tcp/0.0.0.0:8081") || strings.Contains(body, "tcp/0.0.0.0:8085") {
+				t.Errorf("the message names a subject it must not:\n%s", body)
+			}
+			switch format {
+			case "text":
+				if !strings.Contains("\n"+out, "\n  ! t.listeners (low): now failing (was pass)\n") {
+					t.Errorf("the change line of the report changed:\n%s", out)
+				}
+			case "json":
+				ch := changesOf(t, out)
+				if len(ch) != 1 || ch[0].Kind != "new_failure" || ch[0].Subject != "" || !ch[0].Alert {
+					t.Errorf("changes %+v", ch)
+				}
+			}
+		})
+	}
+}
