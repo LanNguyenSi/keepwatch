@@ -486,15 +486,16 @@ a"), the first ten names, then "and N more". When the check turns to `fail`, eve
 failing package is new. After that, each new package is named, and new packages that
 a cut list does not name are counted without a name. For a list too long to compare
 item by item the number of new packages is not known: the summary then says that the
-pending packages changed and gives the totals before and after, and names none.
+pending packages changed and gives the totals before and after (excepted packages
+included), and names none; such a list gives a signal on every change of its set.
 Listed packages an exception covers are neither counted nor named; when the check
 turns to `fail`, packages that a cut list does not show are counted. Three things
 follow:
 
-- A run in which packages only disappear, or the check passes, gives no signal, so
-  the incident keeps its text, which says what the last run with new packages
-  brought, and stays open until it is closed by hand or after 7 days without a
-  signal. `keepwatch check` shows what is pending now.
+- A run in which packages only disappear (in a list that can be compared), or in
+  which the check passes or warns, gives no signal. The incident then keeps its text
+  and stays open until it is closed by hand or after 7 days without a signal.
+  `keepwatch check` shows what is pending now.
 - An acked incident stays acked when new packages come. Close it after the updates
   are installed, and the next new package reopens it.
 - A check that goes to `error`, a changed severity and every other kind of check give

@@ -540,6 +540,20 @@ func TestPendingUpdatesAreOneSignalPerCheck(t *testing.T) {
 		}
 	})
 
+	for _, c := range []struct {
+		name      string
+		prev, cur state.Check
+	}{
+		{"packages only disappear", upd("u", result.Fail, result.High, pkgs(0, 3)...), upd("u", result.Fail, result.High, pkgs(0, 1)...)},
+		{"pass to warn", upd("u", result.Pass, result.High), upd("u", result.Warn, result.High)},
+	} {
+		t.Run("no signal: "+c.name, func(t *testing.T) {
+			if g := polls(t, "", st(t0, c.prev), st(later, c.cur)); len(g) != 0 {
+				t.Errorf("got %+v", g)
+			}
+		})
+	}
+
 	t.Run("the minimum severity filters before the grouping", func(t *testing.T) {
 		prev := st(t0, upd("u", result.Fail, result.Medium, pkgs(0, 1)...))
 		cur := st(later, upd("u", result.Fail, result.Medium, pkgs(0, 3)...))
