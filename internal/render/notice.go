@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/LanNguyenSi/keepwatch/internal/diff"
 	"github.com/LanNguyenSi/keepwatch/internal/redact"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
@@ -14,7 +15,10 @@ import (
 // Notice is a notification: a title, a Markdown body and what decides its
 // priority. It is built from the same cleaned view as the report, so every
 // string went through the redactor, and untrusted text appears in the body
-// only inside code spans.
+// only inside code spans. The one text that is not in the view is the names of
+// the failing subjects after the line of a check that turns to fail; they come
+// from the results and pass the same redaction, escaping and cut (see
+// failingNames).
 //
 // Markdown in a notification. ntfy renders a message as Markdown only when
 // the sender says so (the Markdown header); the web app does it with
@@ -70,7 +74,9 @@ type DeliveryNote struct {
 // The decision is made from the comparison itself, never from the exit code
 // of the run (which says that something fails now, not that something
 // changed). A check in error contributes its change of status and nothing per
-// evidence item.
+// evidence item. The line of a check that turns to fail (a new_failure, or a
+// check_added whose status is fail) names up to three of its failing subjects
+// and counts the rest; no other change line names a subject but subject_new.
 func BuildNotice(in Input, prev *DeliveryNote, red *redact.Redactor) (Notice, bool) {
 	if !in.State.Used {
 		return Notice{}, false
@@ -85,18 +91,85 @@ func BuildNotice(in Input, prev *DeliveryNote, red *redact.Redactor) (Notice, bo
 		// findings now, in the form of a first report.
 		return baselineNotice(v, in.Results, prev, true, c), true
 	}
-	var alerts, others []viewChange
-	for _, ch := range v.Changes {
+	var alerts, others []noticeChange
+	for i, ch := range v.Changes {
+		// The view has one change for each change of the comparison, in the
+		// same order.
+		nc := noticeChange{viewChange: ch, names: failingNames(in.Diff.Changes[i], in.Results, c)}
 		if ch.Alert {
-			alerts = append(alerts, ch)
+			alerts = append(alerts, nc)
 		} else {
-			others = append(others, ch)
+			others = append(others, nc)
 		}
 	}
 	if len(alerts) == 0 && prev == nil {
 		return Notice{}, false
 	}
 	return changeNotice(v, alerts, others, prev, c), true
+}
+
+// noticeChange is a change of the view and the names that follow its line.
+type noticeChange struct {
+	viewChange
+	// names is the text after the line of the change, empty for most.
+	names string
+}
+
+// failingNames returns what follows the line of a change in which a check
+// turns to fail: ": " and the first three failing subjects that the report
+// lists, each in a code span, then " and N more". It returns "" for every
+// other change, and for a check without a failing subject among its listed
+// ones (no evidence, or every listed subject excepted).
+//
+// A subject is named and counted once, as the comparison of two runs does. N
+// is the number of all failing subjects of the check, minus the named ones.
+// The results of a check whose list was cut hold the complete count in Set
+// (Total counts the distinct subjects, the excepted ones among the listed
+// included); what is not listed counts as failing, an exception covers listed
+// subjects only. The marker of a cut list is not a subject. Results that share
+// a check id give one list.
+//
+// Every name is a raw subject of a result, so it passes c, which redacts and
+// escapes the complete text and only then cuts it. The cut must come last: a
+// secret that a cut splits no longer matches its pattern.
+func failingNames(ch diff.Change, results []result.Result, c func(string) string) string {
+	if (ch.Kind != diff.NewFailure && ch.Kind != diff.CheckAdded) || ch.To != result.Fail {
+		return ""
+	}
+	var names []string
+	failing := 0
+	seen := map[string]bool{}
+	for _, r := range results {
+		if r.CheckID != ch.CheckID || r.Status != result.Fail {
+			continue
+		}
+		listed := map[string]bool{}
+		for _, e := range r.Listed() {
+			if listed[e.Subject] {
+				continue
+			}
+			listed[e.Subject] = true
+			if e.Excepted || seen[e.Subject] {
+				continue
+			}
+			seen[e.Subject] = true
+			failing++
+			if len(names) < maxSubjectsListed {
+				names = append(names, c(e.Subject))
+			}
+		}
+		if r.Set != nil && r.Set.Total > len(listed) {
+			failing += r.Set.Total - len(listed)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	out := ": " + mdCodes(names)
+	if failing > len(names) {
+		out += fmt.Sprintf(" and %d more", failing-len(names))
+	}
+	return out
 }
 
 // cutRunes cuts s to n runes (not bytes: a character is never split) and
@@ -191,7 +264,7 @@ func deliveryLine(p *DeliveryNote, c func(string) string) string {
 		what, mdCode(p.At.UTC().Format(timeLayout)), p.Failures, plural(p.Failures, "run", "runs"), mdCode(reason))
 }
 
-func changeNotice(v view, alerts, others []viewChange, prev *DeliveryNote, c func(string) string) Notice {
+func changeNotice(v view, alerts, others []noticeChange, prev *DeliveryNote, c func(string) string) Notice {
 	var b bodyBuilder
 	head := fmt.Sprintf("**%d %s**", len(alerts), plural(len(alerts), "alert", "alerts"))
 	if v.State.PreviousRunAt != "" {
@@ -217,7 +290,7 @@ func changeNotice(v view, alerts, others []viewChange, prev *DeliveryNote, c fun
 			return rankOf(result.Severity(alerts[i].Severity)) > rankOf(result.Severity(alerts[j].Severity))
 		})
 		for _, ch := range alerts {
-			b.add(changeLine(ch))
+			b.add(changeLine(ch.viewChange) + ch.names)
 			if rankOf(result.Severity(ch.Severity)) > rankOf(sev) {
 				sev = result.Severity(ch.Severity)
 			}
@@ -228,7 +301,7 @@ func changeNotice(v view, alerts, others []viewChange, prev *DeliveryNote, c fun
 		b.add("**Other changes**")
 		b.blank()
 		for _, ch := range others {
-			b.add(changeLine(ch))
+			b.add(changeLine(ch.viewChange) + ch.names)
 		}
 	}
 	if len(v.StillFailing) > 0 {
