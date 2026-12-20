@@ -8,6 +8,14 @@ report.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+keepwatch now reports every systemd unit that is failed, and a message says
+which subjects a check found when it turns to fail. The new check needs no
+configuration: on a host that already has a failed unit the first run after the
+upgrade sends an alert that names it. The installed unit files did not change:
+replace the binary, and restart `keepwatch-watch.service` where it runs.
+
 ### Added
 
 - Check kind `failed_units` and the catalog check `system.failed_units` (severity `medium`): every unit of the system manager that is in the state `failed` is a failing item, of every type (service, timer, socket, mount and the others), also one whose unit file is gone; the subject is the complete unit name with its type suffix, for example `certbot.service`. It asks `systemctl --system list-units --all --state=failed --output=json` and never resets or restarts a unit. It is `pass` only for a listing it understood completely; a timeout, truncated output, an exit status other than 0 (also a host that is not booted with systemd) and output that is not understood are an `error`, and without `systemctl` it is skipped. Units of users' own managers are not reported, and a failed unit that another check asks about by name (`fail2ban.service`) is reported by both. The check runs without a configuration entry, so after the upgrade a host that already has a failed unit gets a `check_added` alert that names it. keepwatch's own `keepwatch-check.service` and `keepwatch-report.service` count too, after an end with exit status 3 or 4.
@@ -394,7 +402,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.2.0...v0.3.0
