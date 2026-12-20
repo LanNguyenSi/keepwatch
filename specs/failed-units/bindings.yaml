@@ -1,40 +1,40 @@
 TP-1:
-  status: new
+  status: existing
   selector: TestFailedUnitsFromCapturedListings
   file: internal/probes/failedunits_test.go
   fixtures:
     - internal/probes/testdata/capture.sh
   notes: The captured listings go to internal/probes/testdata/ubuntu2204 and ubuntu2404.
 TP-2:
-  status: new
+  status: existing
   selector: TestFailedUnitsNeverPassWithoutAnAnswer
   file: internal/probes/failedunits_test.go
 TP-3:
-  status: new
+  status: existing
   selector: TestFailedUnitsCommandsOnlyRead
   file: internal/probes/failedunits_test.go
 TP-4:
-  status: new
+  status: existing
   selector: TestFailedUnitsBeyondTheEvidenceLimit
   file: internal/probes/failedunits_test.go
 TP-5:
-  status: new
+  status: existing
   selector: TestNotifyTellsAboutANewlyFailedUnit
   file: internal/cli/notify_test.go
 TP-6:
-  status: new
+  status: existing
   selector: TestCheckShowsThatAUnitRecovered
   file: internal/cli/check_test.go
 TP-7:
-  status: new
+  status: existing
   selector: TestCheckExceptsOneFailedUnit
   file: internal/cli/check_test.go
 TP-8:
-  status: new
+  status: existing
   selector: TestNotifyListsFailedUnitsAfterAnUpgrade
   file: internal/cli/notify_test.go
 TP-9:
-  status: new
+  status: existing
   selector: TestFailedFail2banUnitIsReportedByBothChecks
   file: internal/engine/engine_test.go
 TP-11:
@@ -46,11 +46,11 @@ TP-12:
   selector: TestMaxFileSizeHoldsTheWorstCaseState
   file: internal/state/keyset_test.go
 TP-14:
-  status: new
+  status: existing
   selector: TestNoticeNamesWhatACheckThatTurnsToFailFound
   file: internal/render/notice_test.go
 TP-15:
-  status: new
+  status: existing
   selector: TestNotifyNamesTheListenersOfACheckThatTurnsToFail
   file: internal/cli/notify_test.go
 TP-16:
@@ -58,7 +58,7 @@ TP-16:
   selector: TestNotifySendsAnAlertForANewFailure
   file: internal/cli/notify_test.go
 TP-17:
-  status: new
+  status: existing
   selector: TestNoticeCleansTheNamesBeforeItCutsThem
   file: internal/render/notice_test.go
 TP-18:
