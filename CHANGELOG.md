@@ -8,6 +8,16 @@ report.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
+The watch service closes a `posture` incident when a later run shows that the
+problem is gone, and pending security updates are one incident per check
+instead of one per package. Replace the binary and restart
+`keepwatch-watch.service` where it runs; the unit files did not change.
+`incidents.json` gains new fields that keepwatch 0.5.0 refuses: keep a copy of
+the state directory from before the upgrade, so that a downgrade can put it
+back.
+
 ### Changed
 
 - The watch service closes a `posture` incident when a later run shows its problem is gone: every open or acked incident of a check when the check passes (the pending-updates incident of a `security_updates` check only then), and the incident of a new item when the item is no longer in the complete list of a check that still fails or warns (an excepted item still counts, a list too long to keep its keys proves nothing). A check in `error`, `skipped` or `excepted`, a check that warns as a whole and a check missing from the run close nothing. The stored incidents are compared with each run read for the first time, the first one after a start included, so a fix made while the daemon was down closes the incident on the first poll. Each close is audited as `incident_close` with its reason and is not notified; a queued signal for a problem that a newer run shows as gone is dropped and counted. `incident show` says how a closed incident was closed (`closed by`, and `closed_by` in the JSON of `incident show` and `incidents`: `request`, `idle`, `fixed`, or `unknown` for one closed before). Posture incidents opened by an earlier version have no scope and are still closed after 7 days without a signal or by hand. `incidents.json` gains the fields `scope_check`, `scope_item` and `close_reason`, which keepwatch 0.5.0 refuses: to downgrade, restore a backup of `incidents.json` from before the upgrade or remove the file.
@@ -408,7 +418,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.3.0...v0.4.0
