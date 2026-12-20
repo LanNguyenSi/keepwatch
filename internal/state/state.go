@@ -73,9 +73,9 @@ const FileName = "state.json"
 // most 720,000 bytes. Only the kinds that cap their evidence can have a set. Were
 // all but two checks of the base catalog capped and full, each with 99 display
 // items of the longest escaped subject, and file_age (at most 50 items) and
-// docker_health (at most 500) full, the state would be 16.4 MB, so 24 MiB holds
-// even that; a test builds that worst case and checks it against this constant.
-// One more check that can be full adds 0.85 MB, so there is room for ten.
+// docker_health (at most 500) full, the state would be 16.4 MB with 21 checks in the
+// catalog. One more check that can be full adds 0.85 MB, so 24 MiB holds 31
+// checks; a test builds that worst case and checks it against this constant.
 //
 // The watch service holds two states at a time, the one of the last run and
 // the one it loads. Two different states of 24.7 MB gave a peak of 104 MB

@@ -168,7 +168,9 @@ reported. A state file that is a symlink, foreign-owned, group- or
 other-writable, too large, truncated, not valid JSON, of another schema version
 or invalid is reported as a warning (stderr and in the report) and the run is a
 new baseline (this includes a file of an older schema version, which has no key
-sets to compare with: the first run after an upgrade is a baseline); it is never an abort and never a silent "nothing changed". The
+sets to compare with: the first run after an upgrade to a new schema version is a
+baseline, and an older keepwatch that finds a file above its own, lower size limit
+starts with one as well); it is never an abort and never a silent "nothing changed". The
 file is replaced at the end of the run, so nothing needs repairing; to start from
 scratch, delete `state.json`. A state directory that cannot be trusted (or a
 state that cannot be saved) is different: the report is still printed, state is
