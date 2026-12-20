@@ -1,4 +1,6 @@
 ok   the installed check service runs (Result=success, exit status 1)
+ok   the installed check service names a failed unit
+ok   the installed check service does not name a unit that was reset
 ok   state_dir below /dev is refused
 ok   binary below /dev is refused
 ok   token_file below /dev is refused

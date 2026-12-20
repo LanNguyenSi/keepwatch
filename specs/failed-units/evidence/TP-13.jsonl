@@ -1,0 +1,1 @@
+{"schema_version":1,"phase":"closure","producer":"local","time":"2026-12-20T15:39:29.867Z","commit":"8b4352e8b2ff5362054a69ccdddbb73e7044082f","dirty":false,"commands_digest":"f9f8eb3fb51858a2c25ea816d385cfa883cd7baee1783570ee2605424677d907","selector":null,"command":["go","test","-race","./..."],"exit":0,"result":"pass"}

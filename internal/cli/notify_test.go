@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/LanNguyenSi/keepwatch/internal/catalog"
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/history"
 	"github.com/LanNguyenSi/keepwatch/internal/notify"
@@ -734,5 +736,175 @@ func TestNotifyASignalDuringTheDeliveryIsAnInterruptedRun(t *testing.T) {
 				t.Errorf("exit %d\n%s", code, n.last().Body)
 			}
 		})
+	}
+}
+
+// An existing check that turns to fail names its failing subjects in the
+// message, without the one an exception covers, and the report keeps the
+// change line it has.
+func TestNotifyNamesTheListenersOfACheckThatTurnsToFail(t *testing.T) {
+	cfg := "exceptions:\n  - check: t.listeners\n    match: tcp/0.0.0.0:8081\n    reason: ok\n    expires: 2099-12-31\n"
+	const line = "- ` t.listeners ` (` low `): ` now failing (was pass) `: ` tcp/0.0.0.0:8082 `, ` tcp/0.0.0.0:8083 `, ` tcp/0.0.0.0:8084 ` and 1 more"
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			n := newFakeNtfy(t)
+			f := notifyFixture(t, n, goodHost(), cfg)
+			f.check("--notify")
+			f.next(hostWithListeners(listenerHost(8081, 5)))
+			code, out, errb := f.check("--notify", "--format", format)
+			if code != 0 || n.count() != 2 {
+				t.Fatalf("exit %d, %d requests, stderr %q", code, n.count(), errb)
+			}
+			body := n.last().Body
+			if !strings.Contains("\n"+body, "\n"+line+"\n") {
+				t.Errorf("the message lacks the line:\n%s\nin:\n%s", line, body)
+			}
+			if strings.Contains(body, "tcp/0.0.0.0:8081") || strings.Contains(body, "tcp/0.0.0.0:8085") {
+				t.Errorf("the message names a subject it must not:\n%s", body)
+			}
+			switch format {
+			case "text":
+				if !strings.Contains("\n"+out, "\n  ! t.listeners (low): now failing (was pass)\n") {
+					t.Errorf("the change line of the report changed:\n%s", out)
+				}
+			case "json":
+				ch := changesOf(t, out)
+				if len(ch) != 1 || ch[0].Kind != "new_failure" || ch[0].Subject != "" || !ch[0].Alert {
+					t.Errorf("changes %+v", ch)
+				}
+			}
+		})
+	}
+}
+
+// A unit that turns failed is an alert with its name in the message, a second
+// unit is a new item with its name, a run that changes nothing and a recovery
+// send nothing.
+func TestNotifyTellsAboutANewlyFailedUnit(t *testing.T) {
+	const (
+		certbot = "certbot.service"
+		esm     = "esm-cache.service"
+	)
+	n := newFakeNtfy(t)
+	f := notifyFixture(t, n, unitsHost(), "")
+	cat, err := catalog.Parse([]byte(failedUnitsCatalog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.env.catalog = cat
+	steps := []struct {
+		name     string
+		units    []string
+		requests int    // in total after the run
+		line     string // the line of the message the run sends, "" when it sends none
+		change   string // kind of the one change the report lists, "" for none
+		alert    bool
+		subject  string
+	}{
+		{"nothing failed, the first run", nil, 1, "", "", false, ""},
+		{"one unit failed", []string{certbot}, 2,
+			"- ` system.failed_units ` (` medium `): ` now failing (was pass) `: ` certbot.service `", "new_failure", true, ""},
+		{"a second unit failed", []string{certbot, esm}, 3,
+			"- ` system.failed_units ` (` medium `): ` new item `: ` esm-cache.service `", "subject_new", true, esm},
+		{"the same two again", []string{certbot, esm}, 3, "", "", false, ""},
+		{"none failed any more", nil, 3, "", "fixed", false, ""},
+	}
+	for i, s := range steps {
+		f.next(unitsHost(s.units...))
+		_, out, errb := f.check("--notify", "--format", "json")
+		if n.count() != s.requests {
+			t.Fatalf("%s: %d requests, want %d (stderr %q)", s.name, n.count(), s.requests, errb)
+		}
+		v := unitReportOf(t, out)
+		if s.change == "" && len(v.Changes) != 0 || s.change != "" && (len(v.Changes) != 1 || v.Changes[0].Kind != s.change || v.Changes[0].Alert != s.alert || v.Changes[0].Subject != s.subject) {
+			t.Errorf("%s: changes %+v, want one %s", s.name, v.Changes, s.change)
+		}
+		if i > 0 && len(s.units) > 0 {
+			if _, listed := v.unitsResult(t); !slices.Equal(listed, s.units) {
+				t.Errorf("%s: the report lists %q, want %q", s.name, listed, s.units)
+			}
+		}
+		if s.line != "" && !strings.Contains("\n"+n.last().Body, "\n"+s.line+"\n") {
+			t.Errorf("%s: the message lacks the line:\n%s\nin:\n%s", s.name, s.line, n.last().Body)
+		}
+	}
+	if !strings.Contains(n.reqs[0].Body, "**First run:**") {
+		t.Errorf("the first request is not the first-run message:\n%s", n.reqs[0].Body)
+	}
+}
+
+// After an upgrade the base catalog has a check that the state of the run
+// before does not know. It runs without a line in the configuration, and a
+// unit that is failed already is an alert that names it.
+func TestNotifyListsFailedUnitsAfterAnUpgrade(t *testing.T) {
+	existing := []struct{ id, kind, severity string }{
+		{"services.fail2ban_active", "service_active", "high"},
+		{"services.unattended_upgrades_active", "service_active", "medium"},
+		{"packages.fail2ban_installed", "package_installed", "high"},
+		{"packages.unattended_upgrades_installed", "package_installed", "medium"},
+		{"packages.needrestart_installed", "package_installed", "low"},
+		{"ssh.password_authentication", "sshd_effective", "high"},
+		{"ssh.permit_root_login", "sshd_effective", "high"},
+		{"ssh.keyboard_interactive_authentication", "sshd_effective", "medium"},
+		{"ssh.x11_forwarding", "sshd_effective", "low"},
+		{"fail2ban.sshd_jail", "fail2ban_jail", "high"},
+		{"network.listeners", "listeners", "medium"},
+		{"system.reboot_required", "reboot_required", "medium"},
+		{"network.firewall_default", "firewall_default", "high"},
+		{"updates.security_pending", "security_updates", "high"},
+		{"docker.exposure", "docker_exposure", "high"},
+		{"ssh.authorized_keys", "authorized_keys", "high"},
+		{"disk.usage", "disk_usage", "medium"},
+		{"certs.expiry", "cert_expiry", "medium"},
+		{"backups.freshness", "file_age", "high"},
+		{"docker.health", "docker_health", "high"},
+	}
+	n := newFakeNtfy(t)
+	f := notifyFixture(t, n, unitsHost(), "")
+	f.env.catalog = nil // the base catalog
+	f.check("--notify")
+	// The state of the run before the upgrade: the same, without the new check.
+	st := f.loadState()
+	st.Checks = slices.DeleteFunc(st.Checks, func(c state.Check) bool { return c.ID == "system.failed_units" })
+	if len(st.Checks) != len(existing) {
+		t.Fatalf("the state of the run before holds %d checks, want %d", len(st.Checks), len(existing))
+	}
+	s, err := state.Open(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(st); err != nil {
+		t.Fatal(err)
+	}
+
+	f.next(unitsHost("certbot.service"))
+	code, out, errb := f.check("--notify", "--format", "json")
+	if code != 1 || n.count() != 2 {
+		t.Fatalf("exit %d, %d requests, stderr %q", code, n.count(), errb)
+	}
+	v := unitReportOf(t, out)
+	if len(v.Results) != len(existing)+1 {
+		t.Fatalf("%d results, want %d", len(v.Results), len(existing)+1)
+	}
+	for i, e := range existing {
+		if r := v.Results[i]; r.CheckID != e.id || r.Kind != e.kind || r.Severity != e.severity {
+			t.Errorf("result %d is %s/%s/%s, want %s/%s/%s", i, r.CheckID, r.Kind, r.Severity, e.id, e.kind, e.severity)
+		}
+	}
+	last := v.Results[len(existing)]
+	if last.CheckID != "system.failed_units" || last.Kind != "failed_units" || last.Severity != "medium" || last.Status != "fail" ||
+		len(last.Evidence) != 1 || last.Evidence[0].Subject != "certbot.service" {
+		t.Errorf("the new check: %+v", last)
+	}
+	if len(v.Changes) != 1 || v.Changes[0].Kind != "check_added" || v.Changes[0].CheckID != "system.failed_units" || !v.Changes[0].Alert {
+		t.Errorf("changes %+v, want one check_added alert for the new check", v.Changes)
+	}
+	r := n.last()
+	if r.Header.Get("Priority") != "3" {
+		t.Errorf("priority %q, want 3", r.Header.Get("Priority"))
+	}
+	const line = "- ` system.failed_units ` (` medium `): ` new check, status fail `: ` certbot.service `"
+	if !strings.Contains("\n"+r.Body, "\n"+line+"\n") {
+		t.Errorf("the message lacks the line:\n%s\nin:\n%s", line, r.Body)
 	}
 }

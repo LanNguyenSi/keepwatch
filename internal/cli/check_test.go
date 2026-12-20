@@ -839,3 +839,237 @@ func TestCheckTreatsAStateFileOfTheOlderSchemaVersionAsABaseline(t *testing.T) {
 		})
 	}
 }
+
+// failedUnitsCatalog holds the one check that lists the failed units, with
+// the id and the severity the base catalog gives it.
+const failedUnitsCatalog = `
+checks:
+  - id: system.failed_units
+    title: No systemd unit is failed
+    kind: failed_units
+    severity: medium
+    rationale: r
+    fix_hint: f
+`
+
+// failedUnitsArgv is the listing of failed units that the check asks for.
+var failedUnitsArgv = []string{"systemctl", "--system", "list-units", "--all", "--state=failed", "--no-pager", "--output=json"}
+
+// unitsListing is what systemctl prints for the failed units.
+func unitsListing(units ...string) string {
+	var b strings.Builder
+	b.WriteString("[")
+	for i, u := range units {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`{"unit":` + strconv.Quote(u) + `,"load":"loaded","active":"failed","sub":"failed","description":"d"}`)
+	}
+	return b.String() + "]\n"
+}
+
+// unitsHost answers the listing of failed units with these units and nothing
+// else: every other program is not installed.
+func unitsHost(units ...string) *fake.FakeRunner {
+	return fake.New(nil).AddResult(failedUnitsArgv, res(unitsListing(units...), 0))
+}
+
+// unitsFixture is a fixture whose catalog is the check of failed units only.
+func unitsFixture(t *testing.T, runner execx.Runner, extra string) *fixture {
+	t.Helper()
+	f := newFixture(t, runner, extra)
+	cat, err := catalog.Parse([]byte(failedUnitsCatalog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.env.catalog = cat
+	return f
+}
+
+// exceptFor is the configuration of an exception for one failed unit.
+func exceptFor(unit string) string {
+	return "exceptions:\n  - check: system.failed_units\n    match: '" + unit + "'\n    reason: known\n    expires: 2099-12-31\n"
+}
+
+// unitReport is the part of the JSON report that the tests of the check of
+// failed units read.
+type unitReport struct {
+	Changes []struct {
+		Kind    string `json:"kind"`
+		CheckID string `json:"check_id"`
+		From    string `json:"from"`
+		To      string `json:"to"`
+		Subject string `json:"subject"`
+		Alert   bool   `json:"alert"`
+	} `json:"changes"`
+	Results []struct {
+		CheckID  string `json:"check_id"`
+		Kind     string `json:"kind"`
+		Severity string `json:"severity"`
+		Status   string `json:"status"`
+		Evidence []struct {
+			Subject  string `json:"subject"`
+			Excepted bool   `json:"excepted"`
+		} `json:"evidence"`
+	} `json:"results"`
+}
+
+func unitReportOf(t *testing.T, out string) unitReport {
+	t.Helper()
+	var v unitReport
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("report: %v\n%s", err, out)
+	}
+	return v
+}
+
+// unitsResult is the result of the check of failed units: its status and the
+// subjects of its evidence, those an exception covers marked with a star.
+func (v unitReport) unitsResult(t *testing.T) (string, []string) {
+	t.Helper()
+	for _, r := range v.Results {
+		if r.CheckID == "system.failed_units" {
+			var subjects []string
+			for _, e := range r.Evidence {
+				if e.Excepted {
+					subjects = append(subjects, e.Subject+"*")
+				} else {
+					subjects = append(subjects, e.Subject)
+				}
+			}
+			return r.Status, subjects
+		}
+	}
+	t.Fatal("the report has no result of system.failed_units")
+	return "", nil
+}
+
+// A unit that is no longer failed is shown as recovered in the words that the
+// comparison has, and a run in which systemctl cannot answer shows none.
+func TestCheckShowsThatAUnitRecovered(t *testing.T) {
+	const (
+		certbot = "certbot.service"
+		esm     = "esm-cache.service"
+		apt     = "apt-news.service"
+		no      = false
+	)
+	type change struct {
+		kind, subject, from, to string
+		alert                   bool
+		line                    string // the line of the text report, after the mark
+	}
+	type step struct {
+		units   []string
+		timeout bool
+		status  string   // of the check after the step
+		listed  []string // its evidence: a star marks an excepted unit
+		changes []change
+	}
+	sequences := []struct {
+		name  string
+		extra string
+		steps []step
+	}{
+		{"two failed units, one, none", "", []step{
+			{units: []string{certbot, esm}, status: "fail", listed: []string{certbot, esm}},
+			{units: []string{certbot}, status: "fail", listed: []string{certbot}, changes: []change{
+				{"subject_gone", esm, "", "", no, "system.failed_units (medium): item gone: " + esm}}},
+			{units: nil, status: "pass", changes: []change{
+				{"fixed", "", "", "", no, "system.failed_units (medium): fixed (was failing)"}}},
+		}},
+		{"an excepted unit stays, the other recovers", exceptFor(apt), []step{
+			{units: []string{certbot, apt}, status: "fail", listed: []string{apt + "*", certbot}},
+			{units: []string{apt}, status: "excepted", listed: []string{apt + "*"}, changes: []change{
+				{"status_change", "", "fail", "excepted", no, "system.failed_units (medium): fail -> excepted"}}},
+		}},
+		{"systemctl cannot answer", "", []step{
+			{units: []string{certbot}, status: "fail", listed: []string{certbot}},
+			{timeout: true, status: "error", changes: []change{
+				{kind: "status_change", from: "fail", to: "error", alert: true, line: "system.failed_units (medium): fail -> error"}}},
+		}},
+		{"only an excepted unit, then none", exceptFor(apt), []step{
+			{units: []string{apt}, status: "excepted", listed: []string{apt + "*"}},
+			{units: nil, status: "pass", changes: []change{
+				{"status_change", "", "excepted", "pass", no, "system.failed_units (medium): excepted -> pass"}}},
+		}},
+		{"the excepted unit recovers while another stays", exceptFor(apt), []step{
+			{units: []string{certbot, apt}, status: "fail", listed: []string{apt + "*", certbot}},
+			{units: []string{certbot}, status: "fail", listed: []string{certbot}},
+		}},
+	}
+	for _, seq := range sequences {
+		for _, format := range []string{"json", "text"} {
+			t.Run(seq.name+"/"+format, func(t *testing.T) {
+				f := unitsFixture(t, nil, seq.extra)
+				for i, s := range seq.steps {
+					r := unitsHost(s.units...)
+					if s.timeout {
+						r = fake.New(nil).AddError(failedUnitsArgv, execx.ErrTimeout)
+					}
+					f.env.runner = r
+					f.clock = f.clock.Add(time.Hour)
+					_, out, _ := f.check("--format", format)
+					if format == "text" {
+						for _, c := range s.changes {
+							mark := " "
+							if c.alert {
+								mark = "!"
+							}
+							if !strings.Contains(out, "\n  "+mark+" "+c.line+"\n") {
+								t.Errorf("step %d: the report lacks the change line %q (mark %q):\n%s", i+1, c.line, mark, out)
+							}
+						}
+						if i > 0 && len(s.changes) == 0 && !strings.Contains(out, "changes (0):") {
+							t.Errorf("step %d: the report lists a change:\n%s", i+1, out)
+						}
+						continue
+					}
+					v := unitReportOf(t, out)
+					status, listed := v.unitsResult(t)
+					if status != s.status || strings.Join(listed, ",") != strings.Join(s.listed, ",") {
+						t.Errorf("step %d: status %s, listed %q, want %s, %q", i+1, status, listed, s.status, s.listed)
+					}
+					if len(v.Changes) != len(s.changes) {
+						t.Errorf("step %d: changes %+v, want %d", i+1, v.Changes, len(s.changes))
+						continue
+					}
+					for j, c := range s.changes {
+						g := v.Changes[j]
+						// from and to say something for a change of status only
+						statusOK := c.kind != "status_change" || g.From == c.from && g.To == c.to
+						if g.Kind != c.kind || g.CheckID != "system.failed_units" || g.Subject != c.subject || !statusOK || g.Alert != c.alert {
+							t.Errorf("step %d, change %d: %+v, want %+v", i+1, j+1, g, c)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// An exception names one unit as systemd writes it and covers that unit only.
+func TestCheckExceptsOneFailedUnit(t *testing.T) {
+	const escaped = `kw\x2dfail.service`
+	cases := []struct {
+		name   string
+		except string
+		units  []string
+		status string
+		listed []string // a star marks the unit an exception covers
+	}{
+		{"the only failed unit is covered", "apt-news.service", []string{"apt-news.service"}, "excepted", []string{"apt-news.service*"}},
+		{"another failed unit is not covered", "apt-news.service", []string{"apt-news.service", "certbot.service"}, "fail", []string{"apt-news.service*", "certbot.service"}},
+		{"a name with an escape is matched as it is written", escaped, []string{escaped}, "excepted", []string{escaped + "*"}},
+		{"the decoded name does not cover the escaped one", "kw-fail.service", []string{escaped}, "fail", []string{escaped}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := unitsFixture(t, unitsHost(c.units...), exceptFor(c.except))
+			_, out, errb := f.check("--format", "json")
+			status, listed := unitReportOf(t, out).unitsResult(t)
+			if status != c.status || strings.Join(listed, ",") != strings.Join(c.listed, ",") {
+				t.Fatalf("status %s, listed %q, want %s, %q (stderr %q)", status, listed, c.status, c.listed, errb)
+			}
+		})
+	}
+}

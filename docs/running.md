@@ -124,7 +124,7 @@ Two rules keep the comparison honest:
 Items are compared by the SHA-256 of the subject the check produced, and every
 check produces the raw subject: the listener address and port, the file path of
 `cert_expiry`, the glob of `file_age`, the mount point of `disk_usage`, the TCP findings and container
-names and ids of `docker_exposure` and `docker_health`, the path, pattern and line warnings and key
+names and ids of `docker_exposure` and `docker_health`, the unit names of `failed_units` (an escape such as `\x2d` stays as systemd writes it), the path, pattern and line warnings and key
 fingerprints of `authorized_keys`, and the package names of `security_updates`.
 Only what is shown is cleaned: the report, the state and the notifications
 redact secrets, escape control characters and cut long names. So two subjects
@@ -144,7 +144,7 @@ the digest and include every stored item, otherwise the file is not used. It hol
 no evidence detail text and no summaries, and nothing from a subject that is not
 already in it as displayed. A key set costs 72 bytes per key in the file; the
 largest state keepwatch can write (every check capped and full, with the longest
-subjects, except two that list at most 50 and 500 items) is 15.6 MB, so the limit below is 16 MiB.
+subjects, except two that list at most 50 and 500 items) is 16.4 MB, so the limit below is 16 MiB.
 
 keepwatch runs as root and the state decides what the operator is told, so it is
 checked:
@@ -243,11 +243,35 @@ of a baseline notice fails, the first state is stored with a `delivery` record o
 "first report" (not the changes since a snapshot, because nothing was ever delivered),
 and keeps doing so until a delivery works.
 
+**The line of a check that turns to `fail` names what failed.** For a `new_failure` and for
+a `check_added` whose status is `fail`, the line ends, after the text it always has, with
+the first three failing subjects that the report lists, in its order, each in a code span of its own, and with
+"and N more" when there are more:
+
+```
+- ` network.listeners ` (` medium `): ` now failing (was pass) `: ` tcp/0.0.0.0:1 `, ` tcp/0.0.0.0:2 `, ` tcp/0.0.0.0:3 ` and 2 more
+```
+
+N counts all failing subjects of the check, also the ones that a cut list (more than 100
+items, see "The comparison with the last run") does not show, without the ones an exception
+covers and without the named ones: 150 failing subjects give "and 147 more". A subject that
+is listed twice is named and counted once. A listed subject that an exception covers is
+neither named nor counted. A check without evidence, and one whose listed subjects are
+all excepted, keeps the line without a name. The marker "(N more not shown)" of a cut list
+is never named. Results that share a check id (`exception_expired`) give one line with
+the subjects of all of them. A check that turns to `error` or `warn`, a
+`severity_change` and every other change name no subject (`subject_new` names its own
+one), and neither does the report, the history or the weekly report: the names are in
+this message only. Every name is redacted and its control characters are escaped before it is cut to 200
+characters, so that a secret that the cut would split is never sent in part. The longer
+lines use up the body sooner; a line that does not fit is left out and counted (see below).
+The first-run message is not changed: its "and N more" counts the listed subjects.
+
 **Every string of a message is cut at 200 characters** (whole characters, with `...`), so
 that one long subject cannot use up the body, and the alerts are listed with the highest
-severity first: when the body is too small for all of them it is the low ones that are
-left out ("N more lines not shown"), never the critical one. The counts in the title and
-heading are always the real ones.
+severity first. A line that does not fit any more is left out and counted ("N more lines
+not shown"), so it is mostly the low ones that are missing; with several critical checks and
+long names it can be a critical one. The counts in the title and heading are always the real ones.
 
 **Use `--notify` for every run that is supposed to tell.** A run without `--notify`
 (a manual `keepwatch check`, a script) moves the snapshot forward like any other run, so

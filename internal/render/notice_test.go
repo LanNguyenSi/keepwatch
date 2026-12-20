@@ -730,3 +730,284 @@ func TestNoticeAfterAFailedFirstRunSendsTheOpenFindingsAsAFirstReport(t *testing
 		t.Errorf("digest:\n%s", nd.Body)
 	}
 }
+
+// ---- the names of a check that turns to fail ----
+
+// listenersResult is a failing result of a listeners check with one evidence
+// item per subject, in the order given.
+func listenersResult(subjects ...string) result.Result {
+	ev := make([]result.Evidence, len(subjects))
+	for i, s := range subjects {
+		ev[i] = result.Evidence{Subject: s}
+	}
+	return result.Result{CheckID: "network.listeners", Kind: "listeners", Status: result.Fail, Severity: result.Medium, Evidence: ev}
+}
+
+// ports returns n subjects of the form tcp/0.0.0.0:<port>, from port from up.
+func ports(from, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("tcp/0.0.0.0:%d", from+i)
+	}
+	return out
+}
+
+// cutListeners is a failing listeners result whose list was cut by the probe:
+// 150 failing subjects, 99 listed and the marker, the first excepted of the
+// listed ones covered by an exception.
+func cutListeners(excepted int) result.Result {
+	all := make([]result.Evidence, 150)
+	for i := range all {
+		all[i] = result.Evidence{Subject: fmt.Sprintf("tcp/0.0.0.0:%04d", i+1)}
+	}
+	r := listenersResult()
+	r.Evidence = append([]result.Evidence(nil), all[:99]...)
+	for i := 0; i < excepted; i++ {
+		r.Evidence[i].Excepted, r.Evidence[i].ExceptionReason = true, "ok"
+	}
+	r.Evidence = append(r.Evidence, result.Evidence{Subject: "(51 more not shown)"})
+	r.Set = result.NewEvidenceSet(all)
+	return r
+}
+
+func turnsToFail(kind diff.Kind, from result.Status) diff.Change {
+	ch := diff.Change{Kind: kind, CheckID: "network.listeners", CheckKind: "listeners", Severity: result.Medium, To: result.Fail, Alert: true}
+	if kind == diff.NewFailure {
+		ch.From = from
+	}
+	return ch
+}
+
+func resultsInput(ch diff.Change, rs ...result.Result) Input {
+	in := changeInput(ch)
+	in.Results = rs
+	return in
+}
+
+// changeLines returns the list items of a body: one per change (and one per
+// open finding in a first-run message).
+func changeLines(body string) []string {
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		if strings.HasPrefix(l, "- ") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func TestNoticeNamesWhatACheckThatTurnsToFailFound(t *testing.T) {
+	const idSev = "- ` network.listeners ` (` medium `): "
+	const today = idSev + "` now failing (was pass) `"
+	const added = idSev + "` new check, status fail `"
+	longName := strings.Repeat("a", 300)
+
+	expired := func(subject string) result.Result {
+		return result.Result{CheckID: "exception_expired", Kind: "exception", Status: result.Fail, Severity: result.Low,
+			Evidence: []result.Evidence{{Subject: subject}}}
+	}
+	baseline := resultsInput(turnsToFail(diff.NewFailure, result.Pass), cutListeners(0))
+	baseline.State = StateInfo{Used: true, Baseline: true, Reason: "first run"}
+
+	cases := []struct {
+		name string
+		in   Input
+		want []string
+	}{
+		{"one subject", resultsInput(turnsToFail(diff.NewFailure, result.Pass), listenersResult(ports(1, 1)...)),
+			[]string{today + ": ` tcp/0.0.0.0:1 `"}},
+		{"from skipped", resultsInput(turnsToFail(diff.NewFailure, result.Skipped), listenersResult(ports(1, 1)...)),
+			[]string{idSev + "` now failing (was skipped) `: ` tcp/0.0.0.0:1 `"}},
+		{"from excepted", resultsInput(turnsToFail(diff.NewFailure, result.Excepted), listenersResult(ports(1, 1)...)),
+			[]string{idSev + "` now failing (was excepted) `: ` tcp/0.0.0.0:1 `"}},
+		{"from warn", resultsInput(turnsToFail(diff.NewFailure, result.Warn), listenersResult(ports(1, 1)...)),
+			[]string{idSev + "` now failing (was warn) `: ` tcp/0.0.0.0:1 `"}},
+		{"from error", resultsInput(turnsToFail(diff.NewFailure, result.Error), listenersResult(ports(1, 1)...)),
+			[]string{idSev + "` now failing (was error) `: ` tcp/0.0.0.0:1 `"}},
+		{"a check that is new and fails", resultsInput(turnsToFail(diff.CheckAdded, ""), listenersResult(ports(1, 2)...)),
+			[]string{added + ": ` tcp/0.0.0.0:1 `, ` tcp/0.0.0.0:2 `"}},
+		{"three subjects", resultsInput(turnsToFail(diff.NewFailure, result.Pass), listenersResult(ports(1, 3)...)),
+			[]string{today + ": ` tcp/0.0.0.0:1 `, ` tcp/0.0.0.0:2 `, ` tcp/0.0.0.0:3 `"}},
+		{"five subjects", resultsInput(turnsToFail(diff.NewFailure, result.Pass), listenersResult(ports(1, 5)...)),
+			[]string{today + ": ` tcp/0.0.0.0:1 `, ` tcp/0.0.0.0:2 `, ` tcp/0.0.0.0:3 ` and 2 more"}},
+		{"the same five as a new check", resultsInput(turnsToFail(diff.CheckAdded, ""), listenersResult(ports(1, 5)...)),
+			[]string{added + ": ` tcp/0.0.0.0:1 `, ` tcp/0.0.0.0:2 `, ` tcp/0.0.0.0:3 ` and 2 more"}},
+		{"five subjects, the first and the fourth excepted", func() Input {
+			r := listenersResult(ports(1, 5)...)
+			r.Evidence[0].Excepted, r.Evidence[3].Excepted = true, true
+			return resultsInput(turnsToFail(diff.NewFailure, result.Pass), r)
+		}(), []string{today + ": ` tcp/0.0.0.0:2 `, ` tcp/0.0.0.0:3 `, ` tcp/0.0.0.0:5 `"}},
+		{"a subject listed twice is named and counted once", resultsInput(turnsToFail(diff.NewFailure, result.Pass),
+			listenersResult("tcp/0.0.0.0:1", "tcp/0.0.0.0:1", "tcp/0.0.0.0:2", "tcp/0.0.0.0:3", "tcp/0.0.0.0:4")),
+			[]string{today + ": ` tcp/0.0.0.0:1 `, ` tcp/0.0.0.0:2 `, ` tcp/0.0.0.0:3 ` and 1 more"}},
+		{"no evidence", resultsInput(turnsToFail(diff.NewFailure, result.Pass), listenersResult()),
+			[]string{today}},
+		{"no result for the change", resultsInput(turnsToFail(diff.NewFailure, result.Pass)),
+			[]string{today}},
+		{"a subject of 300 characters", resultsInput(turnsToFail(diff.NewFailure, result.Pass), listenersResult(longName)),
+			[]string{today + ": ` " + strings.Repeat("a", 200) + "... `"}},
+		{"a cut list of 150, 99 listed", resultsInput(turnsToFail(diff.NewFailure, result.Pass), cutListeners(0)),
+			[]string{today + ": ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 147 more"}},
+		{"a cut list of 150 with two listed ones excepted", resultsInput(turnsToFail(diff.NewFailure, result.Pass), cutListeners(2)),
+			[]string{today + ": ` tcp/0.0.0.0:0003 `, ` tcp/0.0.0.0:0004 `, ` tcp/0.0.0.0:0005 ` and 145 more"}},
+		{"a cut list that shows a subject twice still counts all 150", func() Input {
+			r := cutListeners(0)
+			r.Evidence[98].Subject = r.Evidence[0].Subject
+			return resultsInput(turnsToFail(diff.NewFailure, result.Pass), r)
+		}(), []string{today + ": ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 147 more"}},
+		{"a cut list as a new check", resultsInput(turnsToFail(diff.CheckAdded, ""), cutListeners(0)),
+			[]string{added + ": ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 147 more"}},
+		{"a cut list as a first run counts the listed ones only", baseline,
+			[]string{"- FAIL ` network.listeners ` (` medium `): ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 96 more"}},
+		{"a cut list whose listed subjects are all excepted", resultsInput(turnsToFail(diff.NewFailure, result.Pass), cutListeners(99)),
+			[]string{today}},
+		{"two results of one check id", func() Input {
+			ch := diff.Change{Kind: diff.NewFailure, CheckID: "exception_expired", CheckKind: "exception", Severity: result.Low, From: result.Pass, To: result.Fail, Alert: true}
+			return resultsInput(ch, expired("a.b one"), expired("c.d two"))
+		}(), []string{"- ` exception_expired ` (` low `): ` now failing (was pass) `: ` a.b one `, ` c.d two `"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			n, ok := BuildNotice(c.in, nil, nil)
+			if !ok {
+				t.Fatal("no notice")
+			}
+			if got := changeLines(n.Body); strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+			}
+			if strings.Contains(n.Body, "more not shown") {
+				t.Errorf("the marker of a cut list is named:\n%s", n.Body)
+			}
+			assertSafeMarkdown(t, n.Body)
+		})
+	}
+
+	// The changes in which a check does not turn to fail name nothing.
+	t.Run("other changes name no subject", func(t *testing.T) {
+		mk := func(kind diff.Kind, id, ck string, sev result.Severity, from, to result.Status) diff.Change {
+			return diff.Change{Kind: kind, CheckID: id, CheckKind: ck, Severity: sev, From: from, To: to, Alert: true}
+		}
+		res := func(id string, st result.Status, subjects ...string) result.Result {
+			r := listenersResult(subjects...)
+			r.CheckID, r.Status = id, st
+			return r
+		}
+		sevChange := mk(diff.SeverityChange, "s.sev", "listeners", result.High, result.Fail, result.Fail)
+		sevChange.FromSeverity, sevChange.ToSeverity = result.Low, result.High
+		hidden := mk(diff.HiddenNew, "h.new", "listeners", result.Medium, result.Fail, result.Fail)
+		hidden.HiddenNew = 2
+		set := mk(diff.SetChanged, "set.chg", "listeners", result.Medium, result.Fail, result.Fail)
+		set.OldTotal, set.NewTotal = 10001, 10002
+		sub := mk(diff.SubjectNew, "sub.new", "listeners", result.Medium, result.Fail, result.Fail)
+		sub.Subject = "tcp/0.0.0.0:9"
+		in := changeInput(
+			mk(diff.StatusChange, "e.err", "listeners", result.Medium, result.Pass, result.Error),
+			mk(diff.StatusChange, "w.keys", "authorized_keys", result.Medium, result.Pass, result.Warn),
+			mk(diff.CheckAdded, "c.warn", "authorized_keys", result.Medium, "", result.Warn),
+			mk(diff.CheckAdded, "c.err", "listeners", result.Medium, "", result.Error),
+			sevChange, hidden, set, sub,
+		)
+		in.Results = []result.Result{
+			res("e.err", result.Error, ports(1, 2)...), res("w.keys", result.Warn, ports(1, 2)...),
+			res("c.warn", result.Warn, ports(1, 2)...), res("c.err", result.Error, ports(1, 2)...),
+			res("s.sev", result.Fail, ports(1, 2)...), res("h.new", result.Fail, ports(1, 2)...),
+			res("set.chg", result.Fail, ports(1, 2)...), res("sub.new", result.Fail, ports(1, 2)...),
+		}
+		n, _ := BuildNotice(in, nil, nil)
+		want := []string{
+			"- ` s.sev ` (` high `): ` severity low -> high (status fail) `",
+			"- ` e.err ` (` medium `): ` pass -> error `",
+			"- ` w.keys ` (` medium `): ` pass -> warn `",
+			"- ` c.warn ` (` medium `): ` new check, status warn `",
+			"- ` c.err ` (` medium `): ` new check, status error `",
+			"- ` h.new ` (` medium `): ` 2 new items not listed (the check lists only some of its items) `",
+			"- ` set.chg ` (` medium `): ` the items changed (10001 -> 10002; too many to compare one by one) `",
+			"- ` sub.new ` (` medium `): ` new item `: ` tcp/0.0.0.0:9 `",
+		}
+		if got := changeLines(n.Body); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+
+	// Longer lines use up the body sooner: the highest severity stays first,
+	// and what does not fit is counted.
+	t.Run("a full body keeps the critical line and counts what it leaves out", func(t *testing.T) {
+		in := changeInput()
+		for i := 0; i < 40; i++ {
+			id := fmt.Sprintf("load.%02d", i)
+			subs := make([]string, 3)
+			for j := range subs {
+				subs[j] = fmt.Sprintf("s%d-%s", j, strings.Repeat("y", 150))
+			}
+			r := listenersResult(subs...)
+			r.CheckID, r.Severity = id, result.Low
+			in.Results = append(in.Results, r)
+			in.Diff.Changes = append(in.Diff.Changes, diff.Change{Kind: diff.NewFailure, CheckID: id, CheckKind: "listeners", Severity: result.Low, From: result.Pass, To: result.Fail, Alert: true})
+		}
+		crit := listenersResult("crit-a", "crit-b")
+		crit.CheckID, crit.Severity = "crit.one", result.Critical
+		in.Results = append(in.Results, crit)
+		in.Diff.Changes = append(in.Diff.Changes, diff.Change{Kind: diff.NewFailure, CheckID: "crit.one", CheckKind: "listeners", Severity: result.Critical, From: result.Pass, To: result.Fail, Alert: true})
+		n, ok := BuildNotice(in, nil, nil)
+		if !ok {
+			t.Fatal("no notice")
+		}
+		if len(n.Body) > MaxNoticeBytes {
+			t.Errorf("body of %d bytes, limit %d", len(n.Body), MaxNoticeBytes)
+		}
+		lines := changeLines(n.Body)
+		if len(lines) == 0 || lines[0] != "- ` crit.one ` (` critical `): ` now failing (was pass) `: ` crit-a `, ` crit-b `" {
+			t.Errorf("the critical line is missing or not first: %q", lines)
+		}
+		m := regexp.MustCompile(`\n(\d+) more lines not shown\.\n$`).FindStringSubmatch(n.Body)
+		if m == nil {
+			t.Fatalf("no mark of the dropped lines:\n...%s", n.Body[len(n.Body)-200:])
+		}
+		if left := fmt.Sprint(41 - len(lines)); m[1] != left || len(lines) == 41 {
+			t.Errorf("%d lines shown, the body says %s are left out, want %s", len(lines), m[1], left)
+		}
+		assertSafeMarkdown(t, n.Body)
+	})
+}
+
+func TestNoticeCleansTheNamesBeforeItCutsThem(t *testing.T) {
+	red, err := redact.New([]string{`corp-[0-9]{4}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A GitHub token (40 characters) that begins at character 190 and ends
+	// after character 200: a cut of the raw text would send its first 11.
+	token := "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+	raw := []string{
+		"svc password=hunter2 corp-1234 \x1b[2J\nnext `one` ```three```",
+		strings.Repeat("x", 189) + token + " more text behind it",
+		"tcp/0.0.0.0:80",
+	}
+	wantNames := "```` svc password=[REDACTED] [REDACTED] \\x1b[2J\\nnext `one` ```three``` ````" +
+		", ` " + strings.Repeat("x", 189) + "[REDACTED] ... `" +
+		", ` tcp/0.0.0.0:80 `"
+	for _, kind := range []diff.Kind{diff.NewFailure, diff.CheckAdded} {
+		t.Run(string(kind), func(t *testing.T) {
+			in := resultsInput(turnsToFail(kind, result.Pass), listenersResult(raw...))
+			n, ok := BuildNotice(in, nil, red)
+			if !ok {
+				t.Fatal("no notice")
+			}
+			lines := changeLines(n.Body)
+			if len(lines) != 1 || !strings.HasSuffix(lines[0], ": "+wantNames) {
+				t.Fatalf("lines:\n%s\nwant the names:\n%s", strings.Join(lines, "\n"), wantNames)
+			}
+			for _, secret := range []string{"hunter2", "corp-1234", token, token[:10], "ghp_"} {
+				if strings.Contains(n.Body, secret) {
+					t.Errorf("%q reached the message:\n%s", secret, n.Body)
+				}
+			}
+			for _, r := range n.Body {
+				if (r < 0x20 && r != '\n') || r == 0x7f {
+					t.Errorf("control character %q in the body", r)
+				}
+			}
+			assertSafeMarkdown(t, n.Body)
+		})
+	}
+}

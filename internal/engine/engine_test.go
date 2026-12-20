@@ -456,7 +456,8 @@ func TestBaseCatalogAgainstCapturedHost(t *testing.T) {
 				Add([]string{"ip6tables", "-V"}, v+"/fw_none_ip6tablesV").
 				Add(aptArgv, v+"/apt_pending").
 				Add(append(append([]string{"apt-cache"}, aptNoCache...), append([]string{"policy", "--"}, upgradedNames(t, v)...)...), v+"/apt_policy_pending").
-				Add([]string{"docker", "ps", "-q", "--no-trunc"}, v+"/docker_ps_none")
+				Add([]string{"docker", "ps", "-q", "--no-trunc"}, v+"/docker_ps_none").
+				Add(failedUnitsArgv, v+"/systemctl_list_failed_none")
 			mountinfo, err := os.ReadFile("../probes/testdata/" + v + "/mountinfo.stdout")
 			if err != nil {
 				t.Fatal(err)
@@ -497,6 +498,7 @@ func TestBaseCatalogAgainstCapturedHost(t *testing.T) {
 				"certs.expiry":                            result.Skipped, // no certificate file
 				"backups.freshness":                       result.Skipped, // no glob configured
 				"docker.health":                           result.Skipped, // no container with a healthcheck
+				"system.failed_units":                     result.Pass,
 			}
 			if len(rs) != len(want) {
 				t.Fatalf("%d results, want %d", len(rs), len(want))
@@ -523,6 +525,37 @@ func TestBaseCatalogAgainstCapturedHost(t *testing.T) {
 				t.Errorf("sshd -T ran %d times", n)
 			}
 		})
+	}
+}
+
+// failedUnitsArgv is the listing of failed units that the new check asks for.
+var failedUnitsArgv = []string{"systemctl", "--system", "list-units", "--all", "--state=failed", "--no-pager", "--output=json"}
+
+// A failed unit that an existing check asks about by name is reported by that
+// check and by the check that lists every failed unit.
+func TestFailedFail2banUnitIsReportedByBothChecks(t *testing.T) {
+	base, err := catalog.Base()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := fake.New(nil).
+		AddResult([]string{"systemctl", "is-active", "--", "fail2ban.service"}, execx.Result{Stdout: []byte("failed\n"), ExitCode: 3}).
+		AddResult(failedUnitsArgv, execx.Result{Stdout: []byte(`[{"unit":"fail2ban.service","load":"loaded","active":"failed","sub":"failed","description":"Fail2Ban Service"}]` + "\n")})
+	d := engine.Deps{Runner: r, FS: probestest.MemFS{}, Now: func() time.Time { return day }}
+	rs, err := engine.Run(context.Background(), base, &config.Config{}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]result.Result{}
+	for _, x := range rs {
+		got[x.CheckID] = x
+	}
+	if x := got["services.fail2ban_active"]; x.Status != result.Fail {
+		t.Errorf("services.fail2ban_active: %s (%s), want fail", x.Status, x.Summary)
+	}
+	x, ok := got["system.failed_units"]
+	if !ok || x.Status != result.Fail || len(x.Evidence) != 1 || x.Evidence[0].Subject != "fail2ban.service" {
+		t.Errorf("system.failed_units: %+v", x)
 	}
 }
 

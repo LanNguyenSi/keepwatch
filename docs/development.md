@@ -67,6 +67,7 @@ These are expected in the golden files, each with the reason keepwatch gives:
 | `updates.security_pending` | `warn` | the image carries no apt package lists (no `InRelease`), so the age of the lists is unknown; a pending update would not be seen |
 | `docker.exposure` | `skipped` | no docker, no daemon configuration |
 | `docker.health` | `skipped` | no docker |
+| `system.failed_units` | `skipped` | there is no systemd, so no `systemctl` |
 | `ssh.authorized_keys` | `skipped` | the test configuration names no expected keys |
 | `certs.expiry` | `skipped` | the image holds no certificate |
 | `backups.freshness` | `skipped` | the test configuration names no glob |
@@ -134,6 +135,16 @@ role by an entry that says the right thing about it, and every entry of the tabl
 borne out by a line. So the table cannot claim that the sandbox hides a directory that
 it does not hide, and a directory that a new systemd hides makes `make systemd` fail
 until the table knows it.
+
+Before the questions of step 2 the harness also asks the installed check service
+whether `systemctl` reaches systemd from inside its sandbox: it makes a one-shot unit
+that ends in `/bin/false` fail, runs `keepwatch-check.service`, and reads the output
+from the journal, which must name the unit as a failed one by the check
+`system.failed_units`; after `systemctl reset-failed` a second run must not name it as
+a finding, and the check must be an `error` in neither. The second run must also show
+that the check ran: in the passing line, or as a failure for another unit. Both results
+are two lines of the answer files, so a later systemd or a sandbox that cuts the service off from systemd
+fails `make systemd`.
 
 After step 2 the harness enables the watch service (`watch.enabled: true`, and a
 notification to a closed loopback port) and checks it under the installed unit: an

@@ -54,6 +54,10 @@ separated list, default all) selects sections; the `apt` section starts by
 putting `apt`, `libpcre2-8-0` and the apt library back to the versions of the
 release pocket, so that updates are pending, and ends with an upgrade.
 
+The section `failedunits` runs in the systemd containers (its units are made to
+fail there and removed afterwards) and takes one command in the plain
+containers.
+
 Set `KW_PLAIN_2204`, `KW_PLAIN_2404`, `KW_SYSTEMD_2204` and
 `KW_SYSTEMD_2404` to the container names and run `./capture.sh`. The script
 runs `docker exec` for the commands below; the arguments listed are exactly
@@ -89,6 +93,8 @@ with it and did not change.
 | `systemctl_activating` | a unit with `ExecStartPre=/bin/sleep 300` | `activating`, exit 3 |
 | `systemctl_unknown_unit` | `systemctl is-active -- nosuchunit.service` | `inactive`; exit 3 on 22.04, exit 4 on 24.04 |
 | `systemctl_no_systemd` | the same in the plain container | exit 1, `System has not been booted with systemd` on stderr |
+| `systemctl_list_failed_none`, `_one`, `_several` | `systemctl --system list-units --all --state=failed --no-pager --output=json` | the JSON listing of the failed units (one array in one line, systemd 249 and 255 alike, exit 0 also with units): none (`[]`); `kwfail.service` only; and seven, made by the `failedunits` section of `capture.sh`: `kwfail.service`, `kw\x2dfail.service` (an escape in the name), `-dash.service` (a name that starts with `-`), a service with a name of 95 characters and a description of 200 characters, `kwgone.service` (failed, its unit file removed afterwards: load state `not-found`), `kwsock.socket` and `kwmnt.mount`. These were captured on systemd 249.11-0ubuntu3.23 and 255.4-1ubuntu8.19. The root mount `-.mount` cannot be made to fail |
+| `systemctl_list_failed_no_systemd` | the same in the plain container | exit 1, nothing on stdout, `System has not been booted with systemd as init system (PID 1). Can't operate.` and `Failed to connect to bus: Host is down` on stderr |
 | `fail2ban_status_sshd` | `fail2ban-client -- status sshd` | running jail, exit 0 |
 | `fail2ban_status_nojail` | `fail2ban-client -- status nosuchjail` | `Sorry but the jail ... does not exist` on stdout, exit 255 |
 | `fail2ban_status_server_down` | `fail2ban-client -- status sshd` with the server stopped | `Failed to access socket path` on stderr, exit 255 |

@@ -119,6 +119,19 @@ func commandRoles() []corpusRole {
 			return exec(p, newRunner().AddError(svcArgv("fail2ban.service"), errors.New("boom "+f)), nil)
 		}},
 
+		// failed_units: the message of a command that fails, the text that a
+		// listing without a unit comes with, and the error of a command that
+		// cannot be run
+		{name: "failed_units exit status with a message", kind: "failed_units", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
+			return exec(failedProbe(t), newRunner().AddResult(failedArgv, execx.Result{ExitCode: 1, Stderr: []byte(f + "\n")}), nil)
+		}},
+		{name: "failed_units text on stderr next to an empty list", kind: "failed_units", status: result.Error, noNL: true, run: func(t *testing.T, f string) probes.Outcome {
+			return exec(failedProbe(t), newRunner().AddResult(failedArgv, execx.Result{Stdout: []byte("[]\n"), Stderr: []byte(f + "\n")}), nil)
+		}},
+		{name: "failed_units command that cannot be started", kind: "failed_units", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return exec(failedProbe(t), newRunner().AddError(failedArgv, errors.New("boom "+f)), nil)
+		}},
+
 		// fail2ban_jail
 		{name: "fail2ban unexpected status line", kind: "fail2ban_jail", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
 			return jail(t, inline(f+"\n", 0))

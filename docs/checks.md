@@ -22,6 +22,7 @@ deviation: nothing failed, but something needs a look.
 | `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48) |
 | `docker_exposure` | `/etc/docker/daemon.json`, the running dockerd's command line, `docker ps` and `docker inspect` | none |
 | `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
+| `failed_units` | `systemctl --system list-units --all --state=failed --no-pager --output=json`, the units of the system manager that are in the state `failed` | none |
 | `authorized_keys` | `sshd -T` (the shared run), `/etc/passwd`, and the users' authorized keys files | none (`authorized_keys.expected` is a top-level section) |
 | `disk_usage` | `/proc/self/mountinfo` and statfs on the mounts | `warn_percent` (80), `fail_percent` (90), `fstypes` (list) |
 | `cert_expiry` | certificate files | `paths` (list), `globs` (list, default Let's Encrypt), `warn_days` (30), `fail_days` (14) |
@@ -152,6 +153,40 @@ watch service has no `AF_UNIX`. A fail reaches a person only when a notifier is
 configured. Limit: a container whose healthcheck was never defined, or that stopped
 answering without a healthcheck noticing, is not seen; the check reports what Docker
 itself judged.
+
+`failed_units` (catalog check `system.failed_units`, severity `medium`) fails for
+every unit of the system manager that is in the state `failed`, one failing item per
+unit. The subject is the complete unit name as systemd writes it, with its type
+suffix, a backslash escape such as `\x2d` included and not decoded (an exception
+matches that text), for example `certbot.service` or `mnt-data.mount`. Units of
+every type count (service, timer, socket, mount and the others), also a failed unit
+whose file is gone, and also keepwatch's own units: `keepwatch-check.service` and
+`keepwatch-report.service` end as failed after exit status 3 or 4, so a run by hand
+after such an end names them, while the scheduled run, in which the unit is still
+`activating`, does not name itself, so this finding can appear and vanish between
+the two. A unit that systemd is about to restart is `activating` and not failed. A
+unit that another check asks about by name (`fail2ban.service` for
+`services.fail2ban_active`) is reported by that check and by this one. Only the
+system manager is asked: the units of the managers of users (`systemctl --user`) are
+not reported. The kind runs one query that lists units and never starts, stops,
+restarts, reloads or resets a unit; to clear the state of a unit that was dealt with,
+run `systemctl reset-failed <unit>` yourself.
+
+The listing is the JSON output of systemctl (systemd 249 and 255 have it), one array
+in one line. `failed_units` is `pass` only for a listing it understood completely and
+that holds no unit: exit status 0, the whole array with its closing bracket and the
+line end behind it, every item with a unit name, a load state, the active state
+`failed` and a sub state, no unit twice. Anything else is `error` and never `pass`: a
+timeout, a signal, truncated output, an exit status other than 0 (also "System has
+not been booted with systemd", where systemctl is installed but systemd is not
+running), output that is not understood, and an empty listing with a text on stderr.
+A listing with units is a `fail` whatever stderr holds. Without `systemctl` the check
+is `skipped`. With more than 100 failed units the report lists 99 and a marker "(N
+more not shown)"; the comparison with the previous run still counts every unit (see
+"At most 100 evidence items" below). A unit that failed and was reset or started again between two runs
+is not seen, as for every check. The check runs in the check service and in `keepwatch
+check`; the watch service runs no checks (it only records, as `posture` incidents,
+the alert-worthy changes between two runs).
 
 `authorized_keys` compares the SHA256 fingerprints of the keys in each user's
 authorized keys files with the top-level `authorized_keys.expected` section

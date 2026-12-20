@@ -181,3 +181,10 @@ checks:
     severity: high
     rationale: A container whose healthcheck fails is serving nothing useful while it still counts as running, so no unit status and no port check notices it. The check lists the running containers and fails for each one whose healthcheck reports unhealthy; containers without a healthcheck are not judged.
     fix_hint: Look at why the healthcheck fails ("docker inspect --format '{{json .State.Health}}' <container>" shows the last results, "docker logs <container>" the application's side) and fix or restart the container. A container that has no HEALTHCHECK cannot be judged; add one to its image or compose file if it matters.
+
+  - id: system.failed_units
+    title: No systemd unit is failed
+    kind: failed_units
+    severity: medium
+    rationale: A systemd unit in the state failed stopped doing its job and nothing restarts it by itself. A certbot renewal that stopped, a backup timer whose service failed or a mount that did not come up stay unseen until somebody looks at the unit list. The check lists every unit of the system manager that is failed, of every type, and fails for each one. Units of the managers of users are not asked.
+    fix_hint: Look at why the unit failed ("systemctl status <unit>" and "journalctl -u <unit>") and fix it. Once it is fixed or no longer wanted, "systemctl reset-failed <unit>" clears the state; keepwatch does not run it. A unit that is meant to be failed can be covered by an exception with its complete name.
