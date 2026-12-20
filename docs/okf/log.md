@@ -4,6 +4,8 @@
 
 ## 2026-12-20
 
+- 2026-12-20T22:05:54Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` with the v0.6.0 release: `docs/install.md` changed only in the version of the example archive, which none of them states. Only timestamps changed.
+
 - 2026-12-20T21:35:04Z, re-stamped `invariant-audit-chain.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-watch.md` and `overview-run.md` after the daemon learned to close a `posture` incident when a later run shows its problem is gone. Re-verified: fingerprints and the new scopes are hashes of raw values, the close reason is a fixed word and no text is cleaned twice, the limits page now says a fix made while the daemon is down is seen on the first poll while a new problem still is not. Citation lines moved; one claim changed.
 
 - 2026-12-20T18:32:51Z, re-stamped the docs that cite `docs/running.md`, `docs/checks.md`, `diff.go` or `posture.go` after pending security updates became one `posture` incident per check. Re-verified: the posture text is still the one text cleaned twice (the summary joins stored display subjects), the baseline is in memory, a load that races with a save is tried once more. Three line numbers moved; no claim changed.
