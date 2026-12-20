@@ -141,8 +141,9 @@ whether `systemctl` reaches systemd from inside its sandbox: it makes a one-shot
 that ends in `/bin/false` fail, runs `keepwatch-check.service`, and reads the output
 from the journal, which must name the unit as a failed one by the check
 `system.failed_units`; after `systemctl reset-failed` a second run must not name it as
-a finding, and the check must be an `error` in neither. Both results are two lines of
-the answer files, so a later systemd or a sandbox that cuts the service off from systemd
+a finding, and the check must be an `error` in neither. The second run must also show
+that the check ran: in the passing line, or as a failure for another unit. Both results
+are two lines of the answer files, so a later systemd or a sandbox that cuts the service off from systemd
 fails `make systemd`.
 
 After step 2 the harness enables the watch service (`watch.enabled: true`, and a

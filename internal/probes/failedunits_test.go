@@ -164,6 +164,8 @@ func TestFailedUnitsNeverPassWithoutAnAnswer(t *testing.T) {
 		{name: "a sub state of four words", res: inline(`[{"unit":"a.service","load":"loaded","active":"failed","sub":"failed-before-auto-restart","description":"x"}]`+"\n", 0), want: result.Fail, subj: []string{"a.service"}},
 		{name: "a load state that is not understood", res: inline(`[{"unit":"a.service","load":"lo aded","active":"failed","sub":"failed","description":"x"}]`+"\n", 0), want: result.Error},
 		{name: "a name with a space", res: inline(failedListing("cert bot.service"), 0), want: result.Error},
+		{name: "a name with a text behind the type", res: inline(failedListing("certbot.service.bak"), 0), want: result.Error},
+		{name: "a type without a name", res: inline(failedListing(".service"), 0), want: result.Error},
 		{name: "an empty name", res: inline(failedListing(""), 0), want: result.Error},
 		{name: "a name with a control character", res: inline(failedListing("cert\x1bbot.service"), 0), want: result.Error},
 		{name: "the same unit twice", res: inline(failedListing("certbot.service", "certbot.service"), 0), want: result.Error},
