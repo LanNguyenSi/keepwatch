@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Added
+
+- Check kind `failed_units` and the catalog check `system.failed_units` (severity `medium`): every unit of the system manager that is in the state `failed` is a failing item, of every type (service, timer, socket, mount and the others), also one whose unit file is gone; the subject is the complete unit name with its type suffix, for example `certbot.service`. It asks `systemctl --system list-units --all --state=failed --output=json` and never resets or restarts a unit. It is `pass` only for a listing it understood completely; a timeout, truncated output, an exit status other than 0 (also a host that is not booted with systemd) and output that is not understood are an `error`, and without `systemctl` it is skipped. Units of users' own managers are not reported, and a failed unit that another check asks about by name (`fail2ban.service`) is reported by both. The check runs without a configuration entry, so after the upgrade a host that already has a failed unit gets a `check_added` alert that names it. keepwatch's own `keepwatch-check.service` and `keepwatch-report.service` count too, after an end with exit status 3 or 4.
+
 ### Changed
 
 - The message of `check --notify` names the failing subjects in the line of every check that turns to `fail` (`new_failure`, or `check_added` with status `fail`): up to three, each in a code span, then "and N more" where N counts all failing subjects of the check, also those a cut list does not show, without excepted ones. Names are redacted and escaped before they are cut to 200 characters. The report, the history and the weekly report keep their change lines.
