@@ -58,7 +58,7 @@ it never stops the log.
 incident's fingerprint, a lowercase hex SHA-256 over the raw values of the
 rule id and what it is about, and it is derived from raw text so that a change
 of the redaction patterns can never merge or split incidents
-(`internal/event/event.go:113#"never derived from cleaned text"`). The consequence
+(`internal/event/event.go:127#"never derived from cleaned text"`). The consequence
 for the log is that the one field a reader joins records on is stable across
 versions of the redactor, and that it carries no host text itself: a hash of a
 secret-bearing subject can be compared, not read. The incident id is a short

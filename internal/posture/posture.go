@@ -1,14 +1,22 @@
 // Package posture turns the state file of the timer runs into Signals.
 //
 // The daemon polls the state file. The first usable state it sees is the
-// baseline and says nothing. A later state with another RunAt is compared with
-// the one before it, and every alert-worthy change becomes one Signal (for
-// pending security updates one per check, see signalsOf). The
+// baseline and gives no Signal. A later state with another RunAt is compared
+// with the one before it, and every alert-worthy change becomes one Signal
+// (for pending security updates one per check, see signalsOf). The
 // Signals are flagged Notify=false: `check --notify` is the one path that
 // notifies about posture, the daemon only records the deviation as an incident.
 //
-// The baseline lives in memory. A change made while the daemon is down is not
-// seen by it (the first poll after the start is a new baseline);
+// Every Signal carries its Scope: the check it is about and, for a new item
+// with a unique key, that item, as hashes (see scopeOf). Every poll that reads
+// a run it has not read before, the baseline included, also returns that run
+// (Result.Run), so the daemon can close the incidents whose problem the run
+// shows as gone (Run.Gone). That comparison is between the stored incidents
+// and the run, not between two runs, so a fix made while the daemon was down
+// closes its incident on the first poll after the start.
+//
+// The baseline lives in memory. A problem that came up while the daemon was
+// down gives no Signal (the first poll after the start is a new baseline);
 // `check --notify` still reports it.
 package posture
 
@@ -40,13 +48,23 @@ func New(store *state.Store, min result.Severity) *Source {
 	return &Source{load: store.Load, min: min}
 }
 
+// Result is what one Poll returns.
+type Result struct {
+	// Signals are the alert-worthy changes since the run before.
+	Signals []event.Signal
+	// Run is the run the poll read when it had not read that run (RunAt)
+	// before, the baseline included, and nil otherwise: each run is handed
+	// out once.
+	Run *Run
+}
+
 // Poll loads the state and returns the Signals of the changes since the last
-// run it saw. A load that races with a save is tried once more. A missing
-// state file is not an error and yields nothing. A state directory that
-// cannot be trusted, or a file that cannot be used (unreadable, foreign
-// schema version), is returned as an error; the baseline is kept, so the
-// next good load is compared with it.
-func (s *Source) Poll(now time.Time) ([]event.Signal, error) {
+// run it saw, and that run when it is new (see Result).
+// A load that races with a save is tried once more. A missing state file is
+// not an error and yields nothing. A state directory that cannot be trusted, or a file that
+// cannot be used (unreadable, foreign schema version), is returned as an
+// error; the baseline is kept, so the next good load is compared with it.
+func (s *Source) Poll(now time.Time) (Result, error) {
 	lr, err := s.load()
 	if err == nil && transient(lr.Problem) {
 		// A timer run replaced the file while it was being opened. The new
@@ -54,24 +72,118 @@ func (s *Source) Poll(now time.Time) ([]event.Signal, error) {
 		lr, err = s.load()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("posture: %w", err)
+		return Result{}, fmt.Errorf("posture: %w", err)
 	}
 	if lr.Missing {
-		return nil, nil
+		return Result{}, nil
 	}
 	if lr.Problem != "" || lr.State == nil {
-		return nil, fmt.Errorf("posture: state not usable: %s", lr.Problem)
+		return Result{}, fmt.Errorf("posture: state not usable: %s", lr.Problem)
 	}
 	cur := lr.State
 	prev := s.prev
 	if prev != nil && prev.RunAt.Equal(cur.RunAt) {
-		return nil, nil
+		return Result{}, nil
 	}
 	s.prev = cur
-	if prev == nil {
-		return nil, nil
+	res := Result{Run: &Run{st: cur}}
+	if prev != nil {
+		res.Signals = signalsOf(diff.Compute(prev, cur).Alerts(s.min), prev, cur, now)
 	}
-	return signalsOf(diff.Compute(prev, cur).Alerts(s.min), prev, cur, now), nil
+	return res, nil
+}
+
+// Reasons Run.Gone gives for a problem that is gone.
+const (
+	GonePass = "the check passes"
+	GoneItem = "the item no longer fails"
+)
+
+// Run is one run of the state file, as the daemon asks it whether the
+// problem of an incident is gone. It is not safe for concurrent use.
+type Run struct {
+	st     *state.State
+	checks map[event.Fingerprint]*state.Check
+	items  map[event.Fingerprint]map[event.Fingerprint]bool
+}
+
+// Gone reports whether the run shows that the problem of sc is gone, and the
+// reason (GonePass or GoneItem):
+//
+//   - the check of sc passes: everything of the check is gone, its item
+//     incidents, its hidden_new and its pending_updates incident included;
+//   - the check fails or warns, sc names an item, and the check's complete
+//     key set (state.Check.SetKeys) does not hold the item: the item is gone.
+//     The key set holds the excepted items too, so an excepted item counts as
+//     still there; a list too long for its keys to be stored proves nothing.
+//
+// Everything else proves nothing: an empty scope (an incident from before
+// scopes were stored), a check missing from the run, a check in error,
+// skipped or excepted, a check that fails or warns when sc names no item.
+func (r *Run) Gone(sc event.Scope) (string, bool) {
+	if r == nil || sc.Check == "" {
+		return "", false
+	}
+	if r.checks == nil {
+		r.checks = make(map[event.Fingerprint]*state.Check, len(r.st.Checks))
+		for i := range r.st.Checks {
+			c := &r.st.Checks[i]
+			r.checks[checkScope(c.ID)] = c
+		}
+	}
+	c := r.checks[sc.Check]
+	if c == nil {
+		return "", false
+	}
+	switch c.Status {
+	case result.Pass:
+		return GonePass, true
+	case result.Fail, result.Warn:
+	default:
+		return "", false
+	}
+	if sc.Item == "" {
+		return "", false
+	}
+	items, ok := r.itemsOf(sc.Check, c)
+	if !ok || items[sc.Item] {
+		return "", false
+	}
+	return GoneItem, true
+}
+
+// itemsOf returns the item scopes of all the keys of c, and false when its
+// key set is not complete. They are computed once per check and run, when an
+// incident asks for them.
+func (r *Run) itemsOf(check event.Fingerprint, c *state.Check) (map[event.Fingerprint]bool, bool) {
+	if m, ok := r.items[check]; ok {
+		return m, m != nil
+	}
+	if r.items == nil {
+		r.items = map[event.Fingerprint]map[event.Fingerprint]bool{}
+	}
+	keys, ok := c.SetKeys()
+	if !ok {
+		r.items[check] = nil
+		return nil, false
+	}
+	m := make(map[event.Fingerprint]bool, len(keys))
+	for _, k := range keys {
+		m[itemScope(c.ID, k)] = true
+	}
+	r.items[check] = m
+	return m, true
+}
+
+// checkScope and itemScope are the hashes a Scope holds: the check id, and
+// the check id with the raw key of an item (the hex SHA-256 of its raw
+// subject, as the state holds it). Both start with the rule id and have
+// another number of parts than any fingerprint of this package, so neither
+// equals one.
+func checkScope(checkID string) event.Fingerprint { return event.FingerprintOf(RuleID, checkID) }
+
+func itemScope(checkID, key string) event.Fingerprint {
+	return event.FingerprintOf(RuleID, checkID, "item", key)
 }
 
 // transient reports whether a load problem is the race with a concurrent save.
@@ -220,6 +332,7 @@ func pendingSignal(changes []diff.Change, cur *state.State, now time.Time) event
 		Notify:      false,
 		Subject:     first.CheckID,
 		Summary:     summary,
+		Scope:       event.Scope{Check: checkScope(first.CheckID)},
 	}
 }
 
@@ -230,28 +343,51 @@ func signalOf(ch diff.Change, prev, cur *state.State, now time.Time) event.Signa
 		subject = ch.CheckID + " " + ch.Subject
 		summary += " " + ch.Subject
 	}
+	key, unique := uniqueKey(ch, prev, cur)
+	part := ""
+	switch {
+	case unique:
+		part = "key:" + key
+	case ch.Subject != "":
+		part = "subject:" + ch.Subject
+	}
 	return event.Signal{
 		RuleID:      RuleID,
-		Fingerprint: event.FingerprintOf(RuleID, ch.CheckID, string(ch.Kind), rawKey(ch, prev, cur)),
+		Fingerprint: event.FingerprintOf(RuleID, ch.CheckID, string(ch.Kind), part),
 		Severity:    ch.Severity,
 		Time:        now,
 		Notify:      false,
 		Subject:     subject,
 		Summary:     summary,
+		Scope:       scopeOf(ch.CheckID, key, unique),
 	}
 }
 
-// rawKey returns the raw subject key of an item change, read from the state
-// item the display subject belongs to. diff.Change carries only the display
-// subject, which is cleaned and may be the same text for two items, and diff
-// may have taken it from either run. The key is used only when exactly one raw
-// key shows that text across the current and the previous run of the check.
-// Otherwise (a change of a whole check, or a display subject that is not
-// unique) the display subject stands in for it, so items that look alike share
+// scopeOf is the Scope of a change of check checkID: the check, and the item
+// when the change names one with a unique raw key. An item change whose key
+// is not unique (its fingerprint fell back to the display subject) gets no
+// item: the daemon cannot tell its item from another one, so only a pass of
+// the whole check closes its incident.
+func scopeOf(checkID, key string, unique bool) event.Scope {
+	sc := event.Scope{Check: checkScope(checkID)}
+	if unique {
+		sc.Item = itemScope(checkID, key)
+	}
+	return sc
+}
+
+// uniqueKey returns the raw subject key of an item change, read from the
+// state item the display subject belongs to, and whether there is exactly
+// one. diff.Change carries only the display subject, which is cleaned and
+// may be the same text for two items, and diff may have taken it from either
+// run. The key is used only when exactly one raw key shows that text across
+// the current and the previous run of the check. Otherwise (a change of a
+// whole check, or a display subject that is not unique) the fingerprint uses
+// the display subject instead (see signalOf), so items that look alike share
 // one fingerprint rather than getting another item's key.
-func rawKey(ch diff.Change, prev, cur *state.State) string {
+func uniqueKey(ch diff.Change, prev, cur *state.State) (string, bool) {
 	if ch.Subject == "" {
-		return ""
+		return "", false
 	}
 	var found string
 	n := 0
@@ -270,8 +406,5 @@ func rawKey(ch diff.Change, prev, cur *state.State) string {
 			}
 		}
 	}
-	if n == 1 {
-		return "key:" + found
-	}
-	return "subject:" + ch.Subject
+	return found, n == 1
 }

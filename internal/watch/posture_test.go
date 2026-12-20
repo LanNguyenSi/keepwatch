@@ -22,6 +22,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/posture"
 	"github.com/LanNguyenSi/keepwatch/internal/redact"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
+	"github.com/LanNguyenSi/keepwatch/internal/state"
 )
 
 // postureFake is a posture source that returns what the test queues for each
@@ -37,12 +38,12 @@ type postureReply struct {
 	err  error
 }
 
-func (p *postureFake) Poll(now time.Time) ([]event.Signal, error) {
+func (p *postureFake) Poll(now time.Time) (posture.Result, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.times = append(p.times, now)
 	if len(p.polls) == 0 {
-		return nil, nil
+		return posture.Result{}, nil
 	}
 	r := p.polls[0]
 	p.polls = p.polls[1:]
@@ -50,7 +51,7 @@ func (p *postureFake) Poll(now time.Time) ([]event.Signal, error) {
 	for i := range r.sigs {
 		r.sigs[i].Time = now
 	}
-	return r.sigs, r.err
+	return posture.Result{Signals: r.sigs}, r.err
 }
 
 func (p *postureFake) push(sigs []event.Signal, err error) {
@@ -378,7 +379,7 @@ func TestNilPostureSourceIsOff(t *testing.T) {
 // rateLimitedKeys is the number of keys of the noise path the package
 // comment counts: the literal keys below and one notify_dropped key per
 // drop reason.
-const rateLimitedKeys = 19
+const rateLimitedKeys = 20
 
 // dropReasons lists the DropReason constants of the alert package other than
 // NotDropped.
@@ -420,7 +421,7 @@ func dropReasons(t *testing.T) []string {
 func TestRateLimitedKeysAreCounted(t *testing.T) {
 	want := []string{
 		"audit_refused", "clock_clamp", "incident_full", "journal_gap", "journal_line_invalid", "line_too_long",
-		"posture_overflow", "posture_poll", "requests_pending", "requests_sweep", "results_lost", "signal_invalid",
+		"posture_fixed", "posture_overflow", "posture_poll", "requests_pending", "requests_sweep", "results_lost", "signal_invalid",
 		"stream_restart",
 	}
 	reasons := []alert.DropReason{alert.DropQueueFull, alert.DropIncident, alert.DropGlobal, alert.DropShutdown, alert.DropWorkerEnded, alert.DropInvalid}
@@ -951,5 +952,256 @@ func TestPostureRefusalsAreRateLimited(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != text || got[1] != "4 more within 1m0s: "+text {
 		t.Fatalf("refusal records = %q", got)
+	}
+}
+
+// postureRuns writes the state file a real posture source polls; each save is
+// one run, an hour after the one before.
+type postureRuns struct {
+	t     *testing.T
+	store *state.Store
+	at    time.Time
+}
+
+func newPostureRuns(t *testing.T) *postureRuns {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "kw")
+	store, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &postureRuns{t: t, store: store, at: t0.Truncate(time.Second)}
+}
+
+func (p *postureRuns) source() *posture.Source { return posture.New(p.store, PostureMinSeverity) }
+
+func (p *postureRuns) save(checks ...state.Check) {
+	p.t.Helper()
+	p.at = p.at.Add(time.Hour)
+	if err := p.store.Save(&state.State{SchemaVersion: state.SchemaVersion, RunAt: p.at, Checks: checks}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func pchk(id string, st result.Status, subjects ...string) state.Check {
+	c := state.Check{ID: id, Kind: "k", Status: st, Severity: result.High, Items: []state.Item{}}
+	for _, s := range subjects {
+		c.Items = append(c.Items, state.Item{Key: result.SubjectKey(s), Subject: s})
+	}
+	return c
+}
+
+// postureIncident returns the one posture incident of the store.
+func postureIncident(t *testing.T, h *harness) incident.Incident {
+	t.Helper()
+	var out []incident.Incident
+	for _, in := range h.store.List() {
+		if in.RuleID == posture.RuleID {
+			out = append(out, in)
+		}
+	}
+	if len(out) != 1 {
+		t.Fatalf("posture incidents %+v", out)
+	}
+	return out[0]
+}
+
+// A run that shows the problem of a posture incident is gone closes it, with
+// an incident_close record that says why and no notification; a later
+// signal of the same problem reopens it.
+func TestPostureFixClosesIncidents(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		runs      [4][]state.Check // baseline, opens, maybe closes, reopens
+		ack       bool             // ack the incident before the third run
+		restart   bool             // a new source (a daemon start) polls the third run first
+		wantClose string           // the reason in the record; empty: stays open
+	}{
+		{name: "the check passes", runs: [4][]state.Check{
+			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")},
+		}, wantClose: posture.GonePass},
+		{name: "an acked incident", ack: true, runs: [4][]state.Check{
+			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")},
+		}, wantClose: posture.GonePass},
+		{name: "the item is gone", runs: [4][]state.Check{
+			{pchk("c", result.Fail, "x")}, {pchk("c", result.Fail, "x", "y")}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Fail, "x", "y")},
+		}, wantClose: posture.GoneItem},
+		{name: "fixed while the daemon was down", restart: true, runs: [4][]state.Check{
+			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")},
+		}, wantClose: posture.GonePass},
+		{name: "the check is in error", runs: [4][]state.Check{
+			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Error)},
+		}},
+		{name: "the check warns", runs: [4][]state.Check{
+			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Warn, "x")},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, hopts{})
+			runs := newPostureRuns(t)
+			h.d.deps.Posture = runs.source()
+			step := func(checks []state.Check) {
+				t.Helper()
+				runs.save(checks...)
+				h.clk.add(DefaultHousekeepingInterval)
+				housekeepOnce(t, h)
+			}
+			step(c.runs[0])
+			step(c.runs[1])
+			in := postureIncident(t, h)
+			if in.State != incident.StateOpen || in.Scope.Check == "" {
+				t.Fatalf("opened %+v", in)
+			}
+			if c.ack {
+				h.d.mu.Lock()
+				_, err := h.store.Ack(in.ID)
+				h.d.mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.restart {
+				h.d.deps.Posture = runs.source()
+			}
+			step(c.runs[2])
+			got, _ := h.store.Get(in.ID)
+			var closes []audit.Record
+			for _, rec := range h.records() {
+				if rec.Kind == audit.IncidentClose {
+					closes = append(closes, rec)
+				}
+			}
+			if c.wantClose == "" {
+				if got.State == incident.StateClosed || len(closes) != 0 {
+					t.Fatalf("closed %+v, records %+v", got, closes)
+				}
+				return
+			}
+			if got.State != incident.StateClosed || got.Closed != incident.ClosedFixed {
+				t.Fatalf("not closed as fixed: %+v", got)
+			}
+			if len(closes) != 1 || closes[0].IncidentID != in.ID || !strings.Contains(closes[0].Summary, c.wantClose) {
+				t.Fatalf("close records %+v", closes)
+			}
+			// The same run is not compared again.
+			h.clk.add(DefaultHousekeepingInterval)
+			housekeepOnce(t, h)
+			if n := h.count(audit.IncidentClose); n != 1 {
+				t.Fatalf("incident_close = %d after a pass without a new run", n)
+			}
+			step(c.runs[3])
+			again, _ := h.store.Get(in.ID)
+			if again.State != incident.StateOpen || again.Closed != "" || again.ReopenCount != 1 || h.count(audit.IncidentReopen) != 1 {
+				t.Fatalf("not reopened: %+v", again)
+			}
+			if len(h.notif.sent()) != 0 || h.count(audit.NotifySent)+h.count(audit.NotifyFailed)+h.count(audit.NotifyDropped) != 0 {
+				t.Fatalf("a close or reopen was notified: %v", h.kinds())
+			}
+		})
+	}
+}
+
+// A signal still queued for a problem that a later run shows as gone is
+// dropped and counted; it opens no incident afterwards.
+func TestPostureQueuedSignalOfAFixedProblemIsDropped(t *testing.T) {
+	h := newHarness(t, hopts{opt: Options{AuditBudget: 1}})
+	if pp := h.d.posturePerPass(); pp != 1 {
+		t.Fatalf("posturePerPass = %d", pp)
+	}
+	runs := newPostureRuns(t)
+	h.d.deps.Posture = runs.source()
+	step := func(checks ...state.Check) {
+		t.Helper()
+		runs.save(checks...)
+		h.clk.add(DefaultHousekeepingInterval)
+		housekeepOnce(t, h)
+	}
+	step(pchk("a", result.Pass), pchk("b", result.Pass))
+	step(pchk("a", result.Fail, "x"), pchk("b", result.Fail, "x")) // one handled, one queued
+	if n := len(h.store.List()); n != 1 {
+		t.Fatalf("incidents after the first pass: %d", n)
+	}
+	first := h.store.List()[0]
+	// The next run fixes both checks: the queued signal is dropped, the
+	// stored incident is closed.
+	step(pchk("a", result.Pass), pchk("b", result.Pass))
+	for i := 0; i < 3; i++ {
+		h.clk.add(DefaultHousekeepingInterval)
+		housekeepOnce(t, h)
+	}
+	list := h.store.List()
+	if len(list) != 1 || list[0].ID != first.ID || list[0].State != incident.StateClosed {
+		t.Fatalf("incidents %+v", list)
+	}
+	h.d.mu.Lock()
+	queued := len(h.d.postureQueue)
+	err := h.d.flushNoise(true)
+	h.d.mu.Unlock()
+	if err != nil || queued != 0 {
+		t.Fatalf("queued %d, %v", queued, err)
+	}
+	dropped := 0
+	for _, rec := range h.records() {
+		if rec.Kind == audit.InputError && strings.Contains(rec.Summary, "its problem is gone") {
+			dropped++
+		}
+	}
+	if dropped != 1 {
+		t.Fatalf("drop records = %d: %v", dropped, h.kinds())
+	}
+}
+
+// Many closes at once take the posture rule's budget: those over it are
+// counted in the rule's count record, none is lost without a trace.
+func TestPostureManyClosesAreCounted(t *testing.T) {
+	h := newHarness(t, hopts{noWorker: true})
+	runs := newPostureRuns(t)
+	h.d.deps.Posture = runs.source()
+	const n = 25
+	var pass, fail []state.Check
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("c%02d", i)
+		pass, fail = append(pass, pchk(id, result.Pass)), append(fail, pchk(id, result.Fail, "x"))
+	}
+	runs.save(pass...)
+	housekeepOnce(t, h)
+	runs.save(fail...)
+	for k := 0; len(h.store.List()) < n; k++ {
+		if k > n {
+			t.Fatal("the backlog does not drain")
+		}
+		h.clk.add(DefaultHousekeepingInterval)
+		housekeepOnce(t, h)
+	}
+	h.clk.add(2 * DefaultNoiseInterval)
+	runs.save(pass...)
+	h.d.mu.Lock()
+	before := len(h.records())
+	err := h.d.housekeep()
+	if err == nil {
+		err = h.d.flushNoise(true)
+	}
+	h.d.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range h.store.List() {
+		if in.State != incident.StateClosed || in.Closed != incident.ClosedFixed {
+			t.Fatalf("not closed %+v", in)
+		}
+	}
+	written, counted := 0, 0
+	for _, rec := range h.records()[before:] {
+		switch {
+		case rec.Kind == audit.IncidentClose:
+			written++
+		case strings.Contains(rec.Summary, "incident records of rule posture"):
+			if _, err := fmt.Sscanf(rec.Summary, "%d more", &counted); err != nil {
+				t.Fatalf("count record %q", rec.Summary)
+			}
+		}
+	}
+	if written == 0 || written+counted != n {
+		t.Fatalf("written %d, counted %d, want %d in all", written, counted, n)
 	}
 }

@@ -404,6 +404,8 @@ func TestOpenReportsProblemsAndLeavesFileAlone(t *testing.T) {
 		{"incident id key not spelled exactly", []byte(`{"schema_version":2,"incidents":[{"ID":"a","fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}]}`), ErrCorrupt},
 		{"incident fingerprint key not spelled exactly", []byte(`{"schema_version":2,"incidents":[{"id":"a","Fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}]}`), ErrCorrupt},
 		{"top-level key repeated", []byte(`{"schema_version":2,"incidents":[],"incidents":[]}`), ErrCorrupt},
+		{"incident scope key not spelled exactly", []byte(`{"schema_version":2,"incidents":[{"id":"a","fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z","Scope_Check":"ab12"}]}`), ErrCorrupt},
+		{"incident close reason key with its tag option", []byte(`{"schema_version":2,"incidents":[{"id":"a","fingerprint":"ab12","rule_id":"r","severity":"medium","state":"closed","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z","close_reason,omitempty":"idle"}]}`), ErrCorrupt},
 		{"incident key repeated", []byte(`{"schema_version":2,"incidents":[{"id":"a","fingerprint":"ab12","rule_id":"r","severity":"medium","state":"open","state":"closed","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z"}]}`), ErrCorrupt},
 	}
 	for _, c := range cases {
@@ -1447,6 +1449,12 @@ func TestOpenStrictValues(t *testing.T) {
 		{"retired id empty", mustJSON(fileDoc{SchemaVersion: SchemaVersion, RetiredIDs: []string{""}})},
 		{"retired id long", mustJSON(fileDoc{SchemaVersion: SchemaVersion, RetiredIDs: []string{long}})},
 		{"too many retired ids", mustJSON(fileDoc{SchemaVersion: SchemaVersion, RetiredIDs: manyIDs(MaxRetiredIDs + 1)})},
+		{"scope item without a check", mod(func(w *wireItem) { w.ScopeItem = string(fp(2)) })},
+		{"scope check not a fingerprint", mod(func(w *wireItem) { w.ScopeCheck = "Check" })},
+		{"scope item not a fingerprint", mod(func(w *wireItem) { w.ScopeCheck, w.ScopeItem = string(fp(2)), strings.Repeat("a", 65) })},
+		{"unknown close reason", mod(func(w *wireItem) { w.State, w.CloseReason = string(StateClosed), "evicted" })},
+		{"close reason of an open incident", mod(func(w *wireItem) { w.CloseReason = string(ClosedFixed) })},
+		{"close reason of an acked incident", mod(func(w *wireItem) { w.State, w.CloseReason = string(StateAcked), string(ClosedIdle) })},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1462,7 +1470,10 @@ func TestOpenStrictValues(t *testing.T) {
 	it := item(strings.Repeat("i", MaxIDLen), fp(1), StateOpen, t0)
 	it.Title, it.Summary, it.RuleID = strings.Repeat("t", MaxTitleRunes), strings.Repeat("s", MaxSummaryRunes), strings.Repeat("r", MaxRuleIDRunes)
 	it.Count = 0
-	writeRaw(t, p, mustJSON(fileDoc{SchemaVersion: SchemaVersion, Incidents: []wireItem{it}, RetiredIDs: []string{strings.Repeat("j", MaxIDLen)}}))
+	it.ScopeCheck, it.ScopeItem = string(fp(7)), string(fp(8))
+	closed := item("bbbbbbbb", fp(2), StateClosed, t0)
+	closed.ScopeCheck, closed.CloseReason = string(fp(7)), string(ClosedFixed)
+	writeRaw(t, p, mustJSON(fileDoc{SchemaVersion: SchemaVersion, Incidents: []wireItem{it, closed}, RetiredIDs: []string{strings.Repeat("j", MaxIDLen)}}))
 	if _, err := Open(d); err != nil {
 		t.Fatalf("at the bounds: %v", err)
 	}
@@ -1588,5 +1599,182 @@ func TestOpenRefusesControlCharactersInIDs(t *testing.T) {
 	}
 	if len(s4.List()) != MaxIncidents || len(s4.retired) != 2 {
 		t.Fatalf("reloaded %d incidents, %d retired", len(s4.List()), len(s4.retired))
+	}
+}
+
+// A file written by v0.5.0 has no scope and no close reason: it loads, its
+// incidents have neither, and a closed one keeps its state.
+func TestOpenFileWithoutScopeOrCloseReason(t *testing.T) {
+	d, p := openDir(t)
+	writeRaw(t, p, []byte(`{"schema_version":2,"incidents":[`+
+		`{"id":"aaaaaaaa","fingerprint":"ab12","rule_id":"posture","severity":"medium","state":"open","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z","notify":false,"reopen_count":0,"notified_at":"0001-01-01T00:00:00Z"},`+
+		`{"id":"bbbbbbbb","fingerprint":"cd34","rule_id":"posture","severity":"medium","state":"closed","title":"t","summary":"s","count":1,"first_seen":"2026-01-02T03:04:05Z","last_seen":"2026-01-02T03:04:05Z","notify":false,"reopen_count":0,"notified_at":"0001-01-01T00:00:00Z"}`+
+		`],"retired_ids":[]}`))
+	s, err := Open(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := s.List()
+	if len(got) != 2 || got[1].State != StateClosed {
+		t.Fatalf("list %+v", got)
+	}
+	for _, in := range got {
+		if in.Scope != (event.Scope{}) || in.Closed != "" {
+			t.Errorf("%s: scope %+v closed %q", in.ID, in.Scope, in.Closed)
+		}
+	}
+	// Saving it again writes none of the new keys for them.
+	if _, err := s.Ack("aaaaaaaa"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(p, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"scope_check", "scope_item", "close_reason"} {
+		if strings.Contains(string(raw), k) {
+			t.Errorf("file holds %s:\n%s", k, raw)
+		}
+	}
+}
+
+// Every way of closing records its reason, the reason survives a reload, and
+// a reopen clears it.
+func TestCloseReasons(t *testing.T) {
+	idle := t0.Add(DefaultIdleClose + time.Hour)
+	for _, c := range []struct {
+		name  string
+		close func(t *testing.T, s *Store, id string)
+		want  CloseReason
+	}{
+		{"request", func(t *testing.T, s *Store, id string) { setState(t, s, id, StateClosed) }, ClosedRequest},
+		{"idle sweep", func(t *testing.T, s *Store, id string) {
+			if _, err := s.Sweep(idle); err != nil {
+				t.Fatal(err)
+			}
+		}, ClosedIdle},
+		{"idle on apply", func(t *testing.T, s *Store, id string) {
+			if r := mustApply(t, s, sig(fp(9), false, idle), disp); len(r.AutoClosed) != 1 || r.AutoClosed[0].Closed != ClosedIdle {
+				t.Fatalf("auto closed %+v", r.AutoClosed)
+			}
+		}, ClosedIdle},
+		{"fixed", func(t *testing.T, s *Store, id string) {
+			if got, err := s.CloseFixed("r", []string{id}); err != nil || len(got) != 1 || got[0].Closed != ClosedFixed {
+				t.Fatalf("CloseFixed = %+v %v", got, err)
+			}
+		}, ClosedFixed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, d, _ := newStore(t)
+			id := mustApply(t, s, sig(fp(1), false, t0), disp).Incident.ID
+			c.close(t, s, id)
+			if in, _ := s.Get(id); in.State != StateClosed || in.Closed != c.want {
+				t.Fatalf("after close %+v", in)
+			}
+			s2, err := Open(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if in, _ := s2.Get(id); in.State != StateClosed || in.Closed != c.want {
+				t.Fatalf("after reload %+v", in)
+			}
+			r := mustApply(t, s2, sig(fp(1), false, idle.Add(time.Hour)), disp)
+			if r.Outcome != Reopened || r.Incident.Closed != "" {
+				t.Fatalf("reopen %v %+v", r.Outcome, r.Incident)
+			}
+			s3, err := Open(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if in, _ := s3.Get(id); in.State != StateOpen || in.Closed != "" {
+				t.Fatalf("reopened after reload %+v", in)
+			}
+		})
+	}
+}
+
+// CloseFixed closes only open and acked incidents of the rule it names.
+func TestCloseFixedClosesOnlyOpenOrAckedOfItsRule(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		rule   string
+		state  State
+		id     string // the id asked for; empty: the incident's
+		closes bool
+	}{
+		{name: "open", rule: "posture", state: StateOpen, closes: true},
+		{name: "acked", rule: "posture", state: StateAcked, closes: true},
+		{name: "closed", rule: "posture", state: StateClosed},
+		{name: "another rule", rule: "ssh", state: StateOpen},
+		{name: "unknown id", rule: "posture", state: StateOpen, id: "nope"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, d, _ := newStore(t)
+			sg := sig(fp(1), false, t0)
+			sg.RuleID = c.rule
+			id := mustApply(t, s, sg, disp).Incident.ID
+			setState(t, s, id, c.state)
+			before, _ := s.Get(id)
+			ask := c.id
+			if ask == "" {
+				ask = id
+			}
+			got, err := s.CloseFixed("posture", []string{ask})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(got) == 1) != c.closes {
+				t.Fatalf("closed %+v", got)
+			}
+			s2, err := Open(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in, _ := s2.Get(id)
+			if c.closes {
+				if in.State != StateClosed || in.Closed != ClosedFixed || got[0].ID != id {
+					t.Fatalf("stored %+v returned %+v", in, got)
+				}
+				return
+			}
+			if in != before {
+				t.Fatalf("changed %+v, was %+v", in, before)
+			}
+		})
+	}
+}
+
+// The scope of a signal is stored, a signal without one leaves it, and a
+// malformed one is refused.
+func TestApplyKeepsScope(t *testing.T) {
+	sc := event.Scope{Check: fp(7), Item: fp(8)}
+	with := func(f event.Fingerprint, sc event.Scope, at time.Time) event.Signal {
+		sg := sig(f, false, at)
+		sg.Scope = sc
+		return sg
+	}
+	s, d, _ := newStore(t)
+	if in := mustApply(t, s, with(fp(1), sc, t0), disp).Incident; in.Scope != sc {
+		t.Fatalf("opened %+v", in.Scope)
+	}
+	if in := mustApply(t, s, with(fp(1), event.Scope{}, t0.Add(time.Second)), disp).Incident; in.Scope != sc {
+		t.Fatalf("an update without a scope changed it: %+v", in.Scope)
+	}
+	// An incident stored without a scope gains one with its next signal.
+	mustApply(t, s, sig(fp(2), false, t0), disp)
+	if in := mustApply(t, s, with(fp(2), event.Scope{Check: fp(7)}, t0.Add(time.Second)), disp).Incident; in.Scope != (event.Scope{Check: fp(7)}) {
+		t.Fatalf("not gained %+v", in.Scope)
+	}
+	s2, err := Open(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := s2.Get(s.List()[0].ID); in.Scope != sc {
+		t.Fatalf("after reload %+v", in.Scope)
+	}
+	for _, bad := range []event.Scope{{Item: fp(8)}, {Check: "XY"}, {Check: fp(7), Item: "no"}} {
+		if _, err := s.Apply(with(fp(3), bad, t0), disp); !errors.Is(err, ErrInvalidSignal) {
+			t.Errorf("scope %+v: %v", bad, err)
+		}
 	}
 }

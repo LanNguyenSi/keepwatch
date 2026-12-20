@@ -44,7 +44,7 @@ incident store, the audit log, the cursor and the login baseline
 (`internal/watch/cursor.go:25#"The daemon is the only writer"`), and the one
 mutex of the `Daemon` is held while a line, a notification result or a
 housekeeping pass is handled, because the incident store does no locking of
-its own (`internal/watch/daemon.go:515#"mu            sync.Mutex"`). The
+its own (`internal/watch/daemon.go:538#"mu            sync.Mutex"`). The
 stream callback, the housekeeping tick and the result loop of the alert worker
 are three goroutines, and they take turns on that mutex. Two consequences:
 a slow step under the mutex (a store write, an audit `fsync`) holds up the
@@ -65,7 +65,7 @@ itself: `check` and the timer services stay unlocked
 (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`). A `check`
 that moves `state.json` while the daemon runs is therefore legal; the posture
 source reads that file read-only and tries a load that raced a save once more
-(`internal/posture/posture.go:44#"A load that races with a save is tried once more"`).
+(`internal/posture/posture.go:63#"A load that races with a save is tried once more"`).
 
 **At least once, never lost, and why that is enough.** Only handled lines move
 the cursor, and the cursor is saved after the work: a signal at once, other
@@ -132,4 +132,4 @@ worker get their limits from one value, so they cannot disagree.
 error, because there is no unaudited operation; a full log writes one terminal
 record into the reserve and stops with `ErrAuditFull`; `Run` returns nil only
 after its context was cancelled, so every other end is a non-zero exit and the
-service manager starts it again (`internal/watch/daemon.go:607#"func (d *Daemon) Run"`).
+service manager starts it again (`internal/watch/daemon.go:630#"func (d *Daemon) Run"`).

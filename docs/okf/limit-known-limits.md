@@ -147,11 +147,13 @@ adjacent ones stop short.
   exists. See `invariant-audit-chain.md`.
 - **Posture changes while the daemon is down are not incidents.** The posture
   source keeps its baseline in memory, so the first state it sees after a
-  start is a new baseline: a change that happened while the daemon was down, or
-  across a restart of it, is never turned into an incident
-  (`internal/posture/posture.go:10#"The baseline lives in memory"`).
-  `check --notify` still reports such a change, and it stays the one path that
-  notifies about posture.
+  start is a new baseline: a new problem that came up while the daemon was
+  down, or across a restart of it, is never turned into an incident
+  (`internal/posture/posture.go:18#"The baseline lives in memory"`). A fix
+  made meanwhile is seen: the stored incidents are compared with that first
+  state too and closed when it shows their problem gone. `check --notify`
+  still reports such a change, and it stays the one path that notifies about
+  posture.
 - **Thresholds count lines, not attempts.** The rules count matching journal
   lines, and sshd writes one to three of them for one login attempt, so a
   configured threshold is a count of lines

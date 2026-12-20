@@ -216,6 +216,12 @@ type wireItem struct {
 	Notify      bool      `json:"notify"`
 	ReopenCount int       `json:"reopen_count"`
 	NotifiedAt  time.Time `json:"notified_at"`
+	// The fields below were added after v0.5.0, which refuses a file that
+	// holds one; they are left out when empty, and a file without them
+	// loads with empty values.
+	ScopeCheck  string `json:"scope_check,omitempty"`
+	ScopeItem   string `json:"scope_item,omitempty"`
+	CloseReason string `json:"close_reason,omitempty"`
 }
 
 // fileKeys and wireItemKeys are the keys of the incident file, spelled
@@ -229,7 +235,8 @@ var (
 		rt := reflect.TypeOf(wireItem{})
 		m := make(map[string]bool, rt.NumField())
 		for i := 0; i < rt.NumField(); i++ {
-			m[rt.Field(i).Tag.Get("json")] = true
+			name, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
+			m[name] = true
 		}
 		return m
 	}()
@@ -242,6 +249,8 @@ func toWire(in Incident) wireItem {
 		Title: in.Title, Summary: in.Summary, Count: in.Count,
 		FirstSeen: in.FirstSeen, LastSeen: in.LastSeen, Notify: in.Notify,
 		ReopenCount: in.ReopenCount, NotifiedAt: in.NotifiedAt,
+		ScopeCheck: string(in.Scope.Check), ScopeItem: string(in.Scope.Item),
+		CloseReason: string(in.Closed),
 	}
 }
 
@@ -252,7 +261,34 @@ func fromWire(w wireItem) Incident {
 		Title: w.Title, Summary: w.Summary, Count: w.Count,
 		FirstSeen: w.FirstSeen, LastSeen: w.LastSeen, Notify: w.Notify,
 		ReopenCount: w.ReopenCount, NotifiedAt: w.NotifiedAt,
+		Scope:  event.Scope{Check: event.Fingerprint(w.ScopeCheck), Item: event.Fingerprint(w.ScopeItem)},
+		Closed: CloseReason(w.CloseReason),
 	}
+}
+
+// validScope reports whether sc is a scope the store keeps: empty, or a
+// check fingerprint with an optional item fingerprint.
+func validScope(sc event.Scope) bool {
+	switch {
+	case sc.Check == "":
+		return sc.Item == ""
+	case !validFingerprint(sc.Check):
+		return false
+	}
+	return sc.Item == "" || validFingerprint(sc.Item)
+}
+
+// validClosed reports whether r is a close reason an incident in state st
+// may carry: none while it is open or acked; for a closed one none (closed
+// before the reason was stored) or one of the known reasons.
+func validClosed(st State, r CloseReason) bool {
+	switch r {
+	case "":
+		return true
+	case ClosedRequest, ClosedIdle, ClosedFixed:
+		return st == StateClosed
+	}
+	return false
 }
 
 // Open loads the store from dir. A missing file is an empty store. A file
@@ -263,7 +299,9 @@ func fromWire(w wireItem) Incident {
 // state or severity, a negative count, an empty, over-long or repeated id, an
 // id holding a control character or bytes that are not valid UTF-8, a
 // fingerprint that is not lowercase hex of at most 64 characters, a repeated
-// fingerprint, text beyond its bound, a retired id that is repeated or in
+// fingerprint, a scope that is not one (an item without a check, a hash that
+// is not a fingerprint), a close reason that is unknown or on an incident that
+// is not closed, text beyond its bound, a retired id that is repeated or in
 // use, a top-level or incident key that is unknown or not spelled exactly, a
 // key repeated at either level, or more than MaxIncidents incidents or
 // MaxRetiredIDs retired ids.
@@ -345,6 +383,12 @@ func decode(b []byte) ([]Incident, []string, error) {
 		}
 		if !validFingerprint(event.Fingerprint(w.Fingerprint)) {
 			return nil, nil, fmt.Errorf("%w: incident %d has an invalid fingerprint", ErrCorrupt, i)
+		}
+		if !validScope(event.Scope{Check: event.Fingerprint(w.ScopeCheck), Item: event.Fingerprint(w.ScopeItem)}) {
+			return nil, nil, fmt.Errorf("%w: incident %d has an invalid scope", ErrCorrupt, i)
+		}
+		if !validClosed(State(w.State), CloseReason(w.CloseReason)) {
+			return nil, nil, fmt.Errorf("%w: incident %d has an invalid close reason", ErrCorrupt, i)
 		}
 		if w.Count < 0 || w.ReopenCount < 0 {
 			return nil, nil, fmt.Errorf("%w: incident %d has a negative count", ErrCorrupt, i)
@@ -661,7 +705,7 @@ func sweepList(list []Incident, now time.Time, idle time.Duration) []Incident {
 	var closed []Incident
 	for i := range list {
 		if list[i].State != StateClosed && now.Sub(list[i].LastSeen) > idle {
-			list[i].State = StateClosed
+			list[i].State, list[i].Closed = StateClosed, ClosedIdle
 			closed = append(closed, list[i])
 		}
 	}
@@ -714,7 +758,13 @@ func (s *Store) Sweep(now time.Time) ([]Incident, error) {
 //     state stays, Title and Summary are replaced and the severity only
 //     escalates.
 //   - closed incident: it is reopened (Reopened), ReopenCount grows, NotifiedAt
-//     is cleared and the severity is the reopening signal's.
+//     and the close reason are cleared and the severity is the reopening
+//     signal's.
+//
+// A signal with a scope sets the incident's scope (a signal without one, as
+// of a journal rule, leaves it alone), so a posture incident stored before
+// scopes were gains one with its next signal. A scope that is not one (see
+// validScope) is ErrInvalidSignal.
 //
 // Result.Notify is true for Opened and Reopened when signal.Notify is set;
 // Result.Pending covers a notification that was not marked (see Pending). The
@@ -731,6 +781,9 @@ func (s *Store) Apply(sig event.Signal, display Display) (Result, error) {
 	}
 	if !usableTime(sig.Time) {
 		return Result{}, fmt.Errorf("%w: signal time %v is zero or outside the years 1 to 9999", ErrInvalidSignal, sig.Time)
+	}
+	if !validScope(sig.Scope) {
+		return Result{}, fmt.Errorf("%w: scope is not a check fingerprint with an optional item fingerprint", ErrInvalidSignal)
 	}
 	title := cut(display.Title, MaxTitleRunes)
 	summary := cut(display.Summary, MaxSummaryRunes)
@@ -753,6 +806,7 @@ func (s *Store) Apply(sig event.Signal, display Display) (Result, error) {
 			Fingerprint: sig.Fingerprint, RuleID: ruleID,
 			Severity: sig.Severity, State: StateOpen, Title: title, Summary: summary,
 			Count: 1, FirstSeen: sig.Time, LastSeen: sig.Time, Notify: sig.Notify,
+			Scope: sig.Scope,
 		}
 		if len(list) >= MaxIncidents {
 			ev := 0
@@ -778,8 +832,11 @@ func (s *Store) Apply(sig event.Signal, display Display) (Result, error) {
 			in.LastSeen = sig.Time
 		}
 		in.Title, in.Summary = title, summary
+		if sig.Scope.Check != "" {
+			in.Scope = sig.Scope
+		}
 		if CanReopen(in.State) {
-			in.State = StateOpen
+			in.State, in.Closed = StateOpen, ""
 			in.ReopenCount++
 			in.Notify = sig.Notify
 			in.Severity = sig.Severity
@@ -834,8 +891,39 @@ func (s *Store) MarkNotified(id string, reopenCount int, at time.Time) (Incident
 // Ack moves an open incident to acked.
 func (s *Store) Ack(id string) (Incident, error) { return s.transition(id, StateAcked) }
 
-// Close moves an open or acked incident to closed.
+// Close moves an open or acked incident to closed, with close reason
+// ClosedRequest.
 func (s *Store) Close(id string) (Incident, error) { return s.transition(id, StateClosed) }
+
+// CloseFixed closes, with close reason ClosedFixed, every incident named in
+// ids that is open or acked and has rule id ruleID, in one write, and
+// returns them closed in the order of the store. An id of another rule, of a
+// closed incident or of no incident is passed over: the watch daemon closes
+// posture incidents this way and nothing else.
+func (s *Store) CloseFixed(ruleID string, ids []string) ([]Incident, error) {
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	list := append([]Incident(nil), s.list...)
+	var closed []Incident
+	for i := range list {
+		in := &list[i]
+		if !want[in.ID] || in.RuleID != ruleID || in.State == StateClosed {
+			continue
+		}
+		in.State, in.Closed = StateClosed, ClosedFixed
+		closed = append(closed, *in)
+	}
+	if len(closed) == 0 {
+		return nil, nil
+	}
+	if err := s.save(list, s.retired); err != nil {
+		return nil, err
+	}
+	s.list = list
+	return closed, nil
+}
 
 func (s *Store) transition(id string, to State) (Incident, error) {
 	for i, in := range s.list {
@@ -847,6 +935,9 @@ func (s *Store) transition(id string, to State) (Incident, error) {
 		}
 		list := append([]Incident(nil), s.list...)
 		list[i].State = to
+		if to == StateClosed {
+			list[i].Closed = ClosedRequest
+		}
 		if err := s.save(list, s.retired); err != nil {
 			return Incident{}, err
 		}

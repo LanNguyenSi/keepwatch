@@ -38,7 +38,28 @@ type Incident struct {
 	// ReopenCount is the number of times the incident was reopened.
 	ReopenCount int
 	NotifiedAt  time.Time
+	// Scope is what a posture incident is about, as hashes (see
+	// event.Scope), taken from its signals; empty for the journal rules and
+	// for posture incidents stored before scopes were.
+	Scope event.Scope
+	// Closed says how a closed incident was closed; empty while it is open
+	// or acked, and for an incident closed before the reason was stored.
+	Closed CloseReason
 }
+
+// CloseReason says how an incident was closed. It is one of a fixed set of
+// words, never free text.
+type CloseReason string
+
+const (
+	// ClosedRequest: closed by hand, through a request (Close).
+	ClosedRequest CloseReason = "request"
+	// ClosedIdle: closed automatically after being idle (Apply, Sweep).
+	ClosedIdle CloseReason = "idle"
+	// ClosedFixed: closed by the watch daemon because a run showed the
+	// problem is gone (CloseFixed).
+	ClosedFixed CloseReason = "fixed"
+)
 
 // CanTransition reports whether a request action may move an incident from
 // one state to another: open to acked, open to closed, acked to closed.

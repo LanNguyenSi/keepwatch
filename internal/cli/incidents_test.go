@@ -510,3 +510,81 @@ func TestArgumentsAfterTerminatorArePositional(t *testing.T) {
 		t.Errorf("exit %d stderr %q pending %d, want 2 and none", code, errb.String(), len(f.pending()))
 	}
 }
+
+// incident show says how a closed incident was closed, in text and JSON; an
+// incident closed before the reason was stored says unknown, an open one
+// says nothing.
+func TestIncidentShowClosedBy(t *testing.T) {
+	withStore := func(f *incFix, do func(st *incident.Store) error) {
+		f.t.Helper()
+		d, err := securefile.OpenDir(f.stateDir, false, securefile.DefaultOwnerOf)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		defer d.Close()
+		st, err := incident.Open(d)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		if err := do(st); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		close func(f *incFix, id string)
+		want  string // empty: no closed-by line or field
+	}{
+		{"open", func(f *incFix, id string) {}, ""},
+		{"by request", func(f *incFix, id string) { f.setState(id, incident.StateClosed) }, "request"},
+		{"idle", func(f *incFix, id string) {
+			withStore(f, func(st *incident.Store) error {
+				_, err := st.Sweep(incT0.Add(incident.DefaultIdleClose + time.Hour))
+				return err
+			})
+		}, "idle"},
+		{"fixed", func(f *incFix, id string) {
+			withStore(f, func(st *incident.Store) error {
+				_, err := st.CloseFixed("ssh.bruteforce", []string{id})
+				return err
+			})
+		}, "fixed"},
+		{"closed before the reason was stored", func(f *incFix, id string) {
+			f.setState(id, incident.StateClosed)
+			var doc map[string]any
+			if err := json.Unmarshal(f.file(), &doc); err != nil {
+				f.t.Fatal(err)
+			}
+			for _, in := range doc["incidents"].([]any) {
+				delete(in.(map[string]any), "close_reason")
+			}
+			b, err := json.Marshal(doc)
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(f.stateDir, incident.FileName), b, 0o600); err != nil {
+				f.t.Fatal(err)
+			}
+		}, "unknown"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newIncFix(t)
+			id := f.add(1, result.High, "the title", "the summary")
+			c.close(f, id)
+			code, out, _ := f.runSub("show", id)
+			has := strings.Contains(out, "closed by:")
+			if code != ExitOK || has != (c.want != "") || (c.want != "" && !strings.Contains(out, "closed by:   "+c.want+"\n")) {
+				t.Errorf("text (exit %d):\n%s", code, out)
+			}
+			code, out, _ = f.runSub("show", id, "--format", "json")
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(out), &doc); code != ExitOK || err != nil {
+				t.Fatalf("json %q err %v", out, err)
+			}
+			got, present := doc["closed_by"]
+			if present != (c.want != "") || (c.want != "" && got != c.want) {
+				t.Errorf("closed_by = %v (present %v), want %q", got, present, c.want)
+			}
+		})
+	}
+}

@@ -44,6 +44,9 @@ func seq(rs ...state.LoadResult) *Source {
 
 func ok(s *state.State) state.LoadResult { return state.LoadResult{State: s} }
 
+// sigsOf returns the Signals of a poll.
+func sigsOf(r Result, err error) ([]event.Signal, error) { return r.Signals, err }
+
 func TestBaselineThenNewFailureAndFixed(t *testing.T) {
 	a := st(t0,
 		chk("ssh", result.Pass, result.High),
@@ -55,11 +58,11 @@ func TestBaselineThenNewFailureAndFixed(t *testing.T) {
 	)
 	s := seq(ok(a), ok(b))
 	now := t0.Add(2 * time.Hour)
-	sigs, err := s.Poll(now)
+	sigs, err := sigsOf(s.Poll(now))
 	if err != nil || len(sigs) != 0 {
 		t.Fatalf("baseline: %v %v", sigs, err)
 	}
-	sigs, err = s.Poll(now)
+	sigs, err = sigsOf(s.Poll(now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +82,8 @@ func TestNotifyFalseForEverySignal(t *testing.T) {
 	a := st(t0, chk("a", result.Pass, result.High), chk("b", result.Pass, result.Low))
 	b := st(t0.Add(time.Hour), chk("a", result.Fail, result.High), chk("b", result.Fail, result.Low), chk("c", result.Fail, result.Medium))
 	s := seq(ok(a), ok(b))
-	_, _ = s.Poll(t0)
-	sigs, _ := s.Poll(t0)
+	_, _ = sigsOf(s.Poll(t0))
+	sigs, _ := sigsOf(s.Poll(t0))
 	if len(sigs) != 3 {
 		t.Fatalf("got %d signals", len(sigs))
 	}
@@ -96,9 +99,9 @@ func TestSameRunAtYieldsNothing(t *testing.T) {
 	// Same RunAt, different content: must not be diffed.
 	b := st(t0, chk("a", result.Fail, result.High))
 	s := seq(ok(a), ok(b))
-	_, _ = s.Poll(t0)
+	_, _ = sigsOf(s.Poll(t0))
 	for i := 0; i < 2; i++ {
-		if sigs, err := s.Poll(t0); err != nil || len(sigs) != 0 {
+		if sigs, err := sigsOf(s.Poll(t0)); err != nil || len(sigs) != 0 {
 			t.Fatalf("poll %d: %v %v", i, sigs, err)
 		}
 	}
@@ -108,11 +111,11 @@ func TestChangeIsReportedOnceThenQuiet(t *testing.T) {
 	a := st(t0, chk("a", result.Pass, result.High))
 	b := st(t0.Add(time.Hour), chk("a", result.Fail, result.High))
 	s := seq(ok(a), ok(b))
-	_, _ = s.Poll(t0)
-	if sigs, _ := s.Poll(t0); len(sigs) != 1 {
+	_, _ = sigsOf(s.Poll(t0))
+	if sigs, _ := sigsOf(s.Poll(t0)); len(sigs) != 1 {
 		t.Fatalf("first: %v", sigs)
 	}
-	if sigs, _ := s.Poll(t0); len(sigs) != 0 {
+	if sigs, _ := sigsOf(s.Poll(t0)); len(sigs) != 0 {
 		t.Fatalf("second: %v", sigs)
 	}
 }
@@ -124,8 +127,8 @@ func TestFingerprintUsesRawKeyNotDisplaySubject(t *testing.T) {
 	a := st(t0, chk("c", result.Fail, result.High, item(x, shown)))
 	b := st(t0.Add(time.Hour), chk("c", result.Fail, result.High, item(x, shown), item(y, shown)))
 	s := seq(ok(a), ok(b))
-	_, _ = s.Poll(t0)
-	sigs, _ := s.Poll(t0)
+	_, _ = sigsOf(s.Poll(t0))
+	sigs, _ := sigsOf(s.Poll(t0))
 	if len(sigs) != 1 {
 		t.Fatalf("got %+v", sigs)
 	}
@@ -142,8 +145,8 @@ func TestFingerprintUsesRawKeyNotDisplaySubject(t *testing.T) {
 	b2 := st(t0.Add(time.Hour), chk("c", result.Fail, result.High, item(y, "one")))
 	fp := func(next *state.State) event.Fingerprint {
 		s := seq(ok(a), ok(next))
-		_, _ = s.Poll(t0)
-		g, _ := s.Poll(t0)
+		_, _ = sigsOf(s.Poll(t0))
+		g, _ := sigsOf(s.Poll(t0))
 		if len(g) != 1 {
 			t.Fatalf("got %+v", g)
 		}
@@ -167,8 +170,8 @@ func TestMinSeverity(t *testing.T) {
 	mk := func(min result.Severity) int {
 		s := seq(ok(a), ok(b))
 		s.min = min
-		_, _ = s.Poll(t0)
-		g, _ := s.Poll(t0)
+		_, _ = sigsOf(s.Poll(t0))
+		g, _ := sigsOf(s.Poll(t0))
 		return len(g)
 	}
 	if n := mk(""); n != 2 {
@@ -182,15 +185,15 @@ func TestMinSeverity(t *testing.T) {
 func TestMissingIsNotAnError(t *testing.T) {
 	s := seq(state.LoadResult{Missing: true})
 	for i := 0; i < 2; i++ {
-		if sigs, err := s.Poll(t0); err != nil || sigs != nil {
+		if sigs, err := sigsOf(s.Poll(t0)); err != nil || sigs != nil {
 			t.Fatalf("%v %v", sigs, err)
 		}
 	}
 	// The first state after a missing file is the baseline.
 	a := st(t0, chk("a", result.Fail, result.High))
 	s = seq(state.LoadResult{Missing: true}, ok(a))
-	_, _ = s.Poll(t0)
-	if sigs, err := s.Poll(t0); err != nil || len(sigs) != 0 {
+	_, _ = sigsOf(s.Poll(t0))
+	if sigs, err := sigsOf(s.Poll(t0)); err != nil || len(sigs) != 0 {
 		t.Fatalf("%v %v", sigs, err)
 	}
 }
@@ -199,17 +202,17 @@ func TestProblemAndErrorAreReturnedAndBaselineKept(t *testing.T) {
 	a := st(t0, chk("a", result.Pass, result.High))
 	b := st(t0.Add(time.Hour), chk("a", result.Fail, result.High))
 	s := seq(ok(a), state.LoadResult{Problem: "schema version 9"}, ok(b))
-	_, _ = s.Poll(t0)
-	if sigs, err := s.Poll(t0); err == nil || sigs != nil {
+	_, _ = sigsOf(s.Poll(t0))
+	if sigs, err := sigsOf(s.Poll(t0)); err == nil || sigs != nil {
 		t.Fatalf("problem: %v %v", sigs, err)
 	}
-	if sigs, err := s.Poll(t0); err != nil || len(sigs) != 1 {
+	if sigs, err := sigsOf(s.Poll(t0)); err != nil || len(sigs) != 1 {
 		t.Fatalf("after problem: %v %v", sigs, err)
 	}
 
 	boom := errors.New("untrusted dir")
 	s = &Source{load: func() (state.LoadResult, error) { return state.LoadResult{}, boom }}
-	if _, err := s.Poll(t0); !errors.Is(err, boom) {
+	if _, err := sigsOf(s.Poll(t0)); !errors.Is(err, boom) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -219,8 +222,8 @@ func TestSignalSeverityFollowsChange(t *testing.T) {
 		a := st(t0, chk("a", result.Pass, sv))
 		b := st(t0.Add(time.Hour), chk("a", result.Fail, sv))
 		s := seq(ok(a), ok(b))
-		_, _ = s.Poll(t0)
-		g, _ := s.Poll(t0)
+		_, _ = sigsOf(s.Poll(t0))
+		g, _ := sigsOf(s.Poll(t0))
 		if len(g) != 1 || g[0].Severity != sv {
 			t.Errorf("severity %s: %+v", sv, g)
 		}
@@ -231,8 +234,8 @@ func TestSubjectAndSummary(t *testing.T) {
 	a := st(t0, chk("c1", result.Pass, result.High), chk("c2", result.Fail, result.High))
 	b := st(t0.Add(time.Hour), chk("c1", result.Fail, result.High), chk("c2", result.Fail, result.High, item("x", "shown-x")))
 	s := seq(ok(a), ok(b))
-	_, _ = s.Poll(t0)
-	g, _ := s.Poll(t0)
+	_, _ = sigsOf(s.Poll(t0))
+	g, _ := sigsOf(s.Poll(t0))
 	if len(g) != 2 {
 		t.Fatalf("got %+v", g)
 	}
@@ -250,8 +253,8 @@ func TestRawKeyUniqueAcrossCurAndPrev(t *testing.T) {
 	a := st(t0, chk("c", result.Fail, result.High, item("raw-x", "[r]")))
 	b := st(t0.Add(time.Hour), chk("c", result.Fail, result.High, item("raw-l", "[r]")))
 	s := seq(ok(a), ok(b))
-	_, _ = s.Poll(t0)
-	g, _ := s.Poll(t0)
+	_, _ = sigsOf(s.Poll(t0))
+	g, _ := sigsOf(s.Poll(t0))
 	if len(g) != 1 {
 		t.Fatalf("got %+v", g)
 	}
@@ -261,18 +264,18 @@ func TestRawKeyUniqueAcrossCurAndPrev(t *testing.T) {
 }
 
 func TestRawKeyLookupFindsPrevOnly(t *testing.T) {
-	// A subject_gone is not an alert, so use diff directly through rawKey.
+	// A subject_gone is not an alert, so use diff directly through uniqueKey.
 	a := st(t0, chk("c", result.Fail, result.High, item("raw-x", "only-prev")))
 	b := st(t0.Add(time.Hour), chk("c", result.Fail, result.High))
 	ch := diffChange("c", "only-prev")
-	if got := rawKey(ch, a, b); got != "key:"+result.SubjectKey("raw-x") {
-		t.Errorf("prev-only key %q", got)
+	if got, ok := uniqueKey(ch, a, b); !ok || got != result.SubjectKey("raw-x") {
+		t.Errorf("prev-only key %q %v", got, ok)
 	}
-	if got := rawKey(ch, b, a); got != "key:"+result.SubjectKey("raw-x") {
-		t.Errorf("cur-only key %q", got)
+	if got, ok := uniqueKey(ch, b, a); !ok || got != result.SubjectKey("raw-x") {
+		t.Errorf("cur-only key %q %v", got, ok)
 	}
-	if got := rawKey(ch, b, b); got != "subject:only-prev" {
-		t.Errorf("none %q", got)
+	if got, ok := uniqueKey(ch, b, b); ok {
+		t.Errorf("none %q %v", got, ok)
 	}
 }
 
@@ -289,8 +292,8 @@ func TestCappedExceptionChangeUsesFallback(t *testing.T) {
 		Items: []state.Item{{Key: kl, Subject: "[r]"}},
 		Total: 2, Keys: keys, Digest: "d2"}
 	s := seq(ok(st(t0, p)), ok(st(t0.Add(time.Hour), c)))
-	_, _ = s.Poll(t0)
-	g, _ := s.Poll(t0)
+	_, _ = sigsOf(s.Poll(t0))
+	g, _ := sigsOf(s.Poll(t0))
 	if len(g) == 0 {
 		t.Fatal("no signal")
 	}
@@ -315,20 +318,20 @@ func TestNewReadsRealStore(t *testing.T) {
 	}
 	// min High: the Low failure is filtered, the High one passes.
 	s := New(store, result.High)
-	if g, err := s.Poll(t0); err != nil || g != nil {
+	if g, err := sigsOf(s.Poll(t0)); err != nil || g != nil {
 		t.Fatalf("missing: %v %v", g, err)
 	}
 	run1 := t0.Truncate(time.Second)
 	if err := store.Save(st(run1, chk("lo", result.Pass, result.Low), chk("hi", result.Pass, result.High))); err != nil {
 		t.Fatal(err)
 	}
-	if g, err := s.Poll(t0); err != nil || len(g) != 0 {
+	if g, err := sigsOf(s.Poll(t0)); err != nil || len(g) != 0 {
 		t.Fatalf("baseline: %v %v", g, err)
 	}
 	if err := store.Save(st(run1.Add(time.Hour), chk("lo", result.Fail, result.Low), chk("hi", result.Fail, result.High))); err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.Poll(t0)
+	g, err := sigsOf(s.Poll(t0))
 	if err != nil || len(g) != 1 || g[0].Subject != "hi" || g[0].Notify {
 		t.Fatalf("second run: %+v %v", g, err)
 	}
@@ -340,14 +343,14 @@ func TestTransientRaceIsRetriedOnce(t *testing.T) {
 	race := state.LoadResult{Problem: "/x/state.json changed while it was being opened"}
 
 	s := seq(ok(a), race, ok(b))
-	_, _ = s.Poll(t0)
-	if g, err := s.Poll(t0); err != nil || len(g) != 1 {
+	_, _ = sigsOf(s.Poll(t0))
+	if g, err := sigsOf(s.Poll(t0)); err != nil || len(g) != 1 {
 		t.Fatalf("one race: %v %v", g, err)
 	}
 
 	calls := 0
 	s = &Source{load: func() (state.LoadResult, error) { calls++; return race, nil }}
-	if _, err := s.Poll(t0); err == nil {
+	if _, err := sigsOf(s.Poll(t0)); err == nil {
 		t.Fatal("persisting race must be an error")
 	}
 	if calls != 2 {
@@ -369,10 +372,10 @@ func TestExceptionRemovedKeepsRawKey(t *testing.T) {
 	c := state.Check{ID: "c", Kind: "k", Status: result.Fail, Severity: result.High,
 		Items: []state.Item{{Key: kx, Subject: "shown-x"}, {Key: ky, Subject: "shown-y"}}}
 	s := seq(ok(st(t0, p)), ok(st(t0.Add(time.Hour), c)))
-	if _, err := s.Poll(t0); err != nil {
+	if _, err := sigsOf(s.Poll(t0)); err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.Poll(t0)
+	g, err := sigsOf(s.Poll(t0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +392,7 @@ func TestExceptionRemovedKeepsRawKey(t *testing.T) {
 func TestDisappearedRaceIsRetried(t *testing.T) {
 	gone := state.LoadResult{Problem: "/x/state.json disappeared while it was being opened"}
 	s := seq(gone, state.LoadResult{Missing: true})
-	if g, err := s.Poll(t0); err != nil || g != nil {
+	if g, err := sigsOf(s.Poll(t0)); err != nil || g != nil {
 		t.Fatalf("got %v, %v; want nil, nil after one retry", g, err)
 	}
 }
@@ -426,10 +429,10 @@ func polls(t *testing.T, min result.Severity, prev, cur *state.State) []event.Si
 	t.Helper()
 	s := seq(ok(prev), ok(cur))
 	s.min = min
-	if _, err := s.Poll(t0); err != nil {
+	if _, err := sigsOf(s.Poll(t0)); err != nil {
 		t.Fatal(err)
 	}
-	g, err := s.Poll(t0)
+	g, err := sigsOf(s.Poll(t0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,3 +624,128 @@ func TestPendingUpdatesLeaveOtherSignalsAlone(t *testing.T) {
 		}
 	})
 }
+
+// The run a poll hands out tells which problems of earlier Signals are gone:
+// the Signals come from one source (run0 to run1), the run asked is the next
+// run of that source or, for a restarted daemon, the baseline of a new one.
+func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
+	ex := func(it state.Item) state.Item { it.Excepted = true; return it }
+	x, y := item("raw-x", "x"), item("raw-y", "y")
+	tokA, tokB := item("tok-A", "[r]"), item("tok-B", "[r]")
+	run0 := st(t0,
+		chk("c", result.Fail, result.High, x),
+		chk("d", result.Pass, result.High),
+		upd("u", result.Pass, result.High),
+		chk("a", result.Fail, result.High, tokA),
+	)
+	run1 := st(t0.Add(time.Hour),
+		chk("c", result.Fail, result.High, x, y),
+		chk("d", result.Fail, result.High, x),
+		upd("u", result.Fail, result.High, pkgs(0, 2)...),
+		chk("a", result.Fail, result.High, tokA, tokB),
+	)
+	src := seq(ok(run0), ok(run1))
+	_, _ = src.Poll(t0)
+	first, err := src.Poll(t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := map[string]event.Scope{}
+	for _, g := range first.Signals {
+		switch g.Fingerprint {
+		case event.FingerprintOf(RuleID, "c", "subject_new", "key:"+y.Key):
+			scopes["item"] = g.Scope
+		case event.FingerprintOf(RuleID, "d", "new_failure", ""):
+			scopes["check"] = g.Scope
+		case pendingFP("u"):
+			scopes["pending"] = g.Scope
+		case event.FingerprintOf(RuleID, "a", "subject_new", "subject:[r]"):
+			scopes["fallback"] = g.Scope
+		}
+	}
+	if len(scopes) != 4 {
+		t.Fatalf("signals %+v", first.Signals)
+	}
+	sortedKeys := func(items ...state.Item) []string {
+		var k []string
+		for _, it := range items {
+			k = append(k, it.Key)
+		}
+		sort.Strings(k)
+		return k
+	}
+	// cut is c with a list cut to x, its complete key set holding keys.
+	cut := func(keys ...string) state.Check {
+		c := chk("c", result.Fail, result.High, x)
+		c.Total, c.Keys, c.Digest = len(keys), keys, "digest"
+		return c
+	}
+	tooLong := chk("c", result.Fail, result.High, x)
+	tooLong.Total, tooLong.Digest = result.MaxKeys+1, "digest"
+	later := t0.Add(2 * time.Hour)
+	for _, tc := range []struct {
+		name     string
+		scope    string
+		check    *state.Check // the check of the scope in the next run; nil: missing
+		baseline bool         // asked of a new source whose first poll is the run
+		want     string       // the reason, empty when nothing is gone
+	}{
+		{name: "item: the check passes", scope: "item", check: ptr(chk("c", result.Pass, result.High)), want: GonePass},
+		{name: "item: gone from a complete list", scope: "item", check: ptr(chk("c", result.Fail, result.High, x)), want: GoneItem},
+		{name: "item: still failing", scope: "item", check: ptr(chk("c", result.Fail, result.High, x, y))},
+		{name: "item: excepted counts as present", scope: "item", check: ptr(chk("c", result.Fail, result.High, x, ex(y)))},
+		{name: "item: gone while the check warns", scope: "item", check: ptr(chk("c", result.Warn, result.High, x)), want: GoneItem},
+		{name: "item: hidden by a cut list", scope: "item", check: ptr(cut(sortedKeys(x, y)...))},
+		{name: "item: gone from a cut list with its key set", scope: "item", check: ptr(cut(sortedKeys(x)...)), want: GoneItem},
+		{name: "item: list too long for its keys", scope: "item", check: &tooLong},
+		{name: "item: the check is in error", scope: "item", check: ptr(chk("c", result.Error, result.High))},
+		{name: "item: the check is skipped", scope: "item", check: ptr(chk("c", result.Skipped, result.High))},
+		{name: "item: the check is excepted", scope: "item", check: ptr(chk("c", result.Excepted, result.High))},
+		{name: "item: the check is missing", scope: "item"},
+		{name: "check: passes", scope: "check", check: ptr(chk("d", result.Pass, result.High)), want: GonePass},
+		{name: "check: still fails without its item", scope: "check", check: ptr(chk("d", result.Fail, result.High))},
+		{name: "check: warns", scope: "check", check: ptr(chk("d", result.Warn, result.High))},
+		{name: "check: error", scope: "check", check: ptr(chk("d", result.Error, result.High))},
+		{name: "check: missing", scope: "check"},
+		{name: "pending: packages left", scope: "pending", check: ptr(upd("u", result.Fail, result.High, pkgs(1, 2)...))},
+		{name: "pending: none left", scope: "pending", check: ptr(upd("u", result.Pass, result.High)), want: GonePass},
+		{name: "fallback: its item is gone", scope: "fallback", check: ptr(chk("a", result.Fail, result.High, tokA))},
+		{name: "fallback: the check passes", scope: "fallback", check: ptr(chk("a", result.Pass, result.High)), want: GonePass},
+		{name: "baseline: the check passes", scope: "item", check: ptr(chk("c", result.Pass, result.High)), baseline: true, want: GonePass},
+		{name: "baseline: the item is gone", scope: "item", check: ptr(chk("c", result.Fail, result.High, x)), baseline: true, want: GoneItem},
+		{name: "baseline: still failing", scope: "item", check: ptr(chk("c", result.Fail, result.High, x, y)), baseline: true},
+		{name: "old incident without a scope", scope: "none", check: ptr(chk("c", result.Pass, result.High))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var checks []state.Check
+			if tc.check != nil {
+				checks = append(checks, *tc.check)
+			}
+			next := st(later, checks...)
+			s := seq(ok(run0), ok(run1), ok(next))
+			if tc.baseline {
+				s = seq(ok(next))
+			} else {
+				_, _ = s.Poll(t0)
+				_, _ = s.Poll(t0)
+			}
+			res, err := s.Poll(t0)
+			if err != nil || res.Run == nil {
+				t.Fatalf("no run: %+v %v", res, err)
+			}
+			if tc.baseline && res.Signals != nil {
+				t.Errorf("baseline signals %+v", res.Signals)
+			}
+			got, gone := res.Run.Gone(scopes[tc.scope])
+			if got != tc.want || gone != (tc.want != "") {
+				t.Errorf("Gone = %q %v, want %q", got, gone, tc.want)
+			}
+			// The run is handed out once.
+			if again, err := s.Poll(t0); err != nil || again.Run != nil {
+				t.Errorf("second poll of the same run: %+v %v", again, err)
+			}
+		})
+	}
+}
+
+func ptr(c state.Check) *state.Check { return &c }
