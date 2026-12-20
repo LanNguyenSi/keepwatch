@@ -4,6 +4,8 @@
 
 ## 2026-12-20
 
+- 2026-12-20T21:35:04Z, re-stamped `invariant-audit-chain.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-watch.md` and `overview-run.md` after the daemon learned to close a `posture` incident when a later run shows its problem is gone. Re-verified: fingerprints and the new scopes are hashes of raw values, the close reason is a fixed word and no text is cleaned twice, the limits page now says a fix made while the daemon is down is seen on the first poll while a new problem still is not. Citation lines moved; one claim changed.
+
 - 2026-12-20T18:32:51Z, re-stamped the docs that cite `docs/running.md`, `docs/checks.md`, `diff.go` or `posture.go` after pending security updates became one `posture` incident per check. Re-verified: the posture text is still the one text cleaned twice (the summary joins stored display subjects), the baseline is in memory, a load that races with a save is tried once more. Three line numbers moved; no claim changed.
 
 - 2026-12-20T18:23:46Z, re-stamped `invariant-audit-chain.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-watch.md` and `overview-run.md` after the size limit of `state.json` went from 16 to 24 MiB: none of them states the limit, and the changed lines of `docs/running.md`, `state.go` and `daemon.go` hold only that number, its reason and what an older version does with a larger file. Two line numbers of `state.go` in `invariant-single-transformation.md` moved; the other docs changed only in their timestamps.
