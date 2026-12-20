@@ -597,22 +597,3 @@ func TestPendingUpdatesLeaveOtherSignalsAlone(t *testing.T) {
 		}
 	})
 }
-
-// The severity of a grouped signal is the highest of its changes. Changes of
-// one check carry that check's severity, so the poll cannot show a difference;
-// this pins the rule on the function that groups them.
-func TestPendingSeverityIsTheHighest(t *testing.T) {
-	cur := st(t0, upd("u", result.Fail, result.Low, pkgs(0, 2)...))
-	mk := func(k diff.Kind, sev result.Severity) diff.Change {
-		return diff.Change{Kind: k, CheckID: "u", CheckKind: updKind, To: result.Fail, Severity: sev, Alert: true}
-	}
-	for _, order := range [][]result.Severity{
-		{result.Low, result.Critical, result.Medium},
-		{result.Critical, result.Low, result.Medium},
-	} {
-		g := signalsOf([]diff.Change{mk(diff.SubjectNew, order[0]), mk(diff.HiddenNew, order[1]), mk(diff.SetChanged, order[2])}, cur, cur, t0)
-		if len(g) != 1 || g[0].Severity != result.Critical {
-			t.Errorf("%v: %+v", order, g)
-		}
-	}
-}

@@ -2,7 +2,8 @@
 //
 // The daemon polls the state file. The first usable state it sees is the
 // baseline and says nothing. A later state with another RunAt is compared with
-// the one before it, and every alert-worthy change becomes one Signal. The
+// the one before it, and every alert-worthy change becomes one Signal (for
+// pending security updates one per check, see signalsOf). The
 // Signals are flagged Notify=false: `check --notify` is the one path that
 // notifies about posture, the daemon only records the deviation as an incident.
 //
@@ -90,40 +91,27 @@ const maxPendingNames = 10
 // severity already, so only changes that pass it are grouped.
 func signalsOf(changes []diff.Change, prev, cur *state.State, now time.Time) []event.Signal {
 	var out []event.Signal
-	grouped := map[string]int{} // check id -> index in out
+	grouped := map[string]bool{} // ids of the checks that have their Signal
 	for _, ch := range changes {
 		if !pendingChange(ch) {
 			out = append(out, signalOf(ch, prev, cur, now))
 			continue
 		}
-		i, ok := grouped[ch.CheckID]
-		if !ok {
-			grouped[ch.CheckID] = len(out)
+		if !grouped[ch.CheckID] {
+			grouped[ch.CheckID] = true
 			out = append(out, pendingSignal(ch, cur, now))
-			continue
-		}
-		if severityRank(ch.Severity) > severityRank(out[i].Severity) {
-			out[i].Severity = ch.Severity
 		}
 	}
 	return out
 }
 
-func severityRank(s result.Severity) int {
-	for i, v := range result.Severities {
-		if v == s {
-			return i
-		}
-	}
-	return -1
-}
-
 // pendingChange reports whether ch says that a security_updates check has
 // failing packages: it turned to fail (new_failure), is new and failing
 // (check_added), has new packages (subject_new, hidden_new) or a list too long
-// to compare that changed (set_changed). A change to or from error, a
-// severity_change and a check_added that is not failing are not: they are
-// about the check, not about which packages are pending.
+// to compare that changed (set_changed). A check that was in error and now
+// fails is a new_failure too. A change to error, a severity_change and a
+// check_added that is not failing are not: they are about the check, not about
+// which packages are pending.
 func pendingChange(ch diff.Change) bool {
 	if ch.CheckKind != diff.SecurityUpdatesKind || ch.To != result.Fail {
 		return false
@@ -140,16 +128,16 @@ func pendingChange(ch diff.Change) bool {
 // check: the fingerprint holds the rule and the check id and nothing of the
 // packages, and a later poll with other packages (also another kind of change)
 // updates the incident's count, last seen, title and summary. The subject is
-// the check id. The severity is that of ch; the caller raises it to the
-// highest of the grouped changes.
+// the check id. The severity is that of ch: every change of a check carries
+// the check's severity in the current run.
 //
 // The summary is built from the current run only. Names are the cleaned
 // subjects of the listed items, as the state holds them: they are not cleaned
 // again and no name is made from a raw key. The count is the number of listed
 // items an exception does not cover, plus the items a cut list does not list
-// (the check's total minus the listed items; the state holds no key twice). An exception covers
-// listed items only, so an excepted item that a cut list hides cannot be told
-// apart and is counted.
+// (the check's total minus the listed items; the state holds no key twice).
+// The state marks listed items only as excepted, so an excepted item that a cut
+// list hides cannot be told apart and is counted.
 func pendingSignal(ch diff.Change, cur *state.State, now time.Time) event.Signal {
 	var names []string
 	count := 0

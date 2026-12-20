@@ -478,17 +478,24 @@ daemon was down, or across a restart of the daemon, is not turned into an incide
 `check --notify` still reports it.
 
 The pending packages of a `security_updates` check are one posture incident per
-check, whatever the package names are: the fingerprint holds the rule and the check
-id, the subject is the check id, and a later run with other packages (also after the
-check first turned to `fail`) updates the same incident, with its new count, last
-seen time, title and summary. The summary says how many packages are pending now and
-names the first ten in the order of the report, then "and N more"; excepted packages
-are neither counted nor named, and packages that a cut list does not show are
-counted. Its severity is the highest of the changes it stands for. A check that goes
-to or from `error`, a changed severity and every other kind of check give one incident
-per change, as before. Incidents for single packages that an earlier version opened
-stay open without further signals, and the daemon closes them after 7 days (or close
-them by hand with `keepwatch incident close`).
+check, whatever the package names are: its subject is the check id, and a later run
+with other new packages updates the same incident (count, last-seen time, title and
+summary). The summary says how many packages were pending in the last run that brought
+new ones, and names the first ten in the order of the report, then "and N more".
+Listed packages an exception covers are neither counted nor named; packages that a
+cut list does not show are counted. Three things follow:
+
+- A run in which packages only disappear, or the check passes, gives no signal, so
+  the incident keeps its text and stays open until it is closed by hand or after 7
+  days without a signal. `keepwatch check` shows what is pending now.
+- An acked incident stays acked when new packages come. Close it after the updates
+  are installed, and the next new package reopens it.
+- A check that goes to `error`, a changed severity and every other kind of check give
+  one incident per change. A check that goes from `error` to `fail` counts as pending
+  packages.
+
+Incidents that an earlier version opened for pending packages (one per package, or
+for the check turning to `fail`) get no further signal and are closed in the same way.
 
 ### Incidents
 
