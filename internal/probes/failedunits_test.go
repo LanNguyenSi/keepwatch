@@ -90,9 +90,28 @@ func TestFailedUnitsFromCapturedListings(t *testing.T) {
 				if o.Set != nil {
 					t.Fatalf("a list below the limit has a set: %+v", o.Set)
 				}
+				for _, e := range o.Evidence {
+					if e.Subject == "kwgone.service" && e.Detail != "state: failed (load: not-found, sub: failed)" {
+						t.Fatalf("detail of kwgone.service = %q", e.Detail)
+					}
+				}
 			})
 		}
 	}
+}
+
+// failedAllTypes holds one name per unit type and one of every character class
+// of a unit name: upper case, digits, ":", "_", an inner "." and "@".
+var failedAllTypes = []string{
+	"a.service", "a.socket", "a.target", "a.device", "a.mount", "a.automount",
+	"a.swap", "a.timer", "a.path", "a.slice", "a.scope",
+	"Foo@Inst:Z_9.x.service",
+}
+
+func failedAllTypesSorted() []string {
+	s := slices.Clone(failedAllTypes)
+	slices.Sort(s)
+	return s
 }
 
 func TestFailedUnitsNeverPassWithoutAnAnswer(t *testing.T) {
@@ -141,6 +160,8 @@ func TestFailedUnitsNeverPassWithoutAnAnswer(t *testing.T) {
 		{name: "a name without a type", res: inline(failedListing("certbot"), 0), want: result.Error},
 		{name: "a name longer than systemd accepts", res: inline(failedListing(strings.Repeat("a", 250)+".service"), 0), want: result.Error},
 		{name: "the longest name systemd accepts", res: inline(failedListing(strings.Repeat("a", 247)+".service"), 0), want: result.Fail, subj: []string{strings.Repeat("a", 247) + ".service"}},
+		{name: "one name per unit type, an upper-case template instance with a colon, an underscore and an inner dot", res: inline(failedListing(failedAllTypes...), 0), want: result.Fail, subj: failedAllTypesSorted()},
+		{name: "a sub state of four words", res: inline(`[{"unit":"a.service","load":"loaded","active":"failed","sub":"failed-before-auto-restart","description":"x"}]`+"\n", 0), want: result.Fail, subj: []string{"a.service"}},
 		{name: "a load state that is not understood", res: inline(`[{"unit":"a.service","load":"lo aded","active":"failed","sub":"failed","description":"x"}]`+"\n", 0), want: result.Error},
 		{name: "a name with a space", res: inline(failedListing("cert bot.service"), 0), want: result.Error},
 		{name: "an empty name", res: inline(failedListing(""), 0), want: result.Error},
@@ -189,6 +210,12 @@ func fixtureResult(t *testing.T, version string) execx.Result {
 	return res
 }
 
+func TestFailedUnitsPrepareTakesNoParameters(t *testing.T) {
+	if err := prepareErr(t, "failed_units", map[string]any{"x": 1}); !strings.Contains(err.Error(), `unknown parameter "x"`) {
+		t.Fatal(err)
+	}
+}
+
 func TestFailedUnitsCommandsOnlyRead(t *testing.T) {
 	none := failedListing()
 	several := failedListing("certbot.service", "esm-cache.service", "mnt.mount")
@@ -217,8 +244,15 @@ func TestFailedUnitsBeyondTheEvidenceLimit(t *testing.T) {
 	}
 	// in an order that is not sorted: the cut has to follow the sorted names
 	slices.Reverse(names)
-	o := exec(failedProbe(t), newRunner().AddResult(failedArgv, inline(failedListing(names...), 0)), nil)
+	r := newRunner().AddResult(failedArgv, inline(failedListing(names...), 0))
+	o := exec(failedProbe(t), r, nil)
 	wantStatus(t, o, result.Fail)
+	wantSummary(t, o, "150 systemd unit(s) are failed")
+	wantSummary(t, o, "and 51 more")
+	// the query has to hold the 10,000 units that the count is exact for
+	if calls := r.Calls(); len(calls) != 1 || calls[0].Opts.MaxOutput < 16<<20 {
+		t.Fatalf("calls = %+v, want one with an output limit of at least 16 MiB", calls)
+	}
 	if len(o.Evidence) != 100 {
 		t.Fatalf("%d items, want 99 and the marker", len(o.Evidence))
 	}

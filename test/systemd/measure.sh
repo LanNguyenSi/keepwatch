@@ -193,6 +193,8 @@ check_output() {
 # lists_unit TEXT: whether the findings of a report name the failed unit.
 lists_unit() { grep -Eq '^      - kwfailed\.service' <<<"$1"; }
 check_fails() { grep -Eq '^  \[FAIL\] system\.failed_units ' <<<"$1"; }
+# check_passes TEXT: whether the check is in the passing line of a report.
+check_passes() { grep -Eq '^passing \([0-9]+\): (.*, )?system\.failed_units(,|$)' <<<"$1"; }
 check_errors() { grep -Eq '^  \[ERROR\] system\.failed_units ' <<<"$1"; }
 
 if [ "$(systemctl is-failed "$failed_unit" || true)" != failed ]; then
@@ -209,10 +211,13 @@ else
   fi
   systemctl reset-failed "$failed_unit"
   second=$(check_output)
-  if ! lists_unit "$second" && ! check_errors "$second"; then
+  # Positive proof that the run took place and ran the check: the check passes,
+  # or it fails for another unit. A run that wrote nothing, did not start, or
+  # skipped or lacked the check is no proof.
+  if ! lists_unit "$second" && ! check_errors "$second" && { check_passes "$second" || check_fails "$second"; }; then
     echo "ok   the installed check service does not name a unit that was reset" >>"$out/product.txt"
   else
-    echo "FAIL the installed check service names a unit that was reset, or the check is an error:" >>"$out/product.txt"
+    echo "FAIL the installed check service names a unit that was reset, or the check is an error or did not run:" >>"$out/product.txt"
     printf '%s\n' "$second" >>"$out/log.txt"
     fail=1
   fi

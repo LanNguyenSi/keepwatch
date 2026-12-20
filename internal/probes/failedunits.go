@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
@@ -36,8 +37,11 @@ import (
 // and it says so only for a listing it fully understood: exit status 0, the
 // output ends in the line end that systemctl writes after the array, the array
 // is read to its closing bracket with nothing behind it, every item is an object
-// with a valid unit name, a plain load and sub state and the active state
-// "failed", and no unit is listed twice. An empty list with a text on stderr is
+// with the four keys unit, load, active and sub, a valid unit name, a plain load
+// and sub state and the active state "failed", and no unit is listed twice.
+// Further keys are ignored. The parser of encoding/json takes the last of two
+// equal keys of an item and matches key names without regard to case; this
+// parser does not check for either. An empty list with a text on stderr is
 // no answer either. Everything else is error: a timeout, a signal, truncated
 // output, an exit status other than 0 (also "System has not been booted with
 // systemd", exit status 1) and output that is not understood. systemctl that is
@@ -73,6 +77,12 @@ var (
 	unitStatePattern = regexp.MustCompile(`^[a-z]{1,32}(?:-[a-z]{1,32}){0,3}$`)
 )
 
+// failedUnitsMaxOutput is the output limit of the one query. A listing item is
+// about 150 bytes, so 16 MiB holds far more than the 10,000 units that the count
+// is exact for; the default of 1 MiB would turn a host with several thousand
+// failed units into an error.
+const failedUnitsMaxOutput = 16 << 20
+
 // maxUnitName is the longest unit name systemd accepts.
 const maxUnitName = 255
 
@@ -86,7 +96,7 @@ type listedUnit struct {
 }
 
 func (failedUnitsProbe) Run(ctx context.Context, env *Env) Outcome {
-	res, out := run(ctx, env, failedUnitsArgv, 0)
+	res, out := runWith(ctx, env, failedUnitsArgv, execx.Opts{MaxOutput: failedUnitsMaxOutput}, false)
 	if out != nil {
 		return *out
 	}
