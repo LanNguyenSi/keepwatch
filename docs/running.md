@@ -269,9 +269,9 @@ The first-run message is not changed: its "and N more" counts the listed subject
 
 **Every string of a message is cut at 200 characters** (whole characters, with `...`), so
 that one long subject cannot use up the body, and the alerts are listed with the highest
-severity first: when the body is too small for all of them it is the low ones that are
-left out ("N more lines not shown"), never the critical one. The counts in the title and
-heading are always the real ones.
+severity first. A line that does not fit any more is left out and counted ("N more lines
+not shown"), so it is mostly the low ones that are missing; with several critical checks and
+long names it can be a critical one. The counts in the title and heading are always the real ones.
 
 **Use `--notify` for every run that is supposed to tell.** A run without `--notify`
 (a manual `keepwatch check`, a script) moves the snapshot forward like any other run, so

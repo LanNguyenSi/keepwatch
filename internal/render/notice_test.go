@@ -850,6 +850,11 @@ func TestNoticeNamesWhatACheckThatTurnsToFailFound(t *testing.T) {
 			[]string{today + ": ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 147 more"}},
 		{"a cut list of 150 with two listed ones excepted", resultsInput(turnsToFail(diff.NewFailure, result.Pass), cutListeners(2)),
 			[]string{today + ": ` tcp/0.0.0.0:0003 `, ` tcp/0.0.0.0:0004 `, ` tcp/0.0.0.0:0005 ` and 145 more"}},
+		{"a cut list that shows a subject twice still counts all 150", func() Input {
+			r := cutListeners(0)
+			r.Evidence[98].Subject = r.Evidence[0].Subject
+			return resultsInput(turnsToFail(diff.NewFailure, result.Pass), r)
+		}(), []string{today + ": ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 147 more"}},
 		{"a cut list as a new check", resultsInput(turnsToFail(diff.CheckAdded, ""), cutListeners(0)),
 			[]string{added + ": ` tcp/0.0.0.0:0001 `, ` tcp/0.0.0.0:0002 `, ` tcp/0.0.0.0:0003 ` and 147 more"}},
 		{"a cut list as a first run counts the listed ones only", baseline,
