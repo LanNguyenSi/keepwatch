@@ -115,6 +115,9 @@ administrator's apt pin on a `-security` pocket (`Pin-Priority` below 100, or
 -1) keeps the security version out of apt's candidates, so the check passes;
 that is the administrator's choice and the check does not second-guess it.
 
+The watch service records the pending packages as one `posture` incident per check, not
+one per package; see "Posture" under [The five rules](running.md#the-five-rules).
+
 `docker_exposure` fails when the daemon listens on TCP (an entry in
 `daemon.json` `hosts`, or `-H`/`--host` on the running dockerd's command line,
 including combined single-dash letters such as `-DH tcp://...`, which pflag

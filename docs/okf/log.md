@@ -4,6 +4,8 @@
 
 ## 2026-12-20
 
+- 2026-12-20T18:32:51Z, re-stamped the docs that cite `docs/running.md`, `docs/checks.md`, `diff.go` or `posture.go` after pending security updates became one `posture` incident per check. Re-verified: the posture text is still the one text cleaned twice (the summary joins stored display subjects), the baseline is in memory, a load that races with a save is tried once more. Three line numbers moved; no claim changed.
+
 - 2026-12-20T18:23:46Z, re-stamped `invariant-audit-chain.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-watch.md` and `overview-run.md` after the size limit of `state.json` went from 16 to 24 MiB: none of them states the limit, and the changed lines of `docs/running.md`, `state.go` and `daemon.go` hold only that number, its reason and what an older version does with a larger file. Two line numbers of `state.go` in `invariant-single-transformation.md` moved; the other docs changed only in their timestamps.
 
 - 2026-12-20T16:46:14Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` with the v0.5.0 release: `docs/install.md` changed only in the version of the example archive, which none of them states. Only timestamps changed.

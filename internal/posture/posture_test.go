@@ -2,13 +2,16 @@ package posture
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/diff"
 	"github.com/LanNguyenSi/keepwatch/internal/event"
+	"github.com/LanNguyenSi/keepwatch/internal/probes"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 	"github.com/LanNguyenSi/keepwatch/internal/state"
 )
@@ -389,4 +392,232 @@ func TestDisappearedRaceIsRetried(t *testing.T) {
 	if g, err := s.Poll(t0); err != nil || g != nil {
 		t.Fatalf("got %v, %v; want nil, nil after one retry", g, err)
 	}
+}
+
+// updKind is the probe kind whose pending packages are one incident per check.
+const updKind = diff.SecurityUpdatesKind
+
+func TestSecurityUpdatesKindIsTheProbeName(t *testing.T) {
+	if _, ok := probes.Lookup(updKind); !ok {
+		t.Fatalf("no probe is named %q: the kind constant drifted from the probe", updKind)
+	}
+}
+
+// upd is a check of the security_updates kind; its items are named n<i> for
+// the raw subject r<i>.
+func upd(id string, status result.Status, sev result.Severity, items ...state.Item) state.Check {
+	return state.Check{ID: id, Kind: updKind, Status: status, Severity: sev, Items: items}
+}
+
+func pkgs(from, to int) []state.Item {
+	var out []state.Item
+	for i := from; i < to; i++ {
+		out = append(out, item(fmt.Sprintf("r%d", i), fmt.Sprintf("n%d", i)))
+	}
+	return out
+}
+
+func pendingFP(check string) event.Fingerprint {
+	return event.FingerprintOf(RuleID, check, "pending_updates")
+}
+
+// polls runs two polls (baseline, then next) and returns the second one.
+func polls(t *testing.T, min result.Severity, prev, cur *state.State) []event.Signal {
+	t.Helper()
+	s := seq(ok(prev), ok(cur))
+	s.min = min
+	if _, err := s.Poll(t0); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.Poll(t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestPendingUpdatesAreOneSignalPerCheck(t *testing.T) {
+	later := t0.Add(time.Hour)
+	// A cut list: the previous run knew 4 packages and listed 2, the current
+	// one knows 6 and lists 3, one of them new (subject_new next to hidden_new).
+	keysOf := func(n int) []string {
+		var ks []string
+		for i := 0; i < n; i++ {
+			ks = append(ks, result.SubjectKey(fmt.Sprintf("r%d", i)))
+		}
+		sort.Strings(ks)
+		return ks
+	}
+	cutPrev := state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+		Items: pkgs(0, 2), Total: 4, Keys: keysOf(4), Digest: "d1"}
+	cutCur := state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+		Items: append(pkgs(0, 2), pkgs(4, 5)...), Total: 6, Keys: keysOf(6), Digest: "d2"}
+	// A list too long to compare: set_changed, with 10002 packages.
+	hugePrev := state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+		Items: pkgs(0, 3), Total: result.MaxKeys + 1, Digest: "d1"}
+	hugeCur := state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+		Items: pkgs(0, 3), Total: result.MaxKeys + 2, Digest: "d2"}
+	excepted := pkgs(0, 3)
+	excepted[1].Excepted = true
+	// Items listed in an order that is not the order of the subjects.
+	reversed := []state.Item{item("r9", "n9"), item("r1", "n1"), item("r5", "n5")}
+
+	cases := []struct {
+		name         string
+		prev, cur    state.Check
+		wantSummary  string
+		wantSeverity result.Severity
+	}{
+		{"new_failure names the first ten, then one more", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, pkgs(0, 11)...),
+			"u: 11 new packages pending: n0, n1, n2, n3, n4, n5, n6, n7, n8, n9 and 1 more", result.High},
+		{"exactly ten have no 'and more'", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, pkgs(0, 10)...),
+			"u: 10 new packages pending: n0, n1, n2, n3, n4, n5, n6, n7, n8, n9", result.High},
+		{"one package is singular", upd("u", result.Pass, result.Low), upd("u", result.Fail, result.Low, pkgs(0, 1)...),
+			"u: 1 new package pending: n0", result.Low},
+		{"subject_new of a failing check", upd("u", result.Fail, result.Medium, pkgs(0, 2)...), upd("u", result.Fail, result.Medium, pkgs(0, 5)...),
+			"u: 3 new packages pending: n2, n3, n4", result.Medium},
+		{"excepted items are neither counted nor named", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, excepted...),
+			"u: 2 new packages pending: n0, n2", result.High},
+		{"a stopped exception is a new package", upd("u", result.Fail, result.High, excepted...), upd("u", result.Fail, result.High, pkgs(0, 3)...),
+			"u: 1 new package pending: n1", result.High},
+		{"names follow the order of the current run", upd("u", result.Pass, result.High), upd("u", result.Fail, result.High, reversed...),
+			"u: 3 new packages pending: n9, n1, n5", result.High},
+		{"a failing cut list counts the unlisted ones", upd("u", result.Pass, result.High), state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+			Items: pkgs(0, 2), Total: 5, Keys: keysOf(5), Digest: "d2"},
+			"u: 5 new packages pending: n0, n1 and 3 more", result.High},
+		{"one new package among eleven pending", upd("u", result.Fail, result.High, pkgs(0, 11)...), upd("u", result.Fail, result.High, pkgs(0, 12)...),
+			"u: 1 new package pending: n11", result.High},
+		{"more than ten new packages: ten names, then the rest", upd("u", result.Fail, result.High, pkgs(0, 1)...), upd("u", result.Fail, result.High, pkgs(0, 13)...),
+			"u: 12 new packages pending: n1, n10, n11, n12, n2, n3, n4, n5, n6, n7 and 2 more", result.High},
+		{"only unlisted new packages have no names", cutPrev, state.Check{ID: "u", Kind: updKind, Status: result.Fail, Severity: result.High,
+			Items: pkgs(0, 2), Total: 6, Keys: keysOf(6), Digest: "d2"},
+			"u: 2 new packages pending", result.High},
+		{"subject_new next to hidden_new", cutPrev, cutCur,
+			"u: 2 new packages pending: n4 and 1 more", result.High},
+		{"set_changed gives the totals and no names", hugePrev, hugeCur,
+			"u: pending packages changed: 10001 before, 10002 now", result.High},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := polls(t, "", st(t0, c.prev), st(later, c.cur))
+			if len(g) != 1 {
+				t.Fatalf("want one signal, got %+v", g)
+			}
+			x := g[0]
+			if x.Fingerprint != pendingFP("u") || x.Subject != "u" || x.Summary != c.wantSummary || x.Severity != c.wantSeverity || x.Notify || x.RuleID != RuleID {
+				t.Errorf("got %+v", x)
+			}
+		})
+	}
+
+	t.Run("a check that is new and failing", func(t *testing.T) {
+		g := polls(t, "", st(t0, chk("other", result.Pass, result.Low)), st(later, chk("other", result.Pass, result.Low), upd("u", result.Fail, result.High, pkgs(0, 2)...)))
+		if len(g) != 1 || g[0].Fingerprint != pendingFP("u") || g[0].Summary != "u: 2 new packages pending: n0, n1" {
+			t.Fatalf("got %+v", g)
+		}
+	})
+
+	t.Run("the fingerprint ignores the packages and the kind of change", func(t *testing.T) {
+		first := polls(t, "", st(t0, upd("u", result.Pass, result.High)), st(later, upd("u", result.Fail, result.High, pkgs(0, 2)...)))
+		second := polls(t, "", st(later, upd("u", result.Fail, result.High, pkgs(0, 2)...)), st(later.Add(time.Hour), upd("u", result.Fail, result.High, pkgs(3, 9)...)))
+		if len(first) != 1 || len(second) != 1 {
+			t.Fatalf("got %+v and %+v", first, second)
+		}
+		if first[0].Fingerprint != second[0].Fingerprint {
+			t.Errorf("new_failure and a later subject_new differ: %s %s", first[0].Fingerprint, second[0].Fingerprint)
+		}
+		if second[0].Summary != "u: 6 new packages pending: n3, n4, n5, n6, n7, n8" {
+			t.Errorf("summary %q", second[0].Summary)
+		}
+	})
+
+	t.Run("two checks are two incidents, in the order of the first change of each", func(t *testing.T) {
+		g := polls(t, "",
+			st(t0, upd("u1", result.Pass, result.High), upd("u2", result.Pass, result.High)),
+			st(later, upd("u1", result.Fail, result.High, pkgs(0, 1)...), upd("u2", result.Fail, result.High, pkgs(0, 1)...)))
+		if len(g) != 2 || g[0].Fingerprint != pendingFP("u1") || g[1].Fingerprint != pendingFP("u2") {
+			t.Fatalf("got %+v", g)
+		}
+	})
+
+	for _, c := range []struct {
+		name      string
+		prev, cur state.Check
+	}{
+		{"packages only disappear", upd("u", result.Fail, result.High, pkgs(0, 3)...), upd("u", result.Fail, result.High, pkgs(0, 1)...)},
+		{"pass to warn", upd("u", result.Pass, result.High), upd("u", result.Warn, result.High)},
+	} {
+		t.Run("no signal: "+c.name, func(t *testing.T) {
+			if g := polls(t, "", st(t0, c.prev), st(later, c.cur)); len(g) != 0 {
+				t.Errorf("got %+v", g)
+			}
+		})
+	}
+
+	t.Run("the minimum severity filters before the grouping", func(t *testing.T) {
+		prev := st(t0, upd("u", result.Fail, result.Medium, pkgs(0, 1)...))
+		cur := st(later, upd("u", result.Fail, result.Medium, pkgs(0, 3)...))
+		if g := polls(t, result.High, prev, cur); len(g) != 0 {
+			t.Errorf("below the minimum: %+v", g)
+		}
+		if g := polls(t, result.Medium, prev, cur); len(g) != 1 {
+			t.Errorf("at the minimum: %+v", g)
+		}
+	})
+}
+
+// Changes of the check itself, and every other kind of check, keep one signal
+// per change with the fingerprint, subject and summary they always had; a
+// pending-updates signal stands where its first change stands.
+func TestPendingUpdatesLeaveOtherSignalsAlone(t *testing.T) {
+	later := t0.Add(time.Hour)
+	t.Run("to error and from error", func(t *testing.T) {
+		g := polls(t, "", st(t0, upd("u", result.Pass, result.High)), st(later, upd("u", result.Error, result.High)))
+		if len(g) != 1 || g[0].Summary != "u: status_change" || g[0].Fingerprint != event.FingerprintOf(RuleID, "u", "status_change", "") {
+			t.Fatalf("to error: %+v", g)
+		}
+		g = polls(t, "", st(t0, upd("u", result.Error, result.High)), st(later, upd("u", result.Fail, result.High, pkgs(0, 2)...)))
+		if len(g) != 1 || g[0].Fingerprint != pendingFP("u") {
+			t.Fatalf("from error to fail is pending packages: %+v", g)
+		}
+	})
+	t.Run("a new check in error", func(t *testing.T) {
+		g := polls(t, "", st(t0, chk("o", result.Pass, result.Low)), st(later, chk("o", result.Pass, result.Low), upd("u", result.Error, result.High)))
+		if len(g) != 1 || g[0].Summary != "u: check_added" || g[0].Fingerprint != event.FingerprintOf(RuleID, "u", "check_added", "") {
+			t.Fatalf("got %+v", g)
+		}
+	})
+	t.Run("severity_change stays, and the grouped signal keeps its place", func(t *testing.T) {
+		prev := st(t0, chk("a", result.Pass, result.High), upd("u", result.Fail, result.Medium, pkgs(0, 1)...), chk("z", result.Pass, result.High))
+		cur := st(later, chk("a", result.Fail, result.High), upd("u", result.Fail, result.High, pkgs(0, 3)...), chk("z", result.Fail, result.High))
+		g := polls(t, "", prev, cur)
+		if len(g) != 4 {
+			t.Fatalf("got %+v", g)
+		}
+		want := []struct {
+			fp      event.Fingerprint
+			summary string
+		}{
+			{event.FingerprintOf(RuleID, "a", "new_failure", ""), "a: new_failure"},
+			{event.FingerprintOf(RuleID, "u", "severity_change", ""), "u: severity_change"},
+			{pendingFP("u"), "u: 2 new packages pending: n1, n2"},
+			{event.FingerprintOf(RuleID, "z", "new_failure", ""), "z: new_failure"},
+		}
+		for i, w := range want {
+			if g[i].Fingerprint != w.fp || g[i].Summary != w.summary {
+				t.Errorf("signal %d: %+v, want %s", i, g[i], w.summary)
+			}
+		}
+	})
+	t.Run("another kind keeps one signal per package", func(t *testing.T) {
+		other := func(items ...state.Item) state.Check {
+			c := chk("o", result.Fail, result.High, items...)
+			c.Kind = "authorized_keys"
+			return c
+		}
+		g := polls(t, "", st(t0, other(pkgs(0, 1)...)), st(later, other(pkgs(0, 3)...)))
+		if len(g) != 2 || g[0].Summary != "o: subject_new n1" || g[1].Summary != "o: subject_new n2" {
+			t.Fatalf("got %+v", g)
+		}
+	})
 }

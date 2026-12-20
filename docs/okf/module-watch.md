@@ -3,7 +3,7 @@ type: module
 title: watch, the daemon that turns journal lines into incidents
 description: The fixed order of work for one journal line, how one mutex and a request spool make the daemon the only writer, how the cursor gives at-least-once handling, and what the single-instance lock does and does not cover.
 tags: [watch, daemon, journal, incidents, audit]
-timestamp: 2026-12-20T18:23:46Z
+timestamp: 2026-12-20T18:32:51Z
 sources:
   - internal/watch/daemon.go
   - internal/watch/line.go
@@ -65,7 +65,7 @@ itself: `check` and the timer services stay unlocked
 (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`). A `check`
 that moves `state.json` while the daemon runs is therefore legal; the posture
 source reads that file read-only and tries a load that raced a save once more
-(`internal/posture/posture.go:43#"A load that races with a save is tried once more"`).
+(`internal/posture/posture.go:44#"A load that races with a save is tried once more"`).
 
 **At least once, never lost, and why that is enough.** Only handled lines move
 the cursor, and the cursor is saved after the work: a signal at once, other

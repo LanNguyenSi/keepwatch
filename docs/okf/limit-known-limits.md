@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-20T18:23:46Z
+timestamp: 2026-12-20T18:32:51Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -149,7 +149,7 @@ adjacent ones stop short.
   source keeps its baseline in memory, so the first state it sees after a
   start is a new baseline: a change that happened while the daemon was down, or
   across a restart of it, is never turned into an incident
-  (`internal/posture/posture.go:9#"The baseline lives in memory"`).
+  (`internal/posture/posture.go:10#"The baseline lives in memory"`).
   `check --notify` still reports such a change, and it stays the one path that
   notifies about posture.
 - **Thresholds count lines, not attempts.** The rules count matching journal
