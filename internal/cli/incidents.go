@@ -70,6 +70,11 @@ type incidentView struct {
 	Notify      bool   `json:"notify"`
 	ReopenCount int    `json:"reopen_count"`
 	NotifiedAt  string `json:"notified_at,omitempty"`
+	// ClosedBy says how a closed incident was closed: request (by hand),
+	// idle (after the idle-close period), fixed (a run showed the problem is
+	// gone) or unknown (closed before keepwatch stored the reason). It is
+	// left out for an open or acked incident.
+	ClosedBy string `json:"closed_by,omitempty"`
 }
 
 func toView(in incident.Incident) incidentView {
@@ -82,6 +87,12 @@ func toView(in incident.Incident) incidentView {
 	}
 	if !in.NotifiedAt.IsZero() {
 		v.NotifiedAt = stamp(in.NotifiedAt)
+	}
+	if in.State == incident.StateClosed {
+		v.ClosedBy = string(in.Closed)
+		if v.ClosedBy == "" {
+			v.ClosedBy = "unknown"
+		}
 	}
 	return v
 }
@@ -317,6 +328,9 @@ func runIncidentShow(e env, args []string, stdout, stderr io.Writer) int {
 	line := func(k, val string) { fmt.Fprintf(&sb, "%-12s %s\n", k+":", redact.Escape(val)) }
 	line("id", v.ID)
 	line("state", v.State)
+	if v.ClosedBy != "" {
+		line("closed by", v.ClosedBy)
+	}
 	line("severity", v.Severity)
 	line("rule", v.RuleID)
 	line("title", v.Title)

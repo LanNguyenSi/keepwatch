@@ -64,18 +64,18 @@
 //     records over the budget; at most G notify_sent or notify_failed records
 //     of incident notifications; at most maxNotices*(1+60s/
 //     HousekeepingInterval) = 8*3 = 24 records of daemon notices; and two
-//     records for each of the 19 rate-limited keys (journal_line_invalid,
+//     records for each of the 20 rate-limited keys (journal_line_invalid,
 //     line_too_long, audit_refused, clock_clamp, incident_full,
 //     signal_invalid, stream_restart, journal_gap, requests_pending,
-//     requests_sweep, results_lost, posture_poll, posture_overflow and
-//     notify_dropped for each of its six reasons) = 38. That is 117+2G
-//     records: 129 at G = 6, 237 at G = 60.
+//     requests_sweep, results_lost, posture_poll, posture_overflow,
+//     posture_fixed and notify_dropped for each of its six reasons) = 40.
+//     That is 119+2G records: 131 at G = 6, 239 at G = 60.
 //     Every summary but the terminal record's is cut to 512 bytes
 //     (maxRecordSummary), and with Deps.Clean = the redact
 //     package's Clean (control characters escaped) a record line is at most
-//     1536 bytes, so the log grows by at most 193.5 KiB (G = 6) or 355.5 KiB
+//     1536 bytes, so the log grows by at most 196.5 KiB (G = 6) or 358.5 KiB
 //     (G = 60) per minute, and DefaultMaxSize (256 MiB) lasts at least
-//     22.5 hours (G = 6) or 12.2 hours (G = 60) of a flood that reaches
+//     22.2 hours (G = 6) or 12.1 hours (G = 60) of a flood that reaches
 //     every bound at once.
 //     The other records are not in an outsider's hands: request_rejected
 //     (the spool is writable by root only), the records of applied requests
@@ -200,7 +200,7 @@
 //
 // The housekeeping pass polls Deps.Posture (nil switches it off) with the
 // daemon clock, after the request pass and before the notification retry.
-// The first state the source sees is its baseline and gives nothing, so a
+// The first state the source sees is its baseline and gives no signal, so a
 // change shows up from the second state on (see the posture package).
 // Each signal takes the journal-signal path (handleSignal: display, which
 // cleans its subject and summary again although the state file holds
@@ -240,12 +240,38 @@
 // through the same key, with its own text, and does not handle them; a crash
 // loses them without a record. The baseline of the posture source is in
 // memory too, so these changes do not come back after a restart; `check
-// --notify` still reports them. A poll error is audited as input_error
-// through the noise path (posture_poll), cleaned, on every pass it happens,
-// and the queue is worked on anyway. The stall under d.mu a pass adds is one
-// load of the state file (state.MaxFileSize, 24 MiB, and its comparison
-// with the run before) and at most posturePerPass incident store writes with
-// their records, no more than AuditBudget signals of one journal line.
+// --notify` still reports them.
+//
+// Each poll that reads a run the source had not read before, the baseline
+// included, also hands out that run once (posture.Result.Run), and the pass
+// acts on it before it queues the poll's signals. First it drops the queued
+// signals (of earlier runs) whose problem the run shows as gone
+// (posture.Run.Gone), so a signal waiting in the queue cannot open or reopen
+// an incident for a fixed problem; the drops are counted through the noise
+// path (posture_fixed). Their records have the kind input_error, like the
+// other posture queue records (posture_overflow): the audit log has no
+// neutral kind for a signal the daemon set aside, and a new kind would be a
+// change of the record format for one expected path. Then it closes, in one store write
+// (incident.Store.CloseFixed), the open and acked posture incidents whose
+// scope the run shows as gone: their check passes, or their item is no
+// longer in the complete key set of a check that still fails or warns. Each
+// close is audited as incident_close with its reason through admit, against
+// the posture rule's budget, so closes over the budget are counted with the
+// rule's records, never lost without a trace; none is notified. The
+// comparison is between the stored incidents and the run, so a fix made
+// while the daemon was down closes its incident on the first poll after the
+// start. A posture incident stored without a scope (by a keepwatch before
+// scopes) is not closed this way until a later signal gives it one.
+//
+// A poll error is audited as input_error through the noise path
+// (posture_poll), cleaned, on every pass it happens, and the queue is worked
+// on anyway. The stall under d.mu a pass adds is one load of the state file
+// (state.MaxFileSize, 24 MiB, and its comparison with the run before), at
+// most posturePerPass incident store writes with their records, no more than
+// AuditBudget signals of one journal line, and on a new run one hash per key
+// of each failing check that a stored item incident asks about (at most
+// result.MaxKeys per check) and at most one more store write for the closes,
+// with one record each (at most MaxIncidents, over the budget counted).
 //
 // # Login baseline
 //

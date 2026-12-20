@@ -104,6 +104,20 @@ type Signal struct {
 	Subject string
 	// Summary is a one-line description (raw).
 	Summary string
+	// Scope names what a posture signal is about, as hashes; it is empty
+	// for the signals of the journal rules.
+	Scope Scope
+}
+
+// Scope names the check, and the item of that check, a posture signal is
+// about, so that the watch daemon can close the incident when a later run
+// shows the problem is gone. Both are fingerprints derived from raw values
+// (see the posture package), never the raw values themselves. Check is empty
+// when the signal has no scope; Item is empty when the signal is about the
+// whole check or its item has no unique key.
+type Scope struct {
+	Check Fingerprint
+	Item  Fingerprint
 }
 
 // Fingerprint identifies a recurring problem: lowercase hex SHA-256.

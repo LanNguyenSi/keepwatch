@@ -3,7 +3,7 @@ type: invariant
 title: The audit chain is hashed over bytes nobody can re-spell, and says nothing about its end
 description: Why the audit log has a hand-written canonical encoding, what text may enter a record (cleaned summaries, raw-derived fingerprints), and the one thing the chain cannot show, a cut-off tail, with where that limit is stated and what would close it.
 tags: [audit, hash-chain, redaction, invariants, limits]
-timestamp: 2026-12-20T18:32:51Z
+timestamp: 2026-12-20T21:35:04Z
 sources:
   - internal/audit/record.go
   - internal/audit/format.go
@@ -58,7 +58,7 @@ it never stops the log.
 incident's fingerprint, a lowercase hex SHA-256 over the raw values of the
 rule id and what it is about, and it is derived from raw text so that a change
 of the redaction patterns can never merge or split incidents
-(`internal/event/event.go:113#"never derived from cleaned text"`). The consequence
+(`internal/event/event.go:127#"never derived from cleaned text"`). The consequence
 for the log is that the one field a reader joins records on is stable across
 versions of the redactor, and that it carries no host text itself: a hash of a
 secret-bearing subject can be compared, not read. The incident id is a short

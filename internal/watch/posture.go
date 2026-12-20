@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 // posture.Source implements it. A nil Deps.Posture switches posture off; the
 // wiring passes a nil interface, not a nil *posture.Source.
 type PostureSource interface {
-	Poll(now time.Time) ([]event.Signal, error)
+	Poll(now time.Time) (posture.Result, error)
 }
 
 // PostureMinSeverity is the least severity of a posture change that becomes
@@ -44,20 +45,31 @@ func (d *Daemon) posturePerPass() int {
 	return min(max(n, 1), max(d.opt.AuditBudget, 1))
 }
 
-// posturePass polls the posture source and handles at most posturePerPass
-// queued signals (see Posture in the package comment). A poll error is
-// audited through the noise path and the queue is still worked on.
+// posturePass polls the posture source, closes the incidents a new run shows
+// as fixed, drops the queued signals that run shows as gone and handles at
+// most posturePerPass queued signals (see Posture in the package comment). A
+// poll error is audited through the noise path and the queue is still worked
+// on.
 func (d *Daemon) posturePass() error {
 	src := d.deps.Posture
 	if src == nil {
 		return nil
 	}
-	sigs, err := src.Poll(d.now())
+	res, err := src.Poll(d.now())
 	if err != nil {
 		if err := d.noise("posture_poll", audit.InputError, "cannot read the posture state: "+d.safe(err.Error())); err != nil {
 			return err
 		}
 	}
+	if res.Run != nil {
+		if err := d.dropFixedQueued(res.Run); err != nil {
+			return err
+		}
+		if err := d.closeFixed(res.Run); err != nil {
+			return err
+		}
+	}
+	sigs := res.Signals
 	// The most severe signals of a poll go first, so a cut drops the least
 	// severe ones.
 	sigs = slices.Clone(sigs)
@@ -91,6 +103,62 @@ func (d *Daemon) posturePass() error {
 		}
 		sig.RuleID, sig.Notify = posture.RuleID, false
 		if err := d.handleSignal(sig); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropFixedQueued drops the queued signals whose problem run shows as gone:
+// they come from an earlier run, and handling them after run would open or
+// reopen an incident for a problem that is fixed. The drops are counted
+// through the noise path (posture_fixed). The signals of run itself are not
+// queued yet when this runs.
+func (d *Daemon) dropFixedQueued(run *posture.Run) error {
+	kept := d.postureQueue[:0]
+	dropped := 0
+	for _, sig := range d.postureQueue {
+		if _, gone := run.Gone(sig.Scope); gone {
+			dropped++
+			continue
+		}
+		kept = append(kept, sig)
+	}
+	clear(d.postureQueue[len(kept):])
+	d.postureQueue = kept
+	if dropped == 0 {
+		return nil
+	}
+	return d.noiseN("posture_fixed", dropped, audit.InputError, "a queued posture signal was dropped because a later run shows its problem is gone")
+}
+
+// closeFixed closes the open and acked posture incidents whose problem run
+// shows as gone, in one store write, and audits each close through admit
+// with its reason (incident_close; a close over the budget is counted with
+// the rule's records). There is no notification. An incident without a
+// scope (stored before scopes were) is left to the idle close and to closing
+// by hand.
+func (d *Daemon) closeFixed(run *posture.Run) error {
+	var ids []string
+	why := map[string]string{}
+	for _, in := range d.deps.Incidents.List() {
+		if in.RuleID != posture.RuleID || in.State == incident.StateClosed {
+			continue
+		}
+		if reason, gone := run.Gone(in.Scope); gone {
+			ids = append(ids, in.ID)
+			why[in.ID] = reason
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	closed, err := d.deps.Incidents.CloseFixed(posture.RuleID, ids)
+	if err != nil {
+		return fmt.Errorf("watch: incident store: %w", err)
+	}
+	for _, in := range closed {
+		if err := d.admit(sigRecord{rule: posture.RuleID, kind: audit.IncidentClose, in: in, summary: "closed automatically: " + why[in.ID]}, nil); err != nil {
 			return err
 		}
 	}

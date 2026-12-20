@@ -471,11 +471,44 @@ a new install does not alert on history. After that, every start continues after
 last line it handled.
 
 **Posture.** `posture` polls `state.json` about every 30 seconds. The first state it
-sees is its baseline and says nothing; changes show from the second run on. Posture
-incidents are recorded but never notified: `check --notify` stays the one path that
-notifies about posture. The baseline is in memory, so a change that happened while the
-daemon was down, or across a restart of the daemon, is not turned into an incident;
+sees is its baseline and opens nothing; new problems show from the second run on.
+Posture incidents are recorded but never notified: `check --notify` stays the one path
+that notifies about posture. The baseline is in memory, so a problem that came up while
+the daemon was down, or across a restart of the daemon, is not turned into an incident;
 `check --notify` still reports it.
+
+**Closing when fixed.** Each posture incident remembers which check it is about and,
+for a new item of a check, which item (as hashes, not as text). Every run the daemon
+reads for the first time, the baseline after a start included, is compared with the
+stored incidents, once per run:
+
+- When the check passes, every open or acked incident of that check is closed: the
+  check's own incidents, those of its items and the pending-updates incident of a
+  `security_updates` check.
+- When the check still fails or warns, the incident of an item is closed once the item
+  is no longer in the check's complete list. An item an exception covers still counts
+  as there. A list too long for keepwatch to keep all its keys proves nothing, and an
+  item whose display text was not unique (two items that show alike) has no item of
+  its own: its incident closes only when the check passes.
+- A check in `error`, `skipped` or `excepted`, a check that warns or fails as a whole,
+  and a check missing from the run close nothing of that check, except item incidents
+  as above. The pending-updates incident closes only when no package is pending.
+
+Because the comparison is between the stored incidents and the run, a fix made while
+the daemon was down closes its incident on the first poll after the start. Each close
+is written to the audit log as `incident_close` with its reason ("the check passes" or
+"the item no longer fails"); closes beyond the audit budget of the `posture` rule are
+counted in its count record. None is notified. A signal still waiting in the posture
+queue for a problem that a newer run shows as gone is dropped and counted in the
+audit log (`input_error`), so it does not open or reopen an incident afterwards. A
+closed incident reopens on the next signal of the same problem, as before.
+
+Posture incidents stored by a keepwatch before this (no scope stored) are not closed
+this way: they close after 7 days without a signal or by hand, unless a new signal of
+the same problem gives them a scope first. The new fields make the incident file
+unreadable for keepwatch 0.5.0, which refuses keys it does not know: to go back, restore
+a backup of `incidents.json` from before the upgrade, or remove the file (the open
+incidents are then lost).
 
 The pending packages of a `security_updates` check are one posture incident per
 check, whatever the package names are: its subject is the check id, and a later run
@@ -493,9 +526,9 @@ turns to `fail`, packages that a cut list does not show are counted. Three thing
 follow:
 
 - A run in which packages only disappear (in a list that can be compared), or in
-  which the check passes or warns, gives no signal. The incident then keeps its text
-  and stays open until it is closed by hand or after 7 days without a signal.
-  `keepwatch check` shows what is pending now.
+  which the check warns, gives no signal. The incident then keeps its text and stays
+  open until the check passes (see Closing when fixed), until it is closed by hand or
+  after 7 days without a signal. `keepwatch check` shows what is pending now.
 - An acked incident stays acked when new packages come. Close it after the updates
   are installed, and the next new package reopens it.
 - A check that goes to `error`, a changed severity and every other kind of check give
@@ -503,7 +536,8 @@ follow:
   packages.
 
 Incidents that an earlier version opened for pending packages (one per package, or
-for the check turning to `fail`) get no further signal and are closed in the same way.
+for the check turning to `fail`) get no further signal and have no scope: they are
+closed after 7 days without a signal or by hand.
 
 ### Incidents
 
@@ -519,12 +553,17 @@ was first and last seen.
 - A signal for a closed incident reopens it, counts the reopening and, for a rule that
   notifies, notifies again.
 - An open or acked incident that gets no signal for 7 days is closed by the daemon.
+- An open or acked posture incident is closed by the daemon when a run shows its
+  problem is gone (see Closing when fixed).
 - At most 500 incidents are kept. When the store is full, closed incidents go first,
   then the least severe; a signal never pushes out a more severe open or acked
   incident, it is refused and the refusal is audited.
 
 `keepwatch incidents` lists them (`--state` filters, `--format json` for scripts),
-`keepwatch incident show <id>` prints one. Both only read `incidents.json`, and text
+`keepwatch incident show <id>` prints one. For a closed incident `incident show` says
+how it was closed (`closed by`, and `closed_by` in the JSON of both commands): `request`
+(by hand), `idle` (7 days without a signal), `fixed` (a run showed the problem is gone),
+or `unknown` for an incident closed before keepwatch stored the reason. Both only read `incidents.json`, and text
 output escapes control characters like every other output (see [Output
 safety](#output-safety)). An unknown id exits 1, an unusable `state_dir` or incident
 file exits 3.

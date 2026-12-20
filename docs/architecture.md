@@ -89,7 +89,10 @@ directory. `check` is not locked. The reasoning is in
   incidents in `incidents.json`. Alert-worthy changes between two timer
   runs also become incidents: the daemon polls `state.json`, and the first
   state after a start is only a baseline. These are recorded, not notified,
-  because `check --notify` is the path that notifies about posture.
+  because `check --notify` is the path that notifies about posture. Each
+  posture incident keeps the hash of its check (and item), and a run that
+  shows the problem is gone (the check passes, or the item left a complete
+  list) closes it, also the first run after a start.
 - Audit log: `audit.jsonl` is append-only, and each record carries the SHA-256
   of its own bytes and the hash of the record before it. `keepwatch audit
   verify` walks the chain. See [okf/invariant-audit-chain.md](okf/invariant-audit-chain.md).
