@@ -477,6 +477,19 @@ notifies about posture. The baseline is in memory, so a change that happened whi
 daemon was down, or across a restart of the daemon, is not turned into an incident;
 `check --notify` still reports it.
 
+The pending packages of a `security_updates` check are one posture incident per
+check, whatever the package names are: the fingerprint holds the rule and the check
+id, the subject is the check id, and a later run with other packages (also after the
+check first turned to `fail`) updates the same incident, with its new count, last
+seen time, title and summary. The summary says how many packages are pending now and
+names the first ten in the order of the report, then "and N more"; excepted packages
+are neither counted nor named, and packages that a cut list does not show are
+counted. Its severity is the highest of the changes it stands for. A check that goes
+to or from `error`, a changed severity and every other kind of check give one incident
+per change, as before. Incidents for single packages that an earlier version opened
+stay open without further signals, and the daemon closes them after 7 days (or close
+them by hand with `keepwatch incident close`).
+
 ### Incidents
 
 Signals with the same fingerprint (the rule and what it is about) belong to one

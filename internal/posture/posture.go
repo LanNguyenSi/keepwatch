@@ -70,16 +70,123 @@ func (s *Source) Poll(now time.Time) ([]event.Signal, error) {
 	if prev == nil {
 		return nil, nil
 	}
-	var out []event.Signal
-	for _, ch := range diff.Compute(prev, cur).Alerts(s.min) {
-		out = append(out, signalOf(ch, prev, cur, now))
-	}
-	return out, nil
+	return signalsOf(diff.Compute(prev, cur).Alerts(s.min), prev, cur, now), nil
 }
 
 // transient reports whether a load problem is the race with a concurrent save.
 func transient(problem string) bool {
 	return strings.Contains(problem, "while it was being opened")
+}
+
+// maxPendingNames is how many package names the summary of a pending-updates
+// Signal lists.
+const maxPendingNames = 10
+
+// signalsOf turns the alert-worthy changes of one poll into Signals, one per
+// change, in the order of the changes, with one exception: the changes of a
+// security_updates check that say packages are pending (see pendingChange) are
+// one Signal per check, standing where the first of those changes stands, so
+// every other Signal keeps its place. The caller has applied the minimum
+// severity already, so only changes that pass it are grouped.
+func signalsOf(changes []diff.Change, prev, cur *state.State, now time.Time) []event.Signal {
+	var out []event.Signal
+	grouped := map[string]int{} // check id -> index in out
+	for _, ch := range changes {
+		if !pendingChange(ch) {
+			out = append(out, signalOf(ch, prev, cur, now))
+			continue
+		}
+		i, ok := grouped[ch.CheckID]
+		if !ok {
+			grouped[ch.CheckID] = len(out)
+			out = append(out, pendingSignal(ch, cur, now))
+			continue
+		}
+		if severityRank(ch.Severity) > severityRank(out[i].Severity) {
+			out[i].Severity = ch.Severity
+		}
+	}
+	return out
+}
+
+func severityRank(s result.Severity) int {
+	for i, v := range result.Severities {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// pendingChange reports whether ch says that a security_updates check has
+// failing packages: it turned to fail (new_failure), is new and failing
+// (check_added), has new packages (subject_new, hidden_new) or a list too long
+// to compare that changed (set_changed). A change to or from error, a
+// severity_change and a check_added that is not failing are not: they are
+// about the check, not about which packages are pending.
+func pendingChange(ch diff.Change) bool {
+	if ch.CheckKind != diff.SecurityUpdatesKind || ch.To != result.Fail {
+		return false
+	}
+	switch ch.Kind {
+	case diff.NewFailure, diff.CheckAdded, diff.SubjectNew, diff.HiddenNew, diff.SetChanged:
+		return true
+	}
+	return false
+}
+
+// pendingSignal is the Signal of a security_updates check with pending
+// packages. The action is one, install the updates, so the incident is one per
+// check: the fingerprint holds the rule and the check id and nothing of the
+// packages, and a later poll with other packages (also another kind of change)
+// updates the incident's count, last seen, title and summary. The subject is
+// the check id. The severity is that of ch; the caller raises it to the
+// highest of the grouped changes.
+//
+// The summary is built from the current run only. Names are the cleaned
+// subjects of the listed items, as the state holds them: they are not cleaned
+// again and no name is made from a raw key. The count is the number of listed
+// items an exception does not cover, plus the items a cut list does not list
+// (the check's total minus the listed items; the state holds no key twice). An exception covers
+// listed items only, so an excepted item that a cut list hides cannot be told
+// apart and is counted.
+func pendingSignal(ch diff.Change, cur *state.State, now time.Time) event.Signal {
+	var names []string
+	count := 0
+	if c := cur.Find(ch.CheckID); c != nil {
+		for _, it := range c.Items {
+			if it.Excepted {
+				continue
+			}
+			count++
+			if len(names) < maxPendingNames {
+				names = append(names, it.Subject)
+			}
+		}
+		if hidden := c.SetTotal() - len(c.Items); hidden > 0 {
+			count += hidden
+		}
+	}
+	noun := "packages"
+	if count == 1 {
+		noun = "package"
+	}
+	summary := fmt.Sprintf("%s: %d %s pending", ch.CheckID, count, noun)
+	if len(names) > 0 {
+		summary += ": " + strings.Join(names, ", ")
+		if count > len(names) {
+			summary += fmt.Sprintf(" and %d more", count-len(names))
+		}
+	}
+	return event.Signal{
+		RuleID:      RuleID,
+		Fingerprint: event.FingerprintOf(RuleID, ch.CheckID, "pending_updates"),
+		Severity:    ch.Severity,
+		Time:        now,
+		Notify:      false,
+		Subject:     ch.CheckID,
+		Summary:     summary,
+	}
 }
 
 func signalOf(ch diff.Change, prev, cur *state.State, now time.Time) event.Signal {

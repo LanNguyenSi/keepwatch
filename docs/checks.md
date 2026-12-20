@@ -115,6 +115,16 @@ administrator's apt pin on a `-security` pocket (`Pin-Priority` below 100, or
 -1) keeps the security version out of apt's candidates, so the check passes;
 that is the administrator's choice and the check does not second-guess it.
 
+The watch service records the pending packages of a `security_updates` check as one
+`posture` incident per check, not one per package: whatever new failing packages a
+run shows (the check turning to `fail`, new packages, packages a cut list does not
+list, a changed list too long to compare), the incident is the same, and a later run
+updates its count, last-seen time, title and summary. The summary says how many
+packages are pending now and names the first ten in the order of the report, then
+"and N more"; excepted packages are neither counted nor named, and packages a cut
+list does not show are counted. A check that goes to or from `error`, a changed
+severity and every other kind of check keep one incident per change.
+
 `docker_exposure` fails when the daemon listens on TCP (an entry in
 `daemon.json` `hosts`, or `-H`/`--host` on the running dockerd's command line,
 including combined single-dash letters such as `-DH tcp://...`, which pflag

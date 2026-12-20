@@ -131,7 +131,7 @@ Two consequences live between files and belong to no single package:
 1. The comparison and the storage of the run share one redactor instance, so
    report, state and notifications can never disagree about how a subject
    looks; the diff, which only ever sees the raw-key snapshots
-   (`internal/diff/diff.go:169#"func Compute"`), cannot be poisoned by a
+   (`internal/diff/diff.go:175#"func Compute"`), cannot be poisoned by a
    display form at all.
 2. `doctor` is deliberately outside this system. It prints host and systemd
    paths that never passed through a probe. Its output is escaped once, in

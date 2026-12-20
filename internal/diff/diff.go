@@ -92,6 +92,12 @@ const (
 // a warn of that check can stand for keys that were not checked.
 const AuthorizedKeysKind = "authorized_keys"
 
+// SecurityUpdatesKind is the probe kind of the security_updates check, whose
+// failing items are pending packages; the watch daemon records them as one
+// incident per check. The probe spells the name itself, because the probes
+// package cannot import diff (a test of state would then import itself).
+const SecurityUpdatesKind = "security_updates"
+
 // Change is one difference between two runs.
 type Change struct {
 	Kind    Kind
