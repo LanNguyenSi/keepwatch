@@ -84,7 +84,7 @@ boundary:
   (`internal/render/view.go:169#"return red.Clean(s)"`,
   `internal/render/render.go:13-14#"passes through red.Clean"`);
 - the notification and the weekly digest run the same function through
-  `cutRunes` (`internal/render/notice.go:79#"red.Clean(s)"`,
+  `cutRunes` (`internal/render/notice.go:85#"red.Clean(s)"`,
   `internal/render/digest.go:72#"red.Clean(s)"`);
 - the state stores the key from the raw subject (`result.SubjectKey`,
   `internal/state/state.go:349#"result.SubjectKey(ev.Subject)"`) and the

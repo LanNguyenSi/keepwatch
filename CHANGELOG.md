@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Changed
+
+- The message of `check --notify` names the failing subjects in the line of every check that turns to `fail` (`new_failure`, or `check_added` with status `fail`): up to three, each in a code span, then "and N more" where N counts all failing subjects of the check, also those a cut list does not show, without excepted ones. Names are redacted and escaped before they are cut to 200 characters. The report, the history and the weekly report keep their change lines.
+
 ## [0.4.1] - 2026-12-15
 
 Two fixes around the watch service. It no longer stays down after a death by

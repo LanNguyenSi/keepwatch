@@ -39,7 +39,7 @@ adjacent ones stop short.
   else takes it: `check`, `report --weekly`, the timer services and their files
   (`state.json`, `history.json`) are not coordinated with each other or with
   the daemon (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`,
-  `docs/running.md:360-361#"not coordinated"`). A `check` that moves
+  `docs/running.md:384-385#"not coordinated"`). A `check` that moves
   `state.json` while the daemon polls it is legal, and the daemon's posture
   source only tries a load that raced a save once more. The one place the code
   narrows the window is the weekly delivery failure record: the state is read
