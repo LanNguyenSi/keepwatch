@@ -127,7 +127,7 @@ The later stages below are planned, not built, and carry no dates:
 
 ```sh
 make build    # bin/keepwatch (host) and bin/keepwatch-linux-amd64, static
-make test     # go test -race ./...
+make test     # go test -race ./..., then ./internal/probes again without -race
 make lint     # gofmt, go vet, staticcheck
 ```
 

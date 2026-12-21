@@ -14,6 +14,7 @@ build:
 
 test:
 	go test -race ./...
+	go test -count=1 ./internal/probes
 
 lint:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }

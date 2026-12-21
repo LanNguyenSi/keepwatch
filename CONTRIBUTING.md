@@ -7,7 +7,8 @@ Participation in this project is governed by the
 
 ```sh
 make build     # bin/keepwatch plus a static linux/amd64 binary; needs Go
-make test      # go test -race ./...; needs Go
+make test      # go test -race ./..., then ./internal/probes again without
+               # -race, in full; needs Go
 make lint      # gofmt, go vet and staticcheck; needs Go and staticcheck
 make e2e       # runs the real probes on Ubuntu 22.04 and 24.04 containers;
                # needs docker, jq and Go

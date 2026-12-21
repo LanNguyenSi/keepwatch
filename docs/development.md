@@ -18,10 +18,29 @@ of the build time, so that the same commit builds the same bytes.
 ## Test
 
 ```sh
-make test     # go test -race ./...
+make test     # go test -race ./..., then go test ./internal/probes without the race detector
 make lint     # gofmt, go vet, staticcheck
 go run github.com/zricethezav/gitleaks/v8@v8.28.0 git . --config .gitleaks.toml --redact --no-banner   # secret scan, full history
 ```
+
+`make test` runs `internal/probes` twice: once with the race detector together
+with every other package, and once without it, in full. CI and the release
+verification run both as well, and a failure in either fails the job.
+
+The reason is the secret corpus (`TestEverySecretIsGoneFromEveryOutput`). It
+follows every kind of secret, behind every separator and after every padding,
+through every role of the probes and to every output: more than 20,000 cases of
+code that has no shared state to race on. The race detector makes each case
+several times slower, and the run then takes most of the 10 minutes that
+`go test` gives one package. So the build without the detector runs the whole
+product, and the race build runs a sample of it. The sample has, for every role,
+each kind of secret it can hold and each separator of the race list it can hold
+(about eight cases for a new role), over all roles each pair of a kind and a
+separator, and each kind and each separator with each padding. The test fails
+when the sample leaves out one of these, and names it. The long host texts of
+`TestLongHostTextIsRedactedBeforeItIsCut` follow the same split: the race build
+runs the slow form (a long tail after the token) at one offset, the build
+without it at all three.
 
 ## End-to-end tests
 

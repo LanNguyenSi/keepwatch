@@ -149,52 +149,347 @@ func outputsOf(t *testing.T, role corpusRole, o probes.Outcome, red *redact.Reda
 	return out
 }
 
+// corpusCase is one text a role is given: a kind of secret (an index into
+// secretKinds) behind a separator, after pad characters.
+type corpusCase struct {
+	kind int
+	sep  string
+	pad  int
+}
+
+// corpusKey names a case that ran: the role (an index into corpusRoles) and
+// the case.
+type corpusKey struct {
+	role int
+	corpusCase
+}
+
+// The paddings of the full run: the secret straddles the 30 to 300 runes a
+// probe used to cut at, the 200 runes the state shows of a subject, or the 2000
+// runes the report keeps of a field.
+var corpusPads = []int{0, 5, 20, 190, 1990}
+
+// raceSeparators is the list of separators that every role runs in the race
+// build: nothing, white space (a space, a tab, a newline), a control
+// character, a comma, a letter that glues the secret to the text before it and
+// a color sequence.
+var raceSeparators = []string{"", " ", "\t", "\n", "\x01", ",", "a", "\x1b[31m"}
+
+// racePad is the padding of the cases a role runs in the race build.
+const racePad = 190
+
+// holds says whether a role can be given a secret of kind k behind sep.
+func holds(role corpusRole, k secretKind, sep string) bool {
+	_, ok := fragFor(role, k, sep, 0)
+	return ok
+}
+
+// fullPlan is every case: for each role, each kind of secret it can hold,
+// each separator and each padding.
+func fullPlan(roles []corpusRole, kinds []secretKind, seps []string, pads []int) [][]corpusCase {
+	plan := make([][]corpusCase, len(roles))
+	for ri, role := range roles {
+		for ki, k := range kinds {
+			for _, sep := range seps {
+				if !holds(role, k, sep) {
+					continue
+				}
+				for _, pad := range pads {
+					plan[ri] = append(plan[ri], corpusCase{ki, sep, pad})
+				}
+			}
+		}
+	}
+	return plan
+}
+
+// edgeCover returns the fewest edges of the bipartite graph adj (adj[i][j]:
+// row i and column j are an edge) that together touch every row and every
+// column that has an edge. It is a maximum matching, found with augmenting
+// paths and trying the edges prefer names first, plus one edge for every row
+// or column the matching leaves out.
+func edgeCover(adj [][]bool, prefer func(i, j int) bool) [][2]int {
+	rows, cols := len(adj), len(adj[0])
+	rowOf := make([]int, cols)
+	for j := range rowOf {
+		rowOf[j] = -1
+	}
+	var augment func(i int, seen []bool) bool
+	augment = func(i int, seen []bool) bool {
+		for _, preferred := range []bool{true, false} {
+			for j := 0; j < cols; j++ {
+				if !adj[i][j] || seen[j] || prefer(i, j) != preferred {
+					continue
+				}
+				seen[j] = true
+				if rowOf[j] < 0 || augment(rowOf[j], seen) {
+					rowOf[j] = i
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for i := 0; i < rows; i++ {
+		augment(i, make([]bool, cols))
+	}
+	var edges [][2]int
+	rowDone := make([]bool, rows)
+	colDone := make([]bool, cols)
+	for j, i := range rowOf {
+		if i >= 0 {
+			edges = append(edges, [2]int{i, j})
+			rowDone[i], colDone[j] = true, true
+		}
+	}
+	// the edge of a row or a column the matching left out; one that the
+	// caller prefers first
+	best := func(edges [][2]int) [2]int {
+		for _, e := range edges {
+			if prefer(e[0], e[1]) {
+				return e
+			}
+		}
+		return edges[0]
+	}
+	for i := 0; i < rows; i++ {
+		var edgesOfRow [][2]int
+		for j := 0; j < cols; j++ {
+			if adj[i][j] {
+				edgesOfRow = append(edgesOfRow, [2]int{i, j})
+			}
+		}
+		if !rowDone[i] && len(edgesOfRow) > 0 {
+			e := best(edgesOfRow)
+			edges = append(edges, e)
+			rowDone[i], colDone[e[1]] = true, true
+		}
+	}
+	for j := 0; j < cols; j++ {
+		var edgesOfCol [][2]int
+		for i := 0; i < rows; i++ {
+			if adj[i][j] {
+				edgesOfCol = append(edgesOfCol, [2]int{i, j})
+			}
+		}
+		if !colDone[j] && len(edgesOfCol) > 0 {
+			e := best(edgesOfCol)
+			edges = append(edges, e)
+			rowDone[e[0]], colDone[j] = true, true
+		}
+	}
+	return edges
+}
+
+// raceSample is the cases the race build runs. The race detector adds nothing
+// to a pure function and costs minutes here, so the full product (see
+// fullPlan) runs in the build without it, and this sample covers:
+//
+//   - for every role, each kind of secret it can hold and each of roleSeps it
+//     can hold, with as few cases as that takes (about one per separator),
+//   - over all roles, each pair of a kind and a separator of seps that any role
+//     can hold,
+//   - for each other padding, each kind and each separator of seps at least
+//     once.
+//
+// corpusGaps checks the result against what the roles can hold.
+func raceSample(roles []corpusRole, kinds []secretKind, roleSeps, seps []string, otherPads []int) [][]corpusCase {
+	plan := make([][]corpusCase, len(roles))
+	type pair struct {
+		kind int
+		sep  string
+	}
+	seen := map[pair]bool{}
+	add := func(ri int, c corpusCase) {
+		plan[ri] = append(plan[ri], c)
+		seen[pair{c.kind, c.sep}] = true
+	}
+	for ri, role := range roles {
+		adj := make([][]bool, len(kinds))
+		for ki, k := range kinds {
+			adj[ki] = make([]bool, len(roleSeps))
+			for si, sep := range roleSeps {
+				adj[ki][si] = holds(role, k, sep)
+			}
+		}
+		for _, e := range edgeCover(adj, func(ki, si int) bool { return !seen[pair{ki, roleSeps[si]}] }) {
+			add(ri, corpusCase{e[0], roleSeps[e[1]], racePad})
+		}
+	}
+	// holders of a pair, in the order of the roles; the cases that no role has
+	// run yet go to the holders in turn, so that none of them gets them all
+	holders := func(ki int, sep string) []int {
+		var rs []int
+		for ri, role := range roles {
+			if holds(role, kinds[ki], sep) {
+				rs = append(rs, ri)
+			}
+		}
+		return rs
+	}
+	turn := 0
+	for ki := range kinds {
+		for _, sep := range seps {
+			if hs := holders(ki, sep); len(hs) > 0 && !seen[pair{ki, sep}] {
+				add(hs[turn%len(hs)], corpusCase{ki, sep, racePad})
+				turn++
+			}
+		}
+	}
+	for _, pad := range otherPads {
+		adj := make([][]bool, len(kinds))
+		for ki := range kinds {
+			adj[ki] = make([]bool, len(seps))
+			for si, sep := range seps {
+				adj[ki][si] = len(holders(ki, sep)) > 0
+			}
+		}
+		for _, e := range edgeCover(adj, func(int, int) bool { return false }) {
+			hs := holders(e[0], seps[e[1]])
+			ri := hs[turn%len(hs)]
+			turn++
+			plan[ri] = append(plan[ri], corpusCase{e[0], seps[e[1]], pad})
+		}
+	}
+	return plan
+}
+
+// corpusGaps names what the roles can hold and the run did not do: for every
+// role each kind of secret and each of roleSeps it can hold, over all roles
+// each pair of a kind and a separator of seps, and each kind and each
+// separator with each padding.
+func corpusGaps(roles []corpusRole, kinds []secretKind, roleSeps, seps []string, pads []int, ran map[corpusKey]bool) []string {
+	type roleKind struct{ role, kind int }
+	type roleSep struct {
+		role int
+		sep  string
+	}
+	type kindSep struct {
+		kind int
+		sep  string
+	}
+	type kindPad struct{ kind, pad int }
+	type sepPad struct {
+		sep string
+		pad int
+	}
+	rk, rs, ks, kp, sp := map[roleKind]bool{}, map[roleSep]bool{}, map[kindSep]bool{}, map[kindPad]bool{}, map[sepPad]bool{}
+	for c := range ran {
+		rk[roleKind{c.role, c.kind}] = true
+		rs[roleSep{c.role, c.sep}] = true
+		ks[kindSep{c.kind, c.sep}] = true
+		kp[kindPad{c.kind, c.pad}] = true
+		sp[sepPad{c.sep, c.pad}] = true
+	}
+	var gaps []string
+	kindHeld := map[int]bool{}
+	sepHeld := map[string]bool{}
+	pairHeldBy := map[kindSep]string{} // the first role that can hold the pair
+	for ri, role := range roles {
+		for ki, k := range kinds {
+			for _, sep := range seps {
+				if holds(role, k, sep) {
+					kindHeld[ki], sepHeld[sep] = true, true
+					if _, ok := pairHeldBy[kindSep{ki, sep}]; !ok {
+						pairHeldBy[kindSep{ki, sep}] = role.name
+					}
+				}
+			}
+			for _, sep := range roleSeps {
+				if holds(role, k, sep) && !rk[roleKind{ri, ki}] {
+					gaps = append(gaps, fmt.Sprintf("role %q did not run the kind %q, which it can hold", role.name, k.name))
+					break
+				}
+			}
+		}
+		for _, sep := range roleSeps {
+			for _, k := range kinds {
+				if holds(role, k, sep) && !rs[roleSep{ri, sep}] {
+					gaps = append(gaps, fmt.Sprintf("role %q did not run the separator %q, which it can hold", role.name, sep))
+					break
+				}
+			}
+		}
+	}
+	for ki, k := range kinds {
+		for _, sep := range seps {
+			if by, ok := pairHeldBy[kindSep{ki, sep}]; ok && !ks[kindSep{ki, sep}] {
+				gaps = append(gaps, fmt.Sprintf("no role ran the kind %q behind %q (role %q can hold it)", k.name, sep, by))
+			}
+		}
+	}
+	for _, pad := range pads {
+		for ki, k := range kinds {
+			if kindHeld[ki] && !kp[kindPad{ki, pad}] {
+				gaps = append(gaps, fmt.Sprintf("the kind %q did not run with padding %d", k.name, pad))
+			}
+		}
+		for _, sep := range seps {
+			if sepHeld[sep] && !sp[sepPad{sep, pad}] {
+				gaps = append(gaps, fmt.Sprintf("the separator %q did not run with padding %d", sep, pad))
+			}
+		}
+	}
+	return gaps
+}
+
 // Every secret, whatever stands in front of it and wherever the cut of the
 // report falls, is gone from every output, and no output holds a raw control
 // character. The probes keep the host text as it is, so a pattern that wants a
 // word boundary sees the same boundary the host text has.
+//
+// The full product of roles, kinds, separators and paddings runs without the
+// race detector (CI, the release verification and make test run it so) and
+// takes a few seconds; under the detector it costs minutes, so the race build
+// runs the sample of raceSample and fails when that leaves out a pair that a
+// role can hold.
 func TestEverySecretIsGoneFromEveryOutput(t *testing.T) {
 	red, err := redact.New([]string{`\bINT-[0-9]{10}\b`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The secret straddles the 30 to 300 runes a probe used to cut at, the 200
-	// runes the state shows of a subject, or the 2000 runes the report keeps of
-	// a field.
-	pads := []int{0, 5, 20, 190, 1990}
-	switch {
-	case raceEnabled:
-		pads = []int{190}
-	case testing.Short():
-		pads = []int{0, 5, 20, 190}
-	}
-	seps := corpusSeparators
+	roles, kinds := corpusRoles(), secretKinds()
+	pads, roleSeps := corpusPads, corpusSeparators
+	var plan [][]corpusCase
 	if raceEnabled {
-		// the race detector adds nothing to a pure function and costs minutes
-		// here: a reduced list that still has nothing, white space (a space,
-		// a tab, a newline), a control character, a comma, a letter that glues
-		// the secret to the text before it and a color sequence
-		seps = []string{"", " ", "\t", "\n", "\x01", ",", "a", "\x1b[31m"}
-	}
-	for _, role := range corpusRoles() {
-		t.Run(role.name, func(t *testing.T) {
-			ran := 0
-			for _, k := range secretKinds() {
-				for _, sep := range seps {
-					for _, pad := range pads {
-						frag, ok := fragFor(role, k, sep, pad)
-						if !ok {
-							continue
-						}
-						ran++
-						checkCorpusCase(t, role, k, sep, pad, frag, red)
-					}
-				}
+		roleSeps = raceSeparators
+		var other []int
+		for _, p := range pads {
+			if p != racePad {
+				other = append(other, p)
 			}
-			if ran == 0 {
+		}
+		plan = raceSample(roles, kinds, roleSeps, corpusSeparators, other)
+	} else {
+		if testing.Short() {
+			pads = pads[:4]
+		}
+		plan = fullPlan(roles, kinds, corpusSeparators, pads)
+	}
+	ran := map[corpusKey]bool{}
+	finished := 0
+	for ri, role := range roles {
+		t.Run(role.name, func(t *testing.T) {
+			if len(plan[ri]) == 0 {
 				t.Fatal("no case ran")
 			}
+			for _, c := range plan[ri] {
+				k := kinds[c.kind]
+				frag, ok := fragFor(role, k, c.sep, c.pad)
+				if !ok {
+					t.Fatalf("%s sep %q pad %d: the role cannot hold it", k.name, c.sep, c.pad)
+				}
+				checkCorpusCase(t, role, k, c.sep, c.pad, frag, red)
+				ran[corpusKey{ri, c}] = true
+			}
+			finished++
 		})
+	}
+	// a run of some roles only (-run) cannot cover the pairs over all of them
+	if finished == len(roles) {
+		for _, gap := range corpusGaps(roles, kinds, roleSeps, corpusSeparators, pads, ran) {
+			t.Error(gap)
+		}
 	}
 }
 

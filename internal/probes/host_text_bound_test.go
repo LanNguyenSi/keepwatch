@@ -111,6 +111,14 @@ func outcomeHolds(summary string, ev []result.Evidence, want string) bool {
 
 const longToken = "ghp_ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
 
+// The offsets of longHostTexts and the names of its two forms.
+var longHostOffsets = []int{16384, 32768, 65536}
+
+const (
+	acrossForm = "token across byte %d after a long value"
+	endingForm = "token ending at byte %d, then %d bytes of tail"
+)
+
 // longHostTexts are texts in which a token stands across, or ends at, a byte
 // offset where a cut of that length would split it: after a long value that
 // Clean redacts to a few characters (so the offset lands in the shown text),
@@ -123,9 +131,9 @@ const longToken = "ghp_ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
 func longHostTexts(sep, tail string) map[string]string {
 	m := map[string]string{}
 	pw := "password="
-	for _, at := range []int{16384, 32768, 65536} {
-		m[fmt.Sprintf("token across byte %d after a long value", at)] = pw + strings.Repeat("v", at-20-len(pw)-len(sep)) + sep + longToken + sep + "tail"
-		m[fmt.Sprintf("token ending at byte %d, then %d bytes of tail", at, 33<<10)] = pw + strings.Repeat("v", at-len(longToken)-len(pw)-len(sep)) + sep + longToken + strings.Repeat(tail, 33<<10/len(tail))
+	for _, at := range longHostOffsets {
+		m[fmt.Sprintf(acrossForm, at)] = pw + strings.Repeat("v", at-20-len(pw)-len(sep)) + sep + longToken + sep + "tail"
+		m[fmt.Sprintf(endingForm, at, 33<<10)] = pw + strings.Repeat("v", at-len(longToken)-len(pw)-len(sep)) + sep + longToken + strings.Repeat(tail, 33<<10/len(tail))
 	}
 	return m
 }
@@ -171,7 +179,20 @@ func TestLongHostTextIsRedactedBeforeItIsCut(t *testing.T) {
 		}
 	}
 	red := redact.Default()
-	for name, frag := range longHostTexts(" ", "\x80") {
+	texts := longHostTexts(" ", "\x80")
+	if raceEnabled {
+		// The form with the long tail is the slow one, by more than an order of
+		// magnitude under the race detector: it runs at one offset there, and
+		// at all of them in the build without it.
+		for _, at := range longHostOffsets[1:] {
+			delete(texts, fmt.Sprintf(endingForm, at, 33<<10))
+		}
+	}
+	forms := map[string]bool{}
+	ran := 0
+	for name, frag := range texts {
+		forms[name[:strings.Index(name, " byte")]] = true
+		ran++
 		t.Run(name, func(t *testing.T) {
 			o := role.run(t, frag)
 			saw := false
@@ -185,5 +206,12 @@ func TestLongHostTextIsRedactedBeforeItIsCut(t *testing.T) {
 				t.Fatal("nothing was redacted in any output")
 			}
 		})
+	}
+	want := 2 * len(longHostOffsets)
+	if raceEnabled {
+		want = len(longHostOffsets) + 1
+	}
+	if len(forms) != 2 || ran != want {
+		t.Fatalf("%d texts ran in the forms %v, want %d texts in both forms", ran, forms, want)
 	}
 }

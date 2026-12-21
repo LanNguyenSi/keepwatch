@@ -33,6 +33,8 @@ jobs:
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: go test
         run: go test -race ./...
+      - name: go test internal/probes without the race detector
+        run: go test -count=1 ./internal/probes
 
   release:
     needs: verify
