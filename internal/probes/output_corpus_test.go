@@ -197,6 +197,13 @@ var requiredRaceSeparators = []string{"", " ", "\t", "\n", "\x01", ",", "a", "\x
 // racePad is the padding of the cases a role runs first in the race build.
 const racePad = 190
 
+// minFullCases is the size of the full product when it was last counted. The
+// plan and the check of the full run share the rules of fragFor and the lists
+// above, so an error in those would shrink both alike; this number does not
+// move with them. More cases are fine; lower it only with a role, kind,
+// separator or padding that is taken out on purpose.
+const minFullCases = 22270
+
 // holds says whether a role can be given a secret of kind k behind sep.
 func holds(role corpusRole, k secretKind, sep string) bool {
 	_, ok := fragFor(role, k, sep, 0)
@@ -574,6 +581,9 @@ func TestEverySecretIsGoneFromEveryOutput(t *testing.T) {
 			t.Error(gap)
 		}
 		if !raceBuild() && !testing.Short() {
+			if n := planSize(plan); n < minFullCases {
+				t.Errorf("the full run has %d cases, want at least %d", n, minFullCases)
+			}
 			for _, gap := range fullGaps(roles, kinds, corpusSeparators, corpusPads, ran, 20) {
 				t.Error(gap)
 			}
@@ -582,6 +592,12 @@ func TestEverySecretIsGoneFromEveryOutput(t *testing.T) {
 	for ri, role := range roles {
 		t.Run(role.name, func(t *testing.T) {
 			t.Parallel()
+			// a skipped role would look like a run of some roles only
+			t.Cleanup(func() {
+				if t.Skipped() {
+					t.Error("the role was skipped, so nothing checks what the run covered")
+				}
+			})
 			if len(plan[ri]) == 0 {
 				t.Fatal("no case ran")
 			}
@@ -603,6 +619,15 @@ func TestEverySecretIsGoneFromEveryOutput(t *testing.T) {
 			finished++
 		})
 	}
+}
+
+// planSize is the number of cases of a plan.
+func planSize(plan [][]corpusCase) int {
+	n := 0
+	for _, cases := range plan {
+		n += len(cases)
+	}
+	return n
 }
 
 // ranOf is the cases of a plan as the test records them: with the padding a

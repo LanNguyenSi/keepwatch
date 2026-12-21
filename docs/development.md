@@ -42,14 +42,15 @@ when the sample leaves out one of these, and names it. The long host texts of
 runs the slow form (a long tail after the token) at one offset, the build
 without it at all three.
 
-The roles of the corpus tests (this one, `TestNoProbeCutsATextBeforeItIsRedacted`
-and the long host texts) run in parallel, which shortens the package on a
-runner with more than one core. A case writes nothing outside its own role,
-and what a test counts as covered is read after the last role has finished, so
-a new role or case must not touch package state. The full run also fails unless
-every case that a role can hold ran, and both tests fail when `raceEnabled` does
-not agree with how the test binary was built, so neither the sample nor the
-full run can be taken for the other.
+The roles of this test and of `TestNoProbeCutsATextBeforeItIsRedacted`, and the
+long host texts, run in parallel, which shortens the package on a runner with
+more than one core. A case writes nothing outside its own role or text, and
+what this test counts as covered is read after the last role has finished, so
+a new role or case must not touch package state. The full run fails unless
+every case that a role can hold ran, and when the product got smaller than
+`minFullCases`. This test and the long host texts also fail when `raceEnabled`
+does not agree with how the test binary was built, so neither the sample nor
+the full run can be taken for the other.
 
 ## End-to-end tests
 
