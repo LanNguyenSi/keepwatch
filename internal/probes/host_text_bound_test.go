@@ -178,6 +178,7 @@ func TestLongHostTextIsRedactedBeforeItIsCut(t *testing.T) {
 			role = r
 		}
 	}
+	requireRaceFlag(t)
 	red := redact.Default()
 	texts := longHostTexts(" ", "\x80")
 	if raceEnabled {
@@ -194,6 +195,7 @@ func TestLongHostTextIsRedactedBeforeItIsCut(t *testing.T) {
 		forms[name[:strings.Index(name, " byte")]] = true
 		ran++
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			o := role.run(t, frag)
 			saw := false
 			for out, b := range outputsOf(t, role, o, red) {
