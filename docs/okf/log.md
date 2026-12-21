@@ -4,6 +4,7 @@
 
 ## 2026-12-20
 
+- 2026-12-21T09:11:39Z, Re-verified invariant-placement after docs/development.md gained a paragraph on the parallel corpus roles and the check of the full run; the cited section is unchanged.
 - 2026-12-20T22:05:54Z, re-stamped `invariant-doctor-effective-unit.md`, `invariant-placement.md` and `limit-known-limits.md` with the v0.6.0 release: `docs/install.md` changed only in the version of the example archive, which none of them states. Only timestamps changed.
 
 - 2026-12-20T21:35:04Z, re-stamped `invariant-audit-chain.md`, `invariant-single-transformation.md`, `limit-known-limits.md`, `module-watch.md` and `overview-run.md` after the daemon learned to close a `posture` incident when a later run shows its problem is gone. Re-verified: fingerprints and the new scopes are hashes of raw values, the close reason is a fixed word and no text is cleaned twice, the limits page now says a fix made while the daemon is down is seen on the first poll while a new problem still is not. Citation lines moved; one claim changed.
