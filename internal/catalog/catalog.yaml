@@ -142,8 +142,8 @@ checks:
     title: Only expected SSH keys are authorized
     kind: authorized_keys
     severity: high
-    rationale: Any key in a user's authorized_keys file logs in as that user. A key nobody expects is how an intruder keeps access.
-    fix_hint: Remove the unexpected key from the file named in the evidence, or add its fingerprint to authorized_keys.expected in the keepwatch configuration if it is intended. "ssh-keygen -lf <file>" prints the fingerprints.
+    rationale: Any key in a user's authorized_keys file logs in as that user. A key nobody expects is how an intruder keeps access. A TrustedUserCAKeys makes logins with a user certificate of that CA need no entry in any authorized_keys file, so the check fails when sshd names one.
+    fix_hint: Remove the unexpected key from the file named in the evidence, or add its fingerprint to authorized_keys.expected in the keepwatch configuration if it is intended. "ssh-keygen -lf <file>" prints the fingerprints. For the item trustedusercakeys, remove TrustedUserCAKeys from sshd_config, or cover the item with an exception while the CA stays.
 
   - id: disk.usage
     title: File systems have free space
