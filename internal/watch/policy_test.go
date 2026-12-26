@@ -23,17 +23,21 @@ import (
 
 // writeIncidents writes an incident file with n open incidents of the given
 // severity, last seen at seen.
-// The first notifying of them want a notification and have none.
-func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen time.Time, notifying ...int) {
+// waiting are the rules of the first ones, which want a notification and have none.
+func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen time.Time, waiting ...string) {
 	t.Helper()
 	type item map[string]any
 	var items []item
 	for i := 0; i < n; i++ {
 		fp := string(event.FingerprintOf("seed", itoa(int64(i))))
+		rule := "seed"
+		if i < len(waiting) {
+			rule = waiting[i]
+		}
 		items = append(items, item{
-			"id": fp[:16], "fingerprint": fp, "rule_id": "seed", "severity": string(sev), "state": "open",
+			"id": fp[:16], "fingerprint": fp, "rule_id": rule, "severity": string(sev), "state": "open",
 			"title": "seed", "summary": "seed", "count": 1, "first_seen": seen, "last_seen": seen,
-			"notify": len(notifying) > 0 && i < notifying[0], "reopen_count": 0, "notified_at": time.Time{},
+			"notify": i < len(waiting), "reopen_count": 0, "notified_at": time.Time{},
 		})
 	}
 	b, err := json.Marshal(map[string]any{"schema_version": incident.SchemaVersion, "incidents": items, "retired_ids": []string{}})

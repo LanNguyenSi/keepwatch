@@ -17,6 +17,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/incident"
 	"github.com/LanNguyenSi/keepwatch/internal/notify"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
+	"github.com/LanNguyenSi/keepwatch/internal/rules"
 )
 
 // Pending daemon notices that keep failing do not use up the limit of the
@@ -798,15 +799,24 @@ func TestHeldBackIncidentIsAuditedOnce(t *testing.T) {
 // A refused signal (no stored incident) over the global limit is not held
 // back: it does not make a later one queue.
 func TestRefusedSignalOverTheLimitDoesNotWait(t *testing.T) {
-	// A refused signal cannot wait: it takes a free slot also while a stored
-	// incident waits for one.
-	t.Run("sent while others wait", func(t *testing.T) {
-		h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1}, setup: func(h *harness) {
-			writeIncidents(t, h, incident.MaxIncidents, result.Critical, t0, 2)
-		}})
-		h.runSteps(h.pass, func() { h.clk.add(61 * time.Second) }, sshLine(cur("1"), t0, "203.0.113.1"))
-		h.wantTitles("seed", "203.0.113.1")
-	})
+	// While stored incidents wait for a slot, only a refused login takes a free
+	// one: any other would let a flood of refused signals starve them.
+	for _, c := range []struct {
+		name, rule string
+		line       func(at time.Time) string
+		want       []string
+	}{
+		{"login", rules.IDLoginAnomaly, func(at time.Time) string { return loginLine(cur("1"), at, "alice", "203.0.113.1") }, []string{"seed", "203.0.113.1"}},
+		{"other rule", "seed", func(at time.Time) string { return sshLine(cur("1"), at, "203.0.113.1") }, []string{"seed", "seed"}},
+	} {
+		t.Run("others wait, "+c.name, func(t *testing.T) {
+			h, at := loginHarness(t, hopts{setup: func(h *harness) {
+				writeIncidents(t, h, incident.MaxIncidents, result.Critical, t0, c.rule, c.rule)
+			}}, 1)
+			h.runSteps(h.pass, func() { h.clk.add(61 * time.Second) }, c.line(at), h.pass)
+			h.wantTitles(c.want...)
+		})
+	}
 	h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1}, setup: func(h *harness) {
 		writeIncidents(t, h, incident.MaxIncidents, result.Critical, t0)
 	}})

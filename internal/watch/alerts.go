@@ -262,10 +262,11 @@ func (d *Daemon) markNotified(id string, reopenCount int, at time.Time) error {
 // notified: the limit already decided there will be no message for it now.
 // The global limit only holds the send back: the incident stays unnotified
 // and the housekeeping retry sends it when its window has a free slot. While
-// others of the same window wait, the signal of a stored incident does not take
-// a free slot ahead of them; a refused signal does, because it cannot wait and
-// would be lost. While a daemon notice waits, nothing is handed on and the incident
-// stays unnotified too. The job carries the incident's reopen count, so a
+// others of the same window wait, a signal does not take a free slot ahead of
+// them. The exception is a refused login_anomaly: it cannot wait, and its
+// source is known from then on, so it would be lost, while the login incidents
+// it passes are never given up. While a daemon notice waits, nothing is handed
+// on and the incident stays unnotified too. The job carries the incident's reopen count, so a
 // late result marks only the generation it was built for.
 func (d *Daemon) notifyIncident(in incident.Incident, refused bool) (bool, error) {
 	return d.handOn(in, refused, false)
@@ -291,7 +292,7 @@ func (d *Daemon) handOn(in incident.Incident, refused, turn bool) (bool, error) 
 		id = ""
 	}
 	login := isLogin(in)
-	if !d.slotFree(login) || (!turn && !refused && d.backlog(login)) {
+	if !d.slotFree(login) || (!turn && !(refused && login) && d.backlog(login)) {
 		// Audited once per generation, not on every retry of it. A refused
 		// signal is not stored, so there is nothing to hold.
 		if !refused && !d.hold(in) {

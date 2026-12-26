@@ -164,11 +164,13 @@
 //     notified: it is held back (audited once, not on every retry) and the
 //     housekeeping pass sends it when a slot is free, login_anomaly first,
 //     then the longest waiting first. While incidents of a window wait, a new
-//     signal does not take a slot of it ahead of them. An incident that is
+//     signal does not take a slot of it ahead of them, except a login_anomaly
+//     the full store refused. An incident that is
 //     not login_anomaly and has been held back for more than maxHeld (1h)
 //     when its turn comes is marked as notified without a message; one
-//     record per pass says how many. What is held back is kept in memory: a
-//     restart starts that hour over. The limit per incident is different: it
+//     record per pass says how many. That hour starts over after an accepted
+//     send that failed. What is held back is kept in memory: a restart starts
+//     the hour over too, and the order is only known after the first pass. The limit per incident is different: it
 //     marks the incident, as the same message went out within its interval.
 //   - Requests: the request pass applies the accepted ack and close
 //     requests of the spool (at most requests.MaxPending per pass) through

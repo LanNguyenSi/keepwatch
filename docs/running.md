@@ -611,8 +611,8 @@ A notification that hits the limit per incident is dropped and the incident coun
 notified. One that the global limit holds back stays unnotified: the housekeeping pass
 sends it once its window has a free slot, `login_anomaly` first, then the longest
 waiting first, and a new incident does not take a free slot of that window ahead of
-those waiting (a signal the full incident store refused cannot wait, so it does take
-one). That backlog ends: an incident that is not `login_anomaly` and has been
+those waiting (except a `login_anomaly` the full incident store refused: it cannot wait
+and would be lost). That backlog ends: an incident that is not `login_anomaly` and has been
 held back for more than one hour when its turn comes is marked as notified without a
 message, and one `notify_dropped` record per pass says how many were given up.
 `login_anomaly` incidents are never given up. The hour starts over after a send that was
