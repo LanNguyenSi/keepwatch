@@ -152,8 +152,9 @@ type Check struct {
 	Severity result.Severity `json:"severity"`
 	// Items are the evidence items of the check that are listed, without the
 	// marker item that says more were left out. For a check whose list is
-	// complete they are all its items; for a capped one they are a prefix of
-	// the list, for display and for naming what changed.
+	// complete they are all its items; for a capped one they are the first of
+	// the list plus the few a probe keeps listed, for display and for naming
+	// what changed.
 	Items []Item `json:"items"`
 	// Total, Keys and Digest describe the complete list of a check whose
 	// probe cut it, and are zero, nil and empty for any other check. Total is
