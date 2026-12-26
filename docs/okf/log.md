@@ -4,6 +4,8 @@
 
 ## 2026-12-26
 
+- 2026-12-26T09:04:45Z, with the v0.7.0 release: `docs/install.md` changed only in the version of the example archive, which none of the docs states. Only timestamps changed. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
+
 - 2026-12-26T08:37:59Z, after the ssh checks learned to look at the command line of the running sshd listener and `docs/install.md` gained a sentence on `CAP_SYS_PTRACE`. Re-verified: the new item is built from fixed words and goes through the one cleaning function, the unit and placement rules did not change; `limit-known-limits.md` names the cases in which the listener is not found. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, invariant-single-transformation.md, limit-known-limits.md.
 
 - 2026-12-26T07:21:55Z, after `ssh.authorized_keys` learned to report a trusted user CA and to keep that item listed when the list is cut. The line citations of `state.go` and `docs/running.md` moved with the changed lines. Re-verified: the subject key and the display subject are still built the same way. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
