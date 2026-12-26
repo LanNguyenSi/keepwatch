@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-12-26T07:21:55Z
+timestamp: 2026-12-26T08:37:59Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
@@ -59,7 +59,7 @@ the nft and the docker inspect limits). A note that would otherwise be copied
 into every item of an outcome stands once in the summary (the failed `ss -p`
 run of the listeners probe). The sshd probe keeps the case of a value for
 display and compares a lower case copy
-(`internal/probes/sshd.go:147#"raw := strings.Join"`), since the AWS key id
+(`internal/probes/sshd.go:161#"raw := strings.Join"`), since the AWS key id
 pattern is case sensitive.
 
 The single transformation is `redact.Redactor.Clean`: redact, then escape,

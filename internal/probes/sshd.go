@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
@@ -45,6 +46,10 @@ var (
 // Known limit: sshd -T is run without -C, so Match blocks are not
 // evaluated; a Match block can still change the value for some users.
 //
+// The daemon can also run with another configuration than the files hold: when
+// the running listener was started with -o or -f, the check fails with the
+// item "sshd_command_line" whatever sshd -T says (see sshdCommandLine).
+//
 // Name differences between Ubuntu releases: 22.04 and 24.04 both print
 // "kbdinteractiveauthentication" (OpenSSH 8.7 renamed
 // "challengeresponseauthentication", so the catalog lists the old name as an
@@ -82,9 +87,18 @@ type sshdProbe struct {
 
 func (s sshdProbe) Run(ctx context.Context, env *Env) Outcome {
 	res, out := run(ctx, env, []string{"sshd", "-T"}, 0)
-	if out != nil {
+	if out == nil {
+		o := s.judge(res)
+		out = &o
+	}
+	if out.Status == result.Skipped {
 		return *out
 	}
+	return withSSHDCommandLine(env, *out)
+}
+
+// judge reads the option out of what a finished "sshd -T" printed.
+func (s sshdProbe) judge(res execx.Result) Outcome {
 	if res.ExitCode != 0 {
 		return *unexpectedExit("sshd -T", res)
 	}

@@ -42,8 +42,8 @@ func (e ErrFS) ReadFile(path string, _ int64) ([]byte, error) {
 }
 
 // FakeFS is an in-memory probes.FS that also offers the optional operations
-// of OSFS (Glob, ModTime, ReadTrusted, ReadHomeFile). All of them are looked
-// up in plain maps; none reads the host.
+// of OSFS (Glob, ModTime, ReadTrusted, ReadHomeFile, SameFile, ReadLink). All of
+// them are looked up in plain maps; none reads the host.
 type FakeFS struct {
 	// Files maps an absolute path to its content; ReadFile, ReadTrusted and
 	// Glob use it.
@@ -65,6 +65,13 @@ type FakeFS struct {
 	// not listed is owned by root (0) when it is, or is the directory of, a
 	// key of Files, and does not exist otherwise.
 	Owners map[string]uint32
+	// Identity tells SameFile which file or directory a path leads to: two
+	// paths are the same when their entries are, and two paths that are not
+	// listed are the same.
+	Identity map[string]string
+	// Links maps the path of a symbolic link to what it holds, for ReadLink; a
+	// path that is not listed does not exist.
+	Links map[string]string
 }
 
 var (
@@ -75,6 +82,8 @@ var (
 	_ probes.TrustedReader = FakeFS{}
 	_ probes.HomeReader    = FakeFS{}
 	_ probes.OwnerReader   = FakeFS{}
+	_ probes.FileComparer  = FakeFS{}
+	_ probes.LinkReader    = FakeFS{}
 )
 
 // HomeKey builds the key of a Homes or Errs entry for ReadHomeFile.
@@ -174,6 +183,28 @@ func (f FakeFS) ReadHomeFile(home string, _ uint32, rel string, max int64) ([]by
 		return nil, probes.ErrTooLarge
 	}
 	return []byte(s), nil
+}
+
+// SameFile implements probes.FileComparer. Errs is consulted first.
+func (f FakeFS) SameFile(a, b string) (bool, error) {
+	for _, p := range []string{a, b} {
+		if err, ok := f.Errs[p]; ok {
+			return false, err
+		}
+	}
+	return f.Identity[a] == f.Identity[b], nil
+}
+
+// ReadLink implements probes.LinkReader. Errs is consulted first.
+func (f FakeFS) ReadLink(p string) (string, error) {
+	if err, ok := f.Errs[p]; ok {
+		return "", err
+	}
+	s, ok := f.Links[p]
+	if !ok {
+		return "", notExist(p)
+	}
+	return s, nil
 }
 
 // Owner implements probes.OwnerReader.

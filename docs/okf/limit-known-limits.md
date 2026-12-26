@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-26T07:21:55Z
+timestamp: 2026-12-26T08:37:59Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -21,6 +21,7 @@ sources:
   - internal/redact/redact.go
   - internal/execx/execx.go
   - internal/probes/sshd.go
+  - internal/probes/sshdcmdline.go
   - internal/probes/listeners.go
   - internal/execx/real.go
   - internal/execx/stream.go
@@ -74,11 +75,19 @@ adjacent ones stop short.
   `internal/probes/listeners.go:23#"trustedMaxOutput"`) until `Clean` cuts a
   field at `MaxFieldRunes`. That is memory held for one run, not output.
 - **Two parsers still tidy white space.** The sshd probe collapses the white
-  space of a value (`internal/probes/sshd.go:147#"raw := strings.Join"`) and the
+  space of a value (`internal/probes/sshd.go:161#"raw := strings.Join"`) and the
   listeners probe does the same for the process column of `ss -p`
   (`internal/probes/listeners.go:376#"strings.Join(f[5:]"`): a run of white
   space, including characters such as U+000B that the redactor does not count
   as white space, becomes one space before the text is shown.
+- **The sshd checks see the command line only of a listener they can find.**
+  A host without a running listener that can be read keeps what `sshd -T` says:
+  socket activation before the first connection, a per connection `sshd -i`, a
+  caller that may not examine the process, an `sshd` that is a link to a program
+  with another file name, a title that was cut before the option, and, for a daemon not started by an absolute path, a title cut before
+  the end of its `[listener]` mark
+  (`internal/probes/sshdcmdline.go:48#"Known limits: nothing is found"`,
+  `docs/checks.md:65#"a host where no listener is found"`).
 - **Redaction is shape-matching.** It knows the listed shapes and "cannot
   know a secret that has none" (`internal/redact/redact.go:19-20#"it cannot know a secret"`);
   extra patterns are RE2 only, bounded and checked at load time
@@ -203,7 +212,7 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:508#"judged by its existence"`,
+  (`docs/install.md:511#"judged by its existence"`,
   `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are

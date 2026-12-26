@@ -279,6 +279,9 @@ capabilities), `ProtectProc=invisible` with `ProcSubset=pid`, and
 `SystemCallFilter=@system-service` changed no result of the current checks, and are
 left out on purpose: a check added later that needs one more capability, a file under
 `/proc/sys` or one more system call would otherwise fail only under systemd.
+A bounding set must keep `CAP_SYS_PTRACE`: without it the `ssh` checks do not see the
+[command line of the running listener](checks.md#the-command-line-of-the-running-sshd)
+and pass where they should fail.
 `systemd-analyze security keepwatch-check.service` scores the unit 5.3 (MEDIUM) on
 Ubuntu 22.04 and 24.04.
 
