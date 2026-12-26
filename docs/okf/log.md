@@ -2,7 +2,9 @@
 
 <!-- Add new entries at the top, newest first. -->
 
-- 2026-12-26T07:01:55Z, Login notices have their own limit and held-back notices are sent later ('internal/watch', 'docs/running.md', a comment in 'internal/config/config.go'). Re-verified: the notification bounds in the watch, audit and limits docs were updated in the same change, line citations moved, the other claims hold. Re-stamped: invariant-audit-chain.md, invariant-config-trust-walk.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
+## 2026-12-26
+
+- 2026-12-26T07:01:55Z, Login notices have their own limit and held-back notices are sent later ('internal/watch', 'docs/running.md', a comment in 'internal/config/config.go'). Re-verified: the claims hold; only line citations and timestamps changed. Re-stamped: invariant-audit-chain.md, invariant-config-trust-walk.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
 
 ## 2026-12-20
 
