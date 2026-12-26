@@ -4,6 +4,8 @@
 
 ## 2026-12-26
 
+- 2026-12-26T07:21:55Z, after `ssh.authorized_keys` learned to report a trusted user CA and to keep that item listed when the list is cut. The line citations of `state.go` and `docs/running.md` moved with the changed lines. Re-verified: the subject key and the display subject are still built the same way. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
+
 - 2026-12-26T07:01:55Z, Login notices have their own limit and held-back notices are sent later ('internal/watch', 'docs/running.md', a comment in 'internal/config/config.go'). Re-verified: the claims hold; only line citations and timestamps changed. Re-stamped: invariant-audit-chain.md, invariant-config-trust-walk.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
 
 ## 2026-12-20
