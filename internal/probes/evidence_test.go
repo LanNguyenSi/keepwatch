@@ -53,6 +53,37 @@ func TestLimitEvidence(t *testing.T) {
 			}
 		}
 	})
+	t.Run("kept subjects stay listed and the last other items give way", func(t *testing.T) {
+		// the list is s00001 to s00150 and the given further subjects, which
+		// all sort behind it; the cut shows 99 of them
+		for _, c := range []struct {
+			name       string
+			more, keep []string
+			last       []string // the listed subjects from position 96 on
+			hidden     int
+		}{
+			{"one behind the cut", []string{"t1"}, []string{"t1"}, []string{"s00097", "s00098", "t1"}, 52},
+			{"two behind the cut", []string{"t2", "t1"}, []string{"t2", "t1"}, []string{"s00097", "t1", "t2"}, 53},
+			{"one visible anyway and one behind", []string{"t1"}, []string{"s00001", "t1"}, []string{"s00097", "s00098", "t1"}, 52},
+			{"not in the list", nil, []string{"t1"}, []string{"s00097", "s00098", "s00099"}, 51},
+		} {
+			in := evidenceN(150)
+			for _, s := range c.more {
+				in = append(in, result.Evidence{Subject: s, Detail: "d"})
+			}
+			total := len(in)
+			ev, hidden, set := probes.LimitEvidence(in, c.keep...)
+			var got []string
+			for _, e := range ev {
+				got = append(got, e.Subject)
+			}
+			want := append(append([]string{}, c.last...), fmt.Sprintf("(%d more not shown)", c.hidden))
+			if len(got) != probes.MaxEvidence || hidden != c.hidden || !sort.StringsAreSorted(got[:len(got)-1]) || got[0] != "s00001" || !eq(got[96:], want) {
+				t.Fatalf("%s: %d items, %d hidden, tail %v", c.name, len(got), hidden, got[max(0, len(got)-4):])
+			}
+			wantCapped(t, ev, set, total)
+		}
+	})
 	t.Run("duplicate subjects count once in the set", func(t *testing.T) {
 		in := evidenceN(probes.MaxEvidence + 50)
 		in = append(in, in[:20]...)

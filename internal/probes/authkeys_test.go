@@ -766,6 +766,9 @@ func TestAuthorizedKeysTrustedUserCA(t *testing.T) {
 				t.Fatalf("subjects %v", subjects(o))
 			}
 			wantSummary(t, o, "trustedusercakeys")
+			if !strings.HasPrefix(o.Summary, "sshd accepts user certificates of a CA") {
+				t.Fatalf("summary %q", o.Summary)
+			}
 			d := o.Evidence[0].Detail
 			if !strings.Contains(d, "TrustedUserCAKeys") || !strings.Contains(d, strings.TrimRight(c.value, " ")) {
 				t.Fatalf("detail %q names neither the option nor the path", d)
@@ -783,15 +786,19 @@ func TestAuthorizedKeysTrustedUserCA(t *testing.T) {
 		wantSummary(t, o, "sshd accepts user certificates of a CA")
 	})
 	t.Run("the file named by the option is never read", func(t *testing.T) {
-		// a CA path inside alice's home would be read with the home's
-		// confinement if the probe read it: it must not even be asked for
-		fsys := host()
-		fsys.Homes[probestest.HomeKey("/home/alice", ".ssh/ca.pub")] = "not a ca key\n"
-		fsys.Errs = map[string]error{probestest.HomeKey("/home/alice", ".ssh/ca.pub"): errors.New("the probe must not read the CA file")}
-		o := execKeys(keysProbe(t), ca(".ssh/ca.pub"), fsys, exp)
-		wantStatus(t, o, result.Fail)
-		if !eq(subjects(o), []string{"trustedusercakeys"}) {
-			t.Fatalf("subjects %v", subjects(o))
+		// The content is served without an error, so a probe that reads the
+		// file gets it: it must show up nowhere in the outcome.
+		const sentinel = "sentinel-content-of-the-ca-file"
+		for _, path := range []string{"/etc/ssh/ca.pub", "/home/alice/.ssh/ca.pub", ".ssh/ca.pub"} {
+			fsys := host()
+			fsys.Files["/etc/ssh/ca.pub"] = sentinel + "\n"
+			fsys.Files["/home/alice/.ssh/ca.pub"] = sentinel + "\n"
+			fsys.Homes[probestest.HomeKey("/home/alice", ".ssh/ca.pub")] = sentinel + "\n"
+			o := execKeys(keysProbe(t), ca(path), fsys, exp)
+			wantStatus(t, o, result.Fail)
+			if all := fmt.Sprintf("%s %+v %+v", o.Summary, o.Evidence, o.Warnings); strings.Contains(all, sentinel) {
+				t.Fatalf("%s: the content of the CA file is in the outcome: %s", path, all)
+			}
 		}
 	})
 	t.Run("without expected keys the check is skipped and the CA is not reported", func(t *testing.T) {
@@ -831,6 +838,23 @@ func TestAuthorizedKeysEvidenceIsLimited(t *testing.T) {
 		}
 		wantCapped(t, o.Evidence, o.Set, 150)
 		wantSummary(t, o, "and 51 more")
+	})
+	t.Run("many unexpected keys and a CA: the CA item stays listed", func(t *testing.T) {
+		var b strings.Builder
+		for i := 0; i < 100; i++ {
+			k := wire("ssh-ed25519", pk32(fmt.Sprintf("key%03d", i)))
+			b.WriteString("ssh-ed25519 " + base64.StdEncoding.EncodeToString(k) + "\n")
+		}
+		fsys := keyHost(t, v, map[string]string{aliceAK: b.String()})
+		r := sshdWith("authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand none", "trustedusercakeys /etc/ssh/ca.pub")
+		o := execKeys(keysProbe(t), r, fsys, map[string][]string{"alice": {ed.fp}})
+		wantStatus(t, o, result.Fail)
+		if len(o.Evidence) != 100 || o.Evidence[98].Subject != "trustedusercakeys" || o.Evidence[99].Subject != "(2 more not shown)" {
+			t.Fatalf("%d items, tail %v", len(o.Evidence), subjects(o)[max(0, len(o.Evidence)-3):])
+		}
+		wantCapped(t, o.Evidence, o.Set, 101)
+		wantSummary(t, o, "100 unexpected authorized key(s)")
+		wantSummary(t, o, "and 2 more")
 	})
 	t.Run("an unexpected key next to many missing expected keys: the warnings have their own set", func(t *testing.T) {
 		fsys := keyHost(t, v, map[string]string{aliceAK: ed.line + "\n"})

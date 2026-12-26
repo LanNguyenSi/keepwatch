@@ -208,6 +208,9 @@ missing, a file that could not be read or has lines that are not keys, and an
 entry in any authorized keys file, so its keys are never compared; the item
 names the option and the path `sshd -T` printed, never the content of the file,
 and an exception for the subject covers it like any other failing item.
+When more than 100 items would be listed, this one stays listed and the last
+key that would be shown gives way to it. A CA that is set only inside a `Match`
+block is not reported, because plain `sshd -T` does not show it.
 
 A line is read the way OpenSSH 8.9 and 9.6 read it, and the differences are
 stated here. Mirrored (ports of `check_authkey_line`, `sshkey_read`,

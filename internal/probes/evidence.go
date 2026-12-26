@@ -2,6 +2,7 @@ package probes
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/LanNguyenSi/keepwatch/internal/result"
@@ -19,6 +20,13 @@ const maxEvidence = 100
 // says how many are not shown. It returns the items, the number hidden and the
 // complete set of the list (nil when nothing was cut).
 //
+// keep names subjects that must stay listed, for a finding that the report has
+// to name and an exception has to be able to match however long the list is.
+// A kept item that would be hidden takes the place of the last other item that
+// would be shown; the items stay sorted and the marker stays last. keep is for
+// a few fixed subjects of the probe itself, far fewer than maxEvidence, never
+// for text of the host.
+//
 // The marker is an item on purpose. An exception removes a failing check only
 // when every evidence item is covered; a list that silently dropped the tail
 // would let an exception for the visible items hide the rest. The marker's
@@ -31,14 +39,29 @@ const maxEvidence = 100
 // it belongs to (Outcome.Set for Evidence, Outcome.WarningsSet for Warnings).
 // Every probe that can list more than maxEvidence items must go through this
 // function; nothing else may cut a list.
-func limitEvidence(items []result.Evidence) ([]result.Evidence, int, *result.EvidenceSet) {
+func limitEvidence(items []result.Evidence, keep ...string) ([]result.Evidence, int, *result.EvidenceSet) {
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Subject < items[j].Subject })
 	if len(items) <= maxEvidence {
 		return items, 0, nil
 	}
 	hidden := len(items) - (maxEvidence - 1)
 	set := result.NewEvidenceSet(items)
-	out := append([]result.Evidence(nil), items[:maxEvidence-1]...)
+	others := maxEvidence - 1 // places left for items that are not kept
+	for _, e := range items {
+		if slices.Contains(keep, e.Subject) {
+			others--
+		}
+	}
+	out := make([]result.Evidence, 0, maxEvidence)
+	for _, e := range items {
+		switch {
+		case slices.Contains(keep, e.Subject):
+			out = append(out, e)
+		case others > 0:
+			out = append(out, e)
+			others--
+		}
+	}
 	out = append(out, result.Evidence{
 		Subject: fmt.Sprintf("(%d more not shown)", hidden),
 		Detail:  fmt.Sprintf("%d further items are not listed, the limit is %d items", hidden, maxEvidence),

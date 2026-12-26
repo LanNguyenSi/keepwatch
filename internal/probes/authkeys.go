@@ -102,7 +102,8 @@ const (
 // well (subject "trustedusercakeys"): a login with a user certificate of that
 // CA needs no entry in any authorized_keys file, so its keys are never
 // checked; the item names the option and the path sshd -T printed, and never
-// the content of the file. Without a fail, an expected key that no file has
+// the content of the file. Its item stays listed when the list of fails is cut
+// (see limitEvidence). Without a fail, an expected key that no file has
 // (same subject form),
 // a file that was refused or has unparseable lines (subject
 // "<user>:<path>" or "<user>:<path>:<line>"), a passwd line that does not
@@ -272,16 +273,22 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		}
 	}
 
-	fails = append(fails, caFails...)
+	// A CA item must not fall behind the cut: the report has to name it and an
+	// exception has to be able to match it.
+	var keep []string
+	for _, e := range caFails {
+		fails = append(fails, e)
+		keep = append(keep, e.Subject)
+	}
+	// One cut for the fail and for the partial error outcome.
+	shownFails, hiddenFails, failSet := limitEvidence(fails, keep...)
 
 	switch {
 	case len(causes) > 0:
-		shown, _, set := limitEvidence(fails)
 		o := partialError(causes, fails)
-		o.Evidence, o.Set = shown, set
+		o.Evidence, o.Set = shownFails, failSet
 		return o
 	case len(fails) > 0:
-		shown, hidden, set := limitEvidence(fails)
 		var parts []string
 		if n := len(fails) - len(caFails); n > 0 {
 			p := fmt.Sprintf("%d unexpected authorized key(s)", n)
@@ -293,12 +300,12 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		if len(caFails) > 0 {
 			parts = append(parts, "sshd accepts user certificates of a CA")
 		}
-		s := strings.Join(parts, "; ") + ": " + subjectList(shown, 5)
+		s := strings.Join(parts, "; ") + ": " + subjectList(shownFails, 5)
 		if len(warns) > 0 {
 			s += fmt.Sprintf("; also %d warning(s): %s", len(warns), subjectList(sortedEvidence(warns), 5))
 		}
 		shownWarns, _, warnSet := limitEvidence(warns)
-		return Outcome{Status: result.Fail, Summary: s + moreNote(hidden), Evidence: shown, Set: set, Warnings: shownWarns, WarningsSet: warnSet}
+		return Outcome{Status: result.Fail, Summary: s + moreNote(hiddenFails), Evidence: shownFails, Set: failSet, Warnings: shownWarns, WarningsSet: warnSet}
 	case len(warns) > 0:
 		shown, hidden, set := limitEvidence(warns)
 		return Outcome{
