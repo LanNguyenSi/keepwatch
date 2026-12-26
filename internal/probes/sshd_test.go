@@ -428,3 +428,19 @@ func TestSSHDStartOptionsInAllSSHChecks(t *testing.T) {
 		t.Fatalf("an exception for the command line covered the option: %s (%s)", r.Status, r.Summary)
 	}
 }
+
+// A file system that cannot compare two files cannot tell whose daemon it
+// sees, so the check keeps what "sshd -T" says.
+func TestSSHDListenerWithoutFileComparer(t *testing.T) {
+	h := listenerHost("sshd: /usr/sbin/sshd -oPort=22" + listenerTitleEnd)
+	p := passwordProbe(t)
+	r := func() *fake.FakeRunner {
+		return newRunner().AddResult(sshdArgv, inline("passwordauthentication no\n", 0))
+	}
+	limited := struct {
+		probes.FS
+		probes.Globber
+		probes.OwnerReader
+	}{h, h, h}
+	wantStartedWith(t, exec(p, r(), limited), exec(p, r(), nil), "")
+}

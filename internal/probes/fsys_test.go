@@ -122,3 +122,32 @@ func TestOSFSRefusesDirectory(t *testing.T) {
 		t.Fatal("a directory was read")
 	}
 }
+
+// SameFile is what tells the host's sshd from a container's: it follows the
+// links, and a path it cannot look at is an error, not "the same".
+func TestOSFSSameFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a"), "x")
+	writeFile(t, filepath.Join(dir, "b"), "x")
+	if err := os.Symlink("a", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, a, b string
+		same       bool
+		missing    bool
+	}{
+		{"a link and its target", "link", "a", true, false},
+		{"two files with one content", "a", "b", false, false},
+		{"a directory and itself", ".", ".", true, false},
+		{"the first path is missing", "nope", "a", false, true},
+		{"the second path is missing", "a", "nope", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			same, err := probes.OSFS{}.SameFile(filepath.Join(dir, c.a), filepath.Join(dir, c.b))
+			if same != c.same || errors.Is(err, fs.ErrNotExist) != c.missing || (!c.missing && err != nil) {
+				t.Fatalf("same %v, %v", same, err)
+			}
+		})
+	}
+}
