@@ -3,6 +3,7 @@ package watch
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/alert"
@@ -11,6 +12,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/incident"
 	"github.com/LanNguyenSi/keepwatch/internal/notify"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
+	"github.com/LanNguyenSi/keepwatch/internal/rules"
 )
 
 // maxTries bounds the retry bookkeeping; expired entries go first.
@@ -150,24 +152,86 @@ func (d *Daemon) enqueue(j alert.Job) alert.DropReason {
 	return reason
 }
 
-// attemptsLastMinute is how many incident notifications the worker accepted
-// in the last minute. The worker gives the slot of its global limit back when
-// a send fails, so its limit does not bound attempts against a notifier that
-// keeps failing; this count does. Daemon notices are not counted: they are
-// sent again on every pass until one was sent, and would otherwise use up
-// the limit of the incidents. Only notifyIncident adds to the list, after it
-// dropped the expired entries and found fewer than GlobalPerMinute, so the
-// list never holds more than GlobalPerMinute entries.
-func (d *Daemon) attemptsLastMinute() int {
+// maxHeld is how long an incident that is not login_anomaly may be held back
+// by the global limit: an older one is marked as notified without a message.
+const maxHeld = time.Hour
+
+// heldState is an incident the global limit holds back.
+type heldState struct {
+	// since is when the limit first held this generation back. An accepted
+	// send ends the entry, so after one that then failed the time starts over
+	// when the limit holds the incident back again.
+	since  time.Time
+	reopen int  // the generation
+	login  bool // which window it waits for
+}
+
+// isLogin tells which window of the global limit in uses: login_anomaly has
+// its own, so the other rules cannot use it up.
+func isLogin(in incident.Incident) bool { return in.RuleID == rules.IDLoginAnomaly }
+
+// slotFree reports whether the window of login_anomaly (login) or of all
+// other rules has room: it counts the incident notifications the worker
+// accepted in the last minute. The worker gives the slot of its global limit
+// back when a send fails, so its limit does not bound attempts against a
+// notifier that keeps failing; this count does. Daemon notices are not
+// counted: they are sent again on every pass until one was sent, and would
+// otherwise use up the limit of the incidents. Only handOn adds to the two
+// lists, after this dropped the expired entries and found fewer than
+// GlobalPerMinute, so neither list ever holds more than GlobalPerMinute
+// entries.
+func (d *Daemon) slotFree(login bool) bool {
+	list := d.window(login)
 	cut := d.now().Add(-time.Minute)
-	kept := d.attempts[:0]
-	for _, t := range d.attempts {
+	kept := (*list)[:0]
+	for _, t := range *list {
 		if t.After(cut) {
 			kept = append(kept, t)
 		}
 	}
-	d.attempts = kept
-	return len(kept)
+	*list = kept
+	return len(kept) < d.opt.GlobalPerMinute
+}
+
+// window is the list of accepted attempts that slotFree counts.
+func (d *Daemon) window(login bool) *[]time.Time {
+	if login {
+		return &d.loginAttempts
+	}
+	return &d.attempts
+}
+
+// heldBack returns the entry of this generation of in, if the global limit
+// holds it back.
+func (d *Daemon) heldBack(in incident.Incident) (heldState, bool) {
+	h, ok := d.held[string(in.Fingerprint)]
+	return h, ok && h.reopen == in.ReopenCount
+}
+
+// backlog reports whether an incident waits for a slot of the window.
+func (d *Daemon) backlog(login bool) bool {
+	for _, h := range d.held {
+		if h.login == login {
+			return true
+		}
+	}
+	return false
+}
+
+// hold remembers that the global limit holds in back, and reports whether it
+// did not know that yet. A pacing left from a failed attempt does not delay
+// the send past the free slot; the count of failures stays.
+func (d *Daemon) hold(in incident.Incident) bool {
+	fp := string(in.Fingerprint)
+	if st, ok := d.tries[fp]; ok {
+		st.notBefore = time.Time{}
+		d.tries[fp] = st
+	}
+	if _, ok := d.heldBack(in); ok {
+		return false
+	}
+	d.held[fp] = heldState{since: d.now(), reopen: in.ReopenCount, login: isLogin(in)}
+	return true
 }
 
 // noticeWaiting reports whether a daemon notice waits to be sent. Notices go
@@ -194,12 +258,24 @@ func (d *Daemon) markNotified(id string, reopenCount int, at time.Time) error {
 // notifyIncident hands the notification of in to the worker and reports
 // whether the worker accepted it. A refused signal (no stored incident) is
 // sent under the per-fingerprint limit but never marked. Without a notifier,
-// and when a rate limit drops the send, the incident counts as notified: the
-// limit already decided there will be no message for it now. While a daemon
-// notice waits, nothing is handed on and the incident stays unnotified for
-// the housekeeping retry. The job carries the incident's reopen count, so a
+// and when the limit per incident drops the send, the incident counts as
+// notified: the limit already decided there will be no message for it now.
+// The global limit only holds the send back: the incident stays unnotified
+// and the housekeeping retry sends it when its window has a free slot. While
+// others of the same window wait, a signal does not take a free slot ahead of
+// them. The exception is a refused login_anomaly: it cannot wait, and its
+// source is known from then on, so it would be lost, while the login incidents
+// it passes are never given up. While a daemon notice waits, nothing is handed
+// on and the incident stays unnotified too. The job carries the incident's reopen count, so a
 // late result marks only the generation it was built for.
 func (d *Daemon) notifyIncident(in incident.Incident, refused bool) (bool, error) {
+	return d.handOn(in, refused, false)
+}
+
+// handOn is notifyIncident. turn is set for the housekeeping retry, which
+// takes the waiting incidents in their order and so does not queue behind
+// them.
+func (d *Daemon) handOn(in incident.Incident, refused, turn bool) (bool, error) {
 	now := d.now()
 	fp := string(in.Fingerprint)
 	if d.deps.Worker == nil {
@@ -215,21 +291,32 @@ func (d *Daemon) notifyIncident(in incident.Incident, refused bool) (bool, error
 	if refused {
 		id = ""
 	}
-	reason := alert.DropGlobal
-	if d.attemptsLastMinute() < d.opt.GlobalPerMinute {
-		st := d.tries[fp]
-		st.notBefore = now.Add(d.gap(st.failures))
-		d.setTry(fp, st)
-		if reason = d.enqueue(alert.Job{IncidentID: id, Fingerprint: fp, ReopenCount: in.ReopenCount, Msg: alert.BuildMessage(in, alreadyClean)}); reason == alert.NotDropped {
-			d.attempts = append(d.attempts, now)
+	login := isLogin(in)
+	if !d.slotFree(login) || (!turn && !(refused && login) && d.backlog(login)) {
+		// Audited once per generation, not on every retry of it. A refused
+		// signal is not stored, so there is nothing to hold.
+		if !refused && !d.hold(in) {
+			return false, nil
 		}
-	} else if err := d.noise("notify_dropped:"+string(alert.DropGlobal), audit.NotifyDropped, "notification dropped: "+string(alert.DropGlobal)); err != nil {
-		return false, err
+		return false, d.noise("notify_dropped:"+string(alert.DropGlobal), audit.NotifyDropped, "notification held back: "+string(alert.DropGlobal))
 	}
-	switch reason {
+	st := d.tries[fp]
+	st.notBefore = now.Add(d.gap(st.failures))
+	d.setTry(fp, st)
+	switch d.enqueue(alert.Job{IncidentID: id, Fingerprint: fp, ReopenCount: in.ReopenCount, Msg: alert.BuildMessage(in, alreadyClean)}) {
 	case alert.NotDropped:
+		list := d.window(login)
+		*list = append(*list, now)
+		// The wait is over, also if the send fails later: see heldState.since.
+		delete(d.held, fp)
 		return true, nil
-	case alert.DropIncident, alert.DropGlobal:
+	case alert.DropGlobal:
+		// The worker's own limit (which audits the drop): the incident stays
+		// unnotified and its pacing entry goes.
+		if !refused {
+			delete(d.tries, fp)
+		}
+	case alert.DropIncident:
 		if !refused {
 			// The limit decided there is no message now: the incident counts as
 			// notified and its pacing entry goes.
@@ -332,20 +419,75 @@ func (d *Daemon) sendNotice(fp string) bool {
 
 // reconcileNotifications sends the daemon notices that are not in flight,
 // and then retries the incidents that want a notification and have none
-// recorded: a failed or dropped send, a notice that went first, or a crash
-// before the enqueue. Incident attempts are paced by gap.
+// recorded: a send that failed or was held back, a notice that went first, or
+// a crash before the enqueue. They are taken login_anomaly first, then the
+// longest waiting first: since the global limit first held it back, else
+// since it was first seen (so also after an accepted send that failed, until
+// the limit holds it again). Failed attempts are paced by gap. An incident the
+// global limit has held back for longer than maxHeld is given up, unless it
+// is login_anomaly: it is marked as notified without a message, and one
+// record per pass says how many. That time starts over after an accepted send
+// that failed.
 func (d *Daemon) reconcileNotifications() error {
 	for fp := range d.notices {
 		if d.inflight[fp] == 0 {
 			d.sendNotice(fp)
 		}
 	}
+	var waiting []incident.Incident
+	still := map[string]bool{}
 	for _, in := range d.deps.Incidents.List() {
-		if in.State == incident.StateOpen && in.Notify && in.NotifiedAt.IsZero() && d.due(string(in.Fingerprint)) {
+		if in.State != incident.StateOpen || !in.Notify || !in.NotifiedAt.IsZero() {
+			continue
+		}
+		still[string(in.Fingerprint)] = true
+		if d.due(string(in.Fingerprint)) {
+			waiting = append(waiting, in)
+		}
+	}
+	// An incident that was acked, closed or evicted waits no longer.
+	for fp := range d.held {
+		if !still[fp] {
+			delete(d.held, fp)
+		}
+	}
+	since := func(in incident.Incident) time.Time {
+		if h, ok := d.heldBack(in); ok {
+			return h.since
+		}
+		return in.FirstSeen
+	}
+	slices.SortStableFunc(waiting, func(a, b incident.Incident) int {
+		if isLogin(a) != isLogin(b) {
+			if isLogin(a) {
+				return -1
+			}
+			return 1
+		}
+		return since(a).Compare(since(b))
+	})
+	given := 0
+	for _, in := range waiting {
+		h, held := d.heldBack(in)
+		switch {
+		case held && !h.login && d.now().Sub(h.since) > maxHeld:
+			fp := string(in.Fingerprint)
+			delete(d.held, fp)
+			delete(d.tries, fp)
+			if err := d.markNotified(in.ID, in.ReopenCount, d.now()); err != nil {
+				return err
+			}
+			given++
+		case held && !d.slotFree(h.login):
+			// Still no turn: nothing to record about it on this pass.
+		default:
 			if err := d.takeOver(in); err != nil {
 				return err
 			}
 		}
+	}
+	if given > 0 {
+		return d.record(audit.NotifyDropped, "", "", fmt.Sprintf("%d incident(s) held back by %s for more than %s marked as notified without a message", given, alert.DropGlobal, maxHeld))
 	}
 	return nil
 }
@@ -355,7 +497,7 @@ func (d *Daemon) reconcileNotifications() error {
 // no signal, or its record was over the budget) is mentioned with its
 // notification, through admit.
 func (d *Daemon) takeOver(in incident.Incident) error {
-	send := func() (bool, error) { return d.notifyIncident(in, false) }
+	send := func() (bool, error) { return d.handOn(in, false, true) }
 	if d.logged[in.ID] {
 		_, err := send()
 		return err

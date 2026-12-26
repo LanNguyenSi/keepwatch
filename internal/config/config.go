@@ -196,7 +196,7 @@ type WatchRule struct {
 type WatchNotify struct {
 	Queue               int           // notifications kept waiting; 1 to watchMaxQueue
 	PerIncidentInterval time.Duration // least time between two notices of one incident; default 1h, watchMinPerIncident to watchMaxDuration
-	GlobalPerMinute     int           // notices sent per minute, global; 1 to watchMaxPerMinute
+	GlobalPerMinute     int           // notices sent per minute, per window (login_anomaly, all other rules); 1 to watchMaxPerMinute
 }
 
 // Option customises Load for testing; production callers use none.

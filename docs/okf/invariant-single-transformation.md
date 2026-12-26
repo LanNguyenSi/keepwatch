@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-12-20T21:35:04Z
+timestamp: 2026-12-26T07:01:55Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
@@ -103,7 +103,7 @@ boundary:
   and the audit record, the incident store and the notification only ever see
   that output: the notification message is formatted from the incident's own
   fields with an identity function, so nothing is cleaned twice
-  (`internal/watch/alerts.go:27#"func alreadyClean"`), and a record's summary
+  (`internal/watch/alerts.go:29#"func alreadyClean"`), and a record's summary
   must already be cleaned text (`internal/audit/record.go:64#"Summary is CLEANED"`).
   The event fields and the fingerprint stay raw until then: a fingerprint is
   derived from raw values on purpose, so that a change of the redaction cannot
@@ -118,7 +118,7 @@ daemon is cleaned twice. The state file that `check` writes holds display
 subjects that were already cleaned, and the daemon reads that file as input, so
 it treats the text as raw like any other host text and cleans it again
 (`internal/event/event.go:19#"Posture-sourced Subject and Summary are stored display text"`,
-`internal/watch/daemon.go:206#"cleans its subject and summary again"`). It is
+`internal/watch/daemon.go:223#"cleans its subject and summary again"`). It is
 sound only because `Clean` is a fixed point: cleaning text that `Clean`
 produced changes nothing, so the second pass can neither show more nor less
 than the first. Anything that makes `Clean` stop being a fixed point (a

@@ -23,16 +23,21 @@ import (
 
 // writeIncidents writes an incident file with n open incidents of the given
 // severity, last seen at seen.
-func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen time.Time) {
+// waiting are the rules of the first ones, which want a notification and have none.
+func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen time.Time, waiting ...string) {
 	t.Helper()
 	type item map[string]any
 	var items []item
 	for i := 0; i < n; i++ {
 		fp := string(event.FingerprintOf("seed", itoa(int64(i))))
+		rule := "seed"
+		if i < len(waiting) {
+			rule = waiting[i]
+		}
 		items = append(items, item{
-			"id": fp[:16], "fingerprint": fp, "rule_id": "seed", "severity": string(sev), "state": "open",
+			"id": fp[:16], "fingerprint": fp, "rule_id": rule, "severity": string(sev), "state": "open",
 			"title": "seed", "summary": "seed", "count": 1, "first_seen": seen, "last_seen": seen,
-			"notify": false, "reopen_count": 0, "notified_at": time.Time{},
+			"notify": i < len(waiting), "reopen_count": 0, "notified_at": time.Time{},
 		})
 	}
 	b, err := json.Marshal(map[string]any{"schema_version": incident.SchemaVersion, "incidents": items, "retired_ids": []string{}})
@@ -308,9 +313,10 @@ func TestNoNotifierStillMarksNotified(t *testing.T) {
 	}
 }
 
-// A send that a rate limit drops counts as notified: the limit decided there
-// will be no message now. Each limit on its own.
-func TestRateLimitedSendMarksNotified(t *testing.T) {
+// A send that the limit per incident drops counts as notified: the same
+// message went out within the interval. One the global limit drops stays
+// unnotified and is sent once the limit has room. Each limit on its own.
+func TestRateLimitedSend(t *testing.T) {
 	cases := []struct {
 		name   string
 		params alert.Params
@@ -360,8 +366,17 @@ func TestRateLimitedSendMarksNotified(t *testing.T) {
 			if paced {
 				t.Fatal("the pacing entry of a send that a limit dropped must go")
 			}
-			if !got.NotifiedAt.Equal(t0.Add(30 * time.Second)) {
-				t.Fatalf("NotifiedAt = %v, want the time of the dropped send", got.NotifiedAt)
+			if c.same {
+				if !got.NotifiedAt.Equal(t0.Add(30 * time.Second)) {
+					t.Fatalf("NotifiedAt = %v, want the time of the dropped send", got.NotifiedAt)
+				}
+			} else {
+				if !got.NotifiedAt.IsZero() {
+					t.Fatalf("NotifiedAt = %v, want the incident unnotified", got.NotifiedAt)
+				}
+				h.clk.add(31 * time.Second)
+				housekeepOnce(t, h)
+				waitFor(t, "second send", func() bool { return h.count(audit.NotifySent) == 2 })
 			}
 			if err := r.stop(t); err != nil {
 				t.Fatal(err)

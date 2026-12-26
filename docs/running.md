@@ -598,16 +598,36 @@ Delivery never holds the daemon up. The notifications wait in a queue of
 apply:
 
 - one notice per incident within `watch.notify.per_incident_interval` (default 1h);
-- `watch.notify.global_per_minute` notices per minute over all incidents (default 6);
+- `watch.notify.global_per_minute` notices per minute (default 6), counted twice:
+  `login_anomaly` has a window of its own, all other rules share a second one, and
+  neither can use the other's, so up to twice the value can be sent per minute;
 - a full queue.
 
-A notification that hits a limit is dropped, and the drop is audited as
-`notify_dropped` with the reason, once per reason and minute with a count. A
-notification that fails (a network error, a 5xx, a 429) is not lost: the daemon retries
-an incident that still wants a notification on its housekeeping pass, with doubling
-gaps up to the per-incident interval, and honours a `Retry-After` of the server up to
-that bound. Notices about the daemon itself (an audit log repaired after a crash, a
-spool that is full, an audit log at 80 % or full, a login baseline that was reset) are
+A full queue refuses a notification: the incident stays unnotified and is retried after
+the pacing gap, also for `login_anomaly`, so `watch.notify.queue` should hold at least
+what both windows admit (twice `global_per_minute`).
+
+A notification that hits the limit per incident is dropped and the incident counts as
+notified. One that the global limit holds back stays unnotified: the housekeeping pass
+sends it once its window has a free slot, `login_anomaly` first, then the longest
+waiting first, and a new incident does not take a free slot of that window ahead of
+those waiting (except a `login_anomaly` the full incident store refused: it cannot wait
+and would be lost). That backlog ends: an incident that is not `login_anomaly` and has been
+held back for more than one hour when its turn comes is marked as notified without a
+message, and one `notify_dropped` record per pass says how many were given up.
+`login_anomaly` incidents are never given up. The hour starts over after a send that was
+accepted and then failed: it counts again from when the limit next holds the incident
+back. What is held back is kept in memory, so a restart of the daemon starts that hour
+over too. After a restart the waiting order is only known after the first housekeeping
+pass, so until then a new incident can take a free slot first. A dropped or held-back
+notification is audited as `notify_dropped` with the reason, once per reason and minute
+with a count; a held incident is counted once, not on every retry.
+
+A notification that fails (a network error, a 5xx, a 429) is not lost: the daemon
+retries an incident that still wants a notification on its housekeeping pass, with
+doubling gaps up to the per-incident interval, and honours a `Retry-After` of the server
+up to that bound. Notices about the daemon itself (an audit log repaired after a crash,
+a spool that is full, an audit log at 80 % or full, a login baseline that was reset) are
 sent first and are not counted against the global limit. An `ack` or `close` stops a
 retry that was still pending.
 

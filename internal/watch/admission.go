@@ -29,8 +29,9 @@ type sigRecord struct {
 // notification on and reports whether the worker accepted it: a record that
 // is over the budget is still written when its notification was accepted,
 // so no notification goes out for an incident the log does not mention.
-// Those records are bounded by the daemon's notification limit
-// (GlobalPerMinute), not by the budget.
+// Those records are bounded by the daemon's notification limits (twice
+// GlobalPerMinute, one window for login_anomaly and one for the other rules),
+// not by the budget.
 func (d *Daemon) admit(r sigRecord, send func() (bool, error)) error {
 	ok, err := d.allow(r)
 	if err != nil {

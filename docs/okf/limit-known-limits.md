@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-20T22:05:54Z
+timestamp: 2026-12-26T07:01:55Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -174,7 +174,7 @@ adjacent ones stop short.
   entry, so on such a host the record after a journald crash says what the
   cursor shows and proves nothing. `cursor_reset` means `journalctl` refused
   the saved cursor as malformed and the daemon started at now, so the lines in
-  between were not read (`internal/watch/daemon.go:126#"journald of systemd 249"`).
+  between were not read (`internal/watch/daemon.go:129#"journald of systemd 249"`).
 - **Install residuals around the watch service.** Every start counts toward
   the unit's start limit (`StartLimitBurst=5` in 300 seconds,
   `internal/install/units.go:462#"Restart=on-failure with RestartSec=10s never reaches"`),

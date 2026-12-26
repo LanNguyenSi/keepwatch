@@ -229,7 +229,7 @@ func TestAssembleNotifyPrecedence(t *testing.T) {
 				t.Fatal("the daemon does not hold the assembled worker")
 			}
 			global, queue, perIncident := limits(t, d.deps.Worker, clk, c.every)
-			wantGlobal := c.gpm + maxNotices
+			wantGlobal := 2*c.gpm + maxNotices
 			if c.queue < wantGlobal {
 				wantGlobal = 0
 			}

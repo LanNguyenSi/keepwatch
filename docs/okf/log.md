@@ -2,6 +2,10 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+## 2026-12-26
+
+- 2026-12-26T07:01:55Z, Login notices have their own limit and held-back notices are sent later ('internal/watch', 'docs/running.md', a comment in 'internal/config/config.go'). Re-verified: the claims hold; only line citations and timestamps changed. Re-stamped: invariant-audit-chain.md, invariant-config-trust-walk.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
+
 ## 2026-12-20
 
 - 2026-12-21T09:11:39Z, Re-verified invariant-placement after docs/development.md gained a paragraph on the parallel corpus roles and the check of the full run; the cited section is unchanged.
