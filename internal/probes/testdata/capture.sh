@@ -11,8 +11,8 @@
 # with /sbin/init as PID 1 (privileged).
 #
 # KW_SECTIONS selects what to capture: a comma separated list of base,
-# firewall, apt, aptrepo, aptphased, aptphasing, keys, keycases, certs, disk,
-# docker, failedunits (default: all). Of the last seven sections, aptphasing
+# firewall, apt, aptrepo, aptphased, aptphasing, keys, keycases, sshdcmdline,
+# certs, disk, docker, failedunits (default: all). Of the last eight sections, aptphasing
 # and failedunits run in the systemd containers (failedunits takes one command
 # in the plain ones too) and the others run in the plain containers, which need
 # the extra packages ufw,
@@ -439,6 +439,54 @@ for v in 2204 2404; do
     rm -rf "$here/$d/keycases"
     docker cp "$plain:/tmp/kwkc" "$here/$d/keycases"
     ex "$plain" 'rm -rf /tmp/kwkc /tmp/keycases.sh'
+  fi
+
+  # ---- sshd checks: the command line of a running listener ----------------------
+  if want sshdcmdline; then
+    ex "$plain" 'mkdir -p /run/sshd; cp /etc/ssh/sshd_config /tmp/kw_sshd_config; cp /etc/ssh/sshd_config /k'
+    # sshdstart <arguments of sshd, as shell text>: starts one more sshd on
+    # port 2201 and waits for its pid file.
+    sshdstart() {
+      ex "$plain" 'rm -f /run/sshd.pid; '"$1"'
+        for i in $(seq 1 50); do [ -s /run/sshd.pid ] && break; sleep 0.1; done
+        [ -s /run/sshd.pid ]; sleep 1'
+    }
+    # sshdline <name> <command>: the command line of the process the pid file
+    # names, after sshdstart <command>; that sshd is stopped again.
+    sshdline() {
+      sshdstart "$2"
+      cap "$plain" $d "sshd_cmdline_$1" bash -c 'cat /proc/$(cat /run/sshd.pid)/cmdline'
+      ex "$plain" 'kill $(cat /run/sshd.pid); sleep 0.5'
+    }
+    s='/usr/sbin/sshd -p 2201'
+    sshdline plain "$s"
+    sshdline o "$s -o LogLevel=VERBOSE"
+    sshdline o_glued "$s -oLogLevel=VERBOSE"
+    sshdline o_group "$s -Do LogLevel=VERBOSE >/dev/null 2>&1 &"
+    sshdline o_group_glued "$s -qoLogLevel=VERBOSE"
+    sshdline f "$s -f /tmp/kw_sshd_config"
+    sshdline f_glued "$s -f/tmp/kw_sshd_config"
+    sshdline f_group "$s -qf/tmp/kw_sshd_config"
+    # a value with blanks and text that looks like further options
+    sshdline values "$s -o 'AuthorizedKeysCommand /bin/true -o x' -o AuthorizedKeysCommandUser=root"
+    # without re-exec sshd may be started under a bare name
+    sshdline bare_argv0 "exec -a sshd $s -r -o LogLevel=VERBOSE"
+    # too long for a title: the arguments stay as they were
+    sshdline long "$s -o Banner=/tmp/$(printf 'a%.0s' $(seq 1 1100)) -f /tmp/kw_sshd_config"
+    # without an environment there is little room for the title, which is cut:
+    # once behind the option letter, once before it
+    sshdline cut "env -i $s -o LogLevel=VERBOSE"
+    sshdline cut_hidden "env -i /usr/sbin/sshd -p2201 -f /k"
+
+    # a session process next to its listener
+    ex "$plain" 'rm -rf /tmp/kwssh; mkdir /tmp/kwssh; ssh-keygen -q -t ed25519 -N "" -f /tmp/kwssh/id
+      mkdir -p -m 700 /root/.ssh; cp /tmp/kwssh/id.pub /root/.ssh/authorized_keys'
+    sshdstart "$s -o LogLevel=VERBOSE"
+    docker exec -d "$plain" ssh -i /tmp/kwssh/id -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2201 root@127.0.0.1 sleep 10
+    ex "$plain" 'for i in $(seq 1 50); do c=$(pgrep -P $(cat /run/sshd.pid)) && grep -qa notty /proc/$c/cmdline && exit 0; sleep 0.1; done; exit 1'
+    cap "$plain" $d sshd_cmdline_session bash -c 'cat /proc/$(pgrep -P $(cat /run/sshd.pid))/cmdline'
+    cap "$plain" $d sshd_comm bash -c 'cat /proc/$(cat /run/sshd.pid)/comm'
+    ex "$plain" 'kill $(pgrep -P $(cat /run/sshd.pid)) $(cat /run/sshd.pid); rm -rf /tmp/kwssh /root/.ssh/authorized_keys /tmp/kw_sshd_config /k'
   fi
 
   # ---- cert_expiry: certificates and what openssl says about them ----------------

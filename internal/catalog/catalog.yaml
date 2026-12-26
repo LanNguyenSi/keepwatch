@@ -55,7 +55,7 @@ checks:
       allow: [no]
     severity: high
     rationale: Password logins can be guessed or leaked; key-based logins cannot be brute-forced over the network.
-    fix_hint: Set "PasswordAuthentication no" in a drop-in under /etc/ssh/sshd_config.d/ that sorts before any file that sets it to yes, and reload sshd.
+    fix_hint: Set "PasswordAuthentication no" in a drop-in under /etc/ssh/sshd_config.d/ that sorts before any file that sets it to yes, and reload sshd. For the item sshd_command_line, take -o and -f off the command line of sshd (on Ubuntu SSHD_OPTS in /etc/default/ssh) and restart ssh, or cover the item with a dated exception while they stay.
 
   - id: ssh.permit_root_login
     title: SSH root login is restricted to keys or disabled
@@ -66,7 +66,7 @@ checks:
       allow: [no, prohibit-password, without-password]
     severity: high
     rationale: Direct root logins with a password hand an attacker the most valuable account on one guess.
-    fix_hint: Set "PermitRootLogin prohibit-password" or "PermitRootLogin no" in a drop-in under /etc/ssh/sshd_config.d/ and reload sshd.
+    fix_hint: Set "PermitRootLogin prohibit-password" or "PermitRootLogin no" in a drop-in under /etc/ssh/sshd_config.d/ and reload sshd. For the item sshd_command_line, take -o and -f off the command line of sshd (on Ubuntu SSHD_OPTS in /etc/default/ssh) and restart ssh, or cover the item with a dated exception while they stay.
 
   - id: ssh.keyboard_interactive_authentication
     title: SSH keyboard-interactive authentication is disabled
@@ -78,7 +78,7 @@ checks:
       allow: [no]
     severity: medium
     rationale: Keyboard-interactive can carry password prompts through PAM and bypass a disabled PasswordAuthentication.
-    fix_hint: Set "KbdInteractiveAuthentication no" in a drop-in under /etc/ssh/sshd_config.d/ and reload sshd.
+    fix_hint: Set "KbdInteractiveAuthentication no" in a drop-in under /etc/ssh/sshd_config.d/ and reload sshd. For the item sshd_command_line, take -o and -f off the command line of sshd (on Ubuntu SSHD_OPTS in /etc/default/ssh) and restart ssh, or cover the item with a dated exception while they stay.
 
   - id: ssh.x11_forwarding
     title: SSH X11 forwarding is disabled
@@ -88,7 +88,7 @@ checks:
       allow: [no]
     severity: low
     rationale: X11 forwarding exposes the client's display to the server and is rarely needed on a server.
-    fix_hint: Set "X11Forwarding no" in a drop-in under /etc/ssh/sshd_config.d/ and reload sshd.
+    fix_hint: Set "X11Forwarding no" in a drop-in under /etc/ssh/sshd_config.d/ and reload sshd. For the item sshd_command_line, take -o and -f off the command line of sshd (on Ubuntu SSHD_OPTS in /etc/default/ssh) and restart ssh, or cover the item with a dated exception while they stay.
 
   - id: fail2ban.sshd_jail
     title: fail2ban sshd jail is running
@@ -143,7 +143,7 @@ checks:
     kind: authorized_keys
     severity: high
     rationale: Any key in a user's authorized_keys file logs in as that user. A key nobody expects is how an intruder keeps access. A TrustedUserCAKeys makes logins with a user certificate of that CA need no entry in any authorized_keys file, so the check fails when sshd names one.
-    fix_hint: Remove the unexpected key from the file named in the evidence, or add its fingerprint to authorized_keys.expected in the keepwatch configuration if it is intended. "ssh-keygen -lf <file>" prints the fingerprints. For the item trustedusercakeys, remove TrustedUserCAKeys from sshd_config, or cover the item with an exception while the CA stays.
+    fix_hint: Remove the unexpected key from the file named in the evidence, or add its fingerprint to authorized_keys.expected in the keepwatch configuration if it is intended. "ssh-keygen -lf <file>" prints the fingerprints. For the item trustedusercakeys, remove TrustedUserCAKeys from sshd_config, or cover the item with an exception while the CA stays. For the item sshd_command_line, take -o and -f off the command line of sshd (on Ubuntu SSHD_OPTS in /etc/default/ssh) and restart ssh, or cover the item with a dated exception while they stay.
 
   - id: disk.usage
     title: File systems have free space

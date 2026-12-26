@@ -44,7 +44,7 @@ per release), all started by hand and removed afterwards:
    systemd-resolved.
 
 The sections after `base` (`firewall`, `apt`, `aptrepo`, `aptphased`, `keys`,
-`keycases`, `certs`, `disk`, `docker`) run in the plain containers, which need
+`keycases`, `sshdcmdline`, `certs`, `disk`, `docker`) run in the plain containers, which need
 these packages in addition: `ufw nftables iptables openssl docker.io procps
 e2fsprogs util-linux python3 xz-utils` (and
 network access: `apt` upgrades packages, `docker` pulls `alpine:3`). Docker
@@ -126,6 +126,9 @@ Fixtures of the second group of kinds (all captured by the sections named in
 | `etc_passwd` | `cat /etc/passwd` | the container's passwd plus `alice` (1001, bash), `svc` (1002, nologin) and `bob` (1003, default shell) |
 | `sshd_T_authkeys_custom` | `sshd -T` | drop-in with `AuthorizedKeysFile %h/.ssh/authorized_keys /etc/ssh/keys/%u .ssh/ak_%U`, `AuthorizedKeysCommand /usr/local/bin/kwkeys %u`: sshd prints the tokens unexpanded |
 | `sshd_T_authkeys_none` | `sshd -T` | `AuthorizedKeysFile none` |
+| `sshd_cmdline_<form>` | `cat /proc/<pid>/cmdline` of the process the pid file names | the title of a real listener on port 2201 (NUL terminated and padded): `plain` without options; `o`, `o_glued`, `o_group` (`-Do`), `o_group_glued` (`-qoLogLevel=...`); `f`, `f_glued`, `f_group` (`-qf/...`); `values`, an `-o` value with blanks and text that looks like options; `bare_argv0`, started as `sshd` with `-r`; `long`, arguments too long for a title, which stay NUL separated; `cut` and `cut_hidden`, started with `env -i`, so that the title is cut behind `-o` and before `-f` |
+| `sshd_cmdline_session` | the same for the child of the listener during a login | a session process, `sshd: root@notty` |
+| `sshd_comm` | `cat /proc/<pid>/comm` of the listener | the process name `sshd` |
 | `cert_leaf.pem`, `cert_chain.pem`, `cert_leaf_info`, `cert_ca_info` | files and `openssl x509 -noout -subject -enddate` | self-signed leaf (90 days) and a CA (365 days), the chain is leaf followed by CA; the `_info` files are what openssl prints |
 | `mountinfo` | `cat /proc/self/mountinfo` | the container's mounts plus an ext4 loop mount `/mnt/kw ext4`, tmpfs mounts `/mnt/kw tmp`, `/mnt/kw\back` and a mount point with a newline, shown with the octal escapes `\040`, `\134`, `\012` |
 | `daemon_json_plain`, `daemon_json_tcp` | the `/etc/docker/daemon.json` of the run (files) | storage driver and snapshotter settings; the second adds `hosts` with a `tcp://127.0.0.1:2375` entry, which the daemon started with |

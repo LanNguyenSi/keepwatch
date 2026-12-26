@@ -14,7 +14,7 @@ deviation: nothing failed, but something needs a look.
 |---|---|---|
 | `service_active` | `systemctl is-active -- <service>` | `service` (unit name) |
 | `package_installed` | `dpkg-query -W` for one package | `package` (Debian package name) |
-| `sshd_effective` | `sshd -T`, the effective configuration with drop-ins merged in | `option`, `allow` (list), `aliases` (list, optional) |
+| `sshd_effective` | `sshd -T`, the effective configuration with drop-ins merged in, and [the command line of the running listener](#the-command-line-of-the-running-sshd) | `option`, `allow` (list), `aliases` (list, optional) |
 | `fail2ban_jail` | `fail2ban-client -- status <jail>` | `jail` |
 | `listeners` | `ss -Hltn` and `ss -Hlun`, compared with `listeners.allow`; `ss -Hltnp` and `ss -Hlunp` only to name the processes | `allow_loopback` (default true), `protos` (list, default tcp and udp) |
 | `reboot_required` | `/var/run/reboot-required` and `.pkgs`, and `needrestart -b -k -r l` when installed | none |
@@ -23,13 +23,57 @@ deviation: nothing failed, but something needs a look.
 | `docker_exposure` | `/etc/docker/daemon.json`, the running dockerd's command line, `docker ps` and `docker inspect` | none |
 | `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
 | `failed_units` | `systemctl --system list-units --all --state=failed --no-pager --output=json`, the units of the system manager that are in the state `failed` | none |
-| `authorized_keys` | `sshd -T` (the shared run), `/etc/passwd`, and the users' authorized keys files | none (`authorized_keys.expected` is a top-level section) |
+| `authorized_keys` | `sshd -T` (the shared run), [the command line of the running listener](#the-command-line-of-the-running-sshd), `/etc/passwd`, and the users' authorized keys files | none (`authorized_keys.expected` is a top-level section) |
 | `disk_usage` | `/proc/self/mountinfo` and statfs on the mounts | `warn_percent` (80), `fail_percent` (90), `fstypes` (list) |
 | `cert_expiry` | certificate files | `paths` (list), `globs` (list, default Let's Encrypt), `warn_days` (30), `fail_days` (14) |
 | `file_age` | the modification time of the files that match each glob | `globs` (list, default none), `warn_hours` (26), `fail_hours` (50) |
 
 Names that reach a command line (unit, package and jail names) are checked
 against a strict pattern, and a leading `-` is always rejected.
+
+### The command line of the running sshd
+
+`sshd -T` reads the configuration files as they are on disk. An option given to
+the daemon with `-o`, and another configuration file given with `-f`, are in
+effect in the daemon and not in that output (on Ubuntu both can come from
+`SSHD_OPTS` in `/etc/default/ssh`). So `sshd_effective` and `authorized_keys`
+also look at the command line of the running listener. When it was started with
+`-o` or `-f`, also grouped or glued to the value (`-Do`, `-oPort=22`,
+`-f/path`), the check is a `fail` with an item with the subject
+`sshd_command_line`, whatever `sshd -T` says; a dated exception for this subject
+covers it like any other failing item. A failure that `sshd -T` shows by itself
+stays, and an `error` stays an `error` that keeps the item. The item names the
+option letters that were seen and never a value of the command line.
+`authorized_keys` without `authorized_keys.expected` stays `skipped`, and
+without the `sshd` program both kinds stay `skipped`.
+
+Which process counts: each process with the command name `sshd` that root owns
+and that has the pid namespace, the network namespace and the root directory of
+process 1, so that an sshd in a container is not taken for the daemon of the
+host. The mount namespace is not compared, because a hardened `ssh.service` has
+its own. All such listeners count, not only the one the pid file names. A
+session process (`sshd: user [priv]`) does not. The listener overwrites its
+arguments with one title, which has lost the quoting: every word that starts
+with `-` is read as options, so a value that holds such a word can be reported
+although no option was given, and `-f` is reported also when it names the
+default file.
+
+Limits: a host where no listener is found or can be read keeps the result that
+`sshd -T` alone gives. That is the case
+
+- with socket activation before the first connection (`ssh.socket` of Ubuntu
+  24.04: no `ssh.service` yet),
+- when every connection gets a process of its own (`sshd -i`, the `ssh.socket`
+  of Ubuntu 22.04),
+- when the caller may not examine the process: not root, or root without the
+  capability `CAP_SYS_PTRACE`, which reading the namespaces of the listener
+  takes (the shipped units keep it),
+- when the title is cut before the option, which takes a daemon that was started
+  with almost no environment (`env -i`); an option that is visible in a cut
+  title is reported.
+
+Options that are not on the command line of the running process are not seen
+either: a changed configuration file that sshd has not reloaded, for example.
 
 `listeners` takes the socket set from `ss` without `-p` alone; the process
 names in the evidence come from a separate best-effort `ss -p` run that only
@@ -208,8 +252,12 @@ missing, a file that could not be read or has lines that are not keys, and an
 entry in any authorized keys file, so its keys are never compared; the item
 names the option and the path `sshd -T` printed, never the content of the file,
 and an exception for the subject covers it like any other failing item.
-When more than 100 items would be listed, this one stays listed and the last
-key that would be shown gives way to it. A CA that is set only inside a `Match`
+When more than 100 items would be listed, this one and the item
+`sshd_command_line` (see
+[the command line of the running sshd](#the-command-line-of-the-running-sshd))
+stay listed and the last keys that would be shown give way to them; the warning
+about `AuthorizedKeysCommand` stays listed among the warnings the same way. A
+CA that is set only inside a `Match`
 block is not reported, because plain `sshd -T` does not show it.
 
 A line is read the way OpenSSH 8.9 and 9.6 read it, and the differences are

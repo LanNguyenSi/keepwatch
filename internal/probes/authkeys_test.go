@@ -810,6 +810,101 @@ func TestAuthorizedKeysTrustedUserCA(t *testing.T) {
 	})
 }
 
+// TestAuthorizedKeysWithStartOptions holds what a listener started with -o or
+// -f adds to the check: its item next to what the key files show, and the item
+// and the two other fixed subjects of the check listed in a cut list.
+func TestAuthorizedKeysWithStartOptions(t *testing.T) {
+	v := "ubuntu2404"
+	ed, rsa := loadKey(t, v, "ed25519"), loadKey(t, v, "rsa")
+	exp := map[string][]string{"alice": {ed.fp}}
+	// host is a host with alice's key file and a listener started with -o
+	host := func(keys string) probestest.FakeFS {
+		h := listenerHost("sshd: /usr/sbin/sshd -oPort=22" + listenerTitleEnd)
+		h.Files["/etc/passwd"] = fixtureFile(t, v+"/etc_passwd.stdout")
+		h.Homes = map[string]string{aliceAK: keys}
+		return h
+	}
+	sshdT := func(command, ca string) *fake.FakeRunner {
+		return sshdWith("authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand "+command, "trustedusercakeys "+ca)
+	}
+	many := func(n int) string {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			b.WriteString("ssh-ed25519 " + base64.StdEncoding.EncodeToString(wire("ssh-ed25519", pk32(fmt.Sprintf("key%03d", i)))) + "\n")
+		}
+		return b.String()
+	}
+	t.Run("the item alone", func(t *testing.T) {
+		o := execKeys(keysProbe(t), sshdT("none", "none"), host(ed.line+"\n"), exp)
+		wantStatus(t, o, result.Fail)
+		if !eq(subjects(o), []string{"sshd_command_line"}) || o.Summary != "the running sshd was started with -o: sshd_command_line" {
+			t.Fatalf("%q %v", o.Summary, subjects(o))
+		}
+	})
+	t.Run("an unexpected key stays", func(t *testing.T) {
+		o := execKeys(keysProbe(t), sshdT("none", "none"), host(ed.line+"\n"+rsa.line+"\n"), exp)
+		wantStatus(t, o, result.Fail)
+		if !eq(subjects(o), []string{"alice:" + rsa.fp, "sshd_command_line"}) {
+			t.Fatalf("subjects %v", subjects(o))
+		}
+		wantSummary(t, o, "1 unexpected authorized key(s); the running sshd was started with -o: ")
+	})
+	t.Run("sshd -T fails: the item is part of the partial picture", func(t *testing.T) {
+		o := execKeys(keysProbe(t), newRunner().AddResult(sshdArgv, inline("", 255)), host(ed.line+"\n"), exp)
+		wantStatus(t, o, result.Error)
+		if !eq(subjects(o), []string{"sshd_command_line"}) {
+			t.Fatalf("subjects %v", subjects(o))
+		}
+	})
+	t.Run("passwd cannot be read: the error keeps the item", func(t *testing.T) {
+		h := host(ed.line + "\n")
+		delete(h.Files, "/etc/passwd")
+		o := execKeys(keysProbe(t), sshdT("none", "none"), h, exp)
+		wantStatus(t, o, result.Error)
+		wantSummary(t, o, "cannot read /etc/passwd")
+		if !eq(subjects(o), []string{"sshd_command_line"}) {
+			t.Fatalf("subjects %v", subjects(o))
+		}
+	})
+	t.Run("without expected keys the check stays skipped", func(t *testing.T) {
+		wantStatus(t, execKeys(keysProbe(t), sshdT("none", "none"), host(ed.line+"\n"), nil), result.Skipped)
+	})
+	t.Run("many unexpected keys and a CA: both fixed items stay listed", func(t *testing.T) {
+		o := execKeys(keysProbe(t), sshdT("none", "/etc/ssh/ca.pub"), host(many(100)), exp)
+		wantStatus(t, o, result.Fail)
+		if len(o.Evidence) != 100 || o.Evidence[97].Subject != "sshd_command_line" || o.Evidence[98].Subject != "trustedusercakeys" || o.Evidence[99].Subject != "(3 more not shown)" {
+			t.Fatalf("%d items, tail %v", len(o.Evidence), subjects(o)[max(0, len(o.Evidence)-4):])
+		}
+		wantCapped(t, o.Evidence, o.Set, 102)
+		wantSummary(t, o, "100 unexpected authorized key(s)")
+	})
+	// The warning about the command sorts behind the 130 missing keys of the
+	// user "alice" ("alice:..." comes before "authorizedkeyscommand").
+	var missing []string
+	for i := 0; i < 130; i++ {
+		missing = append(missing, fmt.Sprintf("SHA256:missing%03d", i))
+	}
+	wantCommandListed := func(t *testing.T, ev []result.Evidence, set *result.EvidenceSet) {
+		t.Helper()
+		wantCapped(t, ev, set, 132)
+		if len(ev) != 100 || ev[98].Subject != "authorizedkeyscommand" {
+			t.Fatalf("%d items, tail %+v", len(ev), ev[max(0, len(ev)-3):])
+		}
+	}
+	t.Run("the command warning stays listed among the warnings of a fail", func(t *testing.T) {
+		o := execKeys(keysProbe(t), sshdT("/usr/bin/keys", "none"), host(ed.line+"\n"), map[string][]string{"alice": append([]string{"SHA256:x"}, missing...)})
+		wantStatus(t, o, result.Fail)
+		wantCommandListed(t, o.Warnings, o.WarningsSet)
+	})
+	t.Run("the command warning stays listed in a warn", func(t *testing.T) {
+		h := host(ed.line + "\n")
+		h.Files["/proc/1201/cmdline"] = "sshd: /usr/sbin/sshd -D" + listenerTitleEnd + "\x00"
+		o := execKeys(keysProbe(t), sshdT("/usr/bin/keys", "none"), h, map[string][]string{"alice": append([]string{ed.fp, "SHA256:x"}, missing...)})
+		wantStatus(t, o, result.Warn)
+		wantCommandListed(t, o.Evidence, o.Set)
+	})
+}
+
 // withKeys configures the expected keys of the probe's environment.
 type withKeys struct {
 	probes.Probe

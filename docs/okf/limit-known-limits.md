@@ -21,6 +21,7 @@ sources:
   - internal/redact/redact.go
   - internal/execx/execx.go
   - internal/probes/sshd.go
+  - internal/probes/sshdcmdline.go
   - internal/probes/listeners.go
   - internal/execx/real.go
   - internal/execx/stream.go
@@ -74,11 +75,17 @@ adjacent ones stop short.
   `internal/probes/listeners.go:23#"trustedMaxOutput"`) until `Clean` cuts a
   field at `MaxFieldRunes`. That is memory held for one run, not output.
 - **Two parsers still tidy white space.** The sshd probe collapses the white
-  space of a value (`internal/probes/sshd.go:147#"raw := strings.Join"`) and the
+  space of a value (`internal/probes/sshd.go:161#"raw := strings.Join"`) and the
   listeners probe does the same for the process column of `ss -p`
   (`internal/probes/listeners.go:376#"strings.Join(f[5:]"`): a run of white
   space, including characters such as U+000B that the redactor does not count
   as white space, becomes one space before the text is shown.
+- **The sshd checks see the command line only of a listener they can find.**
+  A host without a running listener that can be read keeps what `sshd -T` says:
+  socket activation before the first connection, a per connection `sshd -i`, a
+  caller that may not examine the process, and a title that was cut before the
+  option (`internal/probes/sshdcmdline.go:47#"Known limits: nothing is found"`,
+  `docs/checks.md:61#"a host where no listener is found"`).
 - **Redaction is shape-matching.** It knows the listed shapes and "cannot
   know a secret that has none" (`internal/redact/redact.go:19-20#"it cannot know a secret"`);
   extra patterns are RE2 only, bounded and checked at load time

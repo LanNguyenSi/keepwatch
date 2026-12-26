@@ -66,6 +66,12 @@ type HomeReader interface {
 	ReadHomeFile(home string, uid uint32, rel string, max int64) ([]byte, error)
 }
 
+// FileComparer is an FS that can tell whether two paths lead to the same file
+// or directory, following symbolic links (the links below /proc included).
+type FileComparer interface {
+	SameFile(a, b string) (bool, error)
+}
+
 var errNoCapability = errors.New("internal error: the file system does not offer this operation")
 
 func (e *Env) glob(pattern string) ([]string, error) {
@@ -94,6 +100,13 @@ func (e *Env) owner(path string) (uint32, error) {
 		return o.Owner(path)
 	}
 	return 0, errNoCapability
+}
+
+func (e *Env) sameFile(a, b string) (bool, error) {
+	if c, ok := e.FS.(FileComparer); ok {
+		return c.SameFile(a, b)
+	}
+	return false, errNoCapability
 }
 
 func (e *Env) readTrusted(path string, max int64) ([]byte, string, error) {
@@ -125,7 +138,8 @@ func (e *Env) readHome(home string, uid uint32, rel string, max int64) ([]byte, 
 // path whose directories are root-owned, and the file itself must not be a
 // link.
 //
-// ReadTrusted, ReadHomeFile, Glob and ModTime are described at their methods.
+// ReadTrusted, ReadHomeFile, Glob, ModTime and SameFile are described at their
+// methods.
 type OSFS struct {
 	// TrustedOwners are the user ids ReadTrusted accepts as owners of a file
 	// and of every directory above it. Nil means root (0) only. Tests use it
@@ -218,6 +232,20 @@ func (OSFS) CheckDir(path string) error {
 		return err
 	}
 	return nil
+}
+
+// SameFile implements FileComparer: it looks at what the two paths lead to and
+// opens neither.
+func (OSFS) SameFile(a, b string) (bool, error) {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	fb, err := os.Stat(b)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(fa, fb), nil
 }
 
 // Owner implements OwnerReader. It does not open the path.

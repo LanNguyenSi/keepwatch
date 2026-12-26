@@ -96,14 +96,20 @@ const (
 // the way is root-owned and not writable by others (ReadTrusted); the user can
 // not point such a path at a file of their own.
 //
+// The running daemon: when its listener was started with -o or -f, it can use
+// other key files, another AuthorizedKeysCommand and other CAs than sshd -T
+// prints, and the check fails with the item "sshd_command_line" (see
+// sshdCommandLine). The findings of the files that sshd -T names stay.
+//
 // Result: a key in a file that the user's expected list does not have is a
 // fail (subject "<user>:SHA256:..."), also for a user without any expected
 // entry. A TrustedUserCAKeys other than none (in any letter case) is a fail as
 // well (subject "trustedusercakeys"): a login with a user certificate of that
 // CA needs no entry in any authorized_keys file, so its keys are never
 // checked; the item names the option and the path sshd -T printed, and never
-// the content of the file. Its item stays listed when the list of fails is cut
-// (see limitEvidence). Without a fail, an expected key that no file has
+// the content of the file. Its item, the item "sshd_command_line" and the
+// warning "authorizedkeyscommand" stay listed when their list is cut (see
+// limitEvidence). Without a fail, an expected key that no file has
 // (same subject form),
 // a file that was refused or has unparseable lines (subject
 // "<user>:<path>" or "<user>:<path>:<line>"), a passwd line that does not
@@ -202,7 +208,7 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 
 	accounts, warns, err := keyAccounts(env, expected)
 	if err != nil {
-		return *errorOutcome("%v", err)
+		return withSSHDCommandLine(env, *errorOutcome("%v", err))
 	}
 	warns = append(warns, cmdWarn...)
 
@@ -273,15 +279,26 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		}
 	}
 
-	// A CA item must not fall behind the cut: the report has to name it and an
-	// exception has to be able to match it.
+	// The items that are not about a key must not fall behind the cut: the
+	// report has to name them and an exception has to be able to match them.
+	keyFails := len(fails)
+	cmdItem, cmdClause, cmdSeen := sshdCommandLine(env)
+	others := caFails
+	if cmdSeen {
+		others = append(others, cmdItem)
+	}
 	var keep []string
-	for _, e := range caFails {
+	for _, e := range others {
 		fails = append(fails, e)
 		keep = append(keep, e.Subject)
 	}
 	// One cut for the fail and for the partial error outcome.
 	shownFails, hiddenFails, failSet := limitEvidence(fails, keep...)
+	// The same holds for the warning about AuthorizedKeysCommand.
+	var keepWarns []string
+	for _, e := range cmdWarn {
+		keepWarns = append(keepWarns, e.Subject)
+	}
 
 	switch {
 	case len(causes) > 0:
@@ -290,8 +307,8 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		return o
 	case len(fails) > 0:
 		var parts []string
-		if n := len(fails) - len(caFails); n > 0 {
-			p := fmt.Sprintf("%d unexpected authorized key(s)", n)
+		if keyFails > 0 {
+			p := fmt.Sprintf("%d unexpected authorized key(s)", keyFails)
 			if unreadable > 0 {
 				p += fmt.Sprintf(" (%d of them lines that start with a key type but cannot be read)", unreadable)
 			}
@@ -300,14 +317,17 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		if len(caFails) > 0 {
 			parts = append(parts, "sshd accepts user certificates of a CA")
 		}
+		if cmdSeen {
+			parts = append(parts, cmdClause)
+		}
 		s := strings.Join(parts, "; ") + ": " + subjectList(shownFails, 5)
 		if len(warns) > 0 {
 			s += fmt.Sprintf("; also %d warning(s): %s", len(warns), subjectList(sortedEvidence(warns), 5))
 		}
-		shownWarns, _, warnSet := limitEvidence(warns)
+		shownWarns, _, warnSet := limitEvidence(warns, keepWarns...)
 		return Outcome{Status: result.Fail, Summary: s + moreNote(hiddenFails), Evidence: shownFails, Set: failSet, Warnings: shownWarns, WarningsSet: warnSet}
 	case len(warns) > 0:
-		shown, hidden, set := limitEvidence(warns)
+		shown, hidden, set := limitEvidence(warns, keepWarns...)
 		return Outcome{
 			Status:   result.Warn,
 			Summary:  fmt.Sprintf("no unexpected authorized keys, but %d thing(s) need a look: %s", len(warns), subjectList(shown, 5)) + moreNote(hidden),
