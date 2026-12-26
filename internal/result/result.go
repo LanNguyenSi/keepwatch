@@ -93,7 +93,7 @@ type Result struct {
 	// ExceptionReasons lists the reasons of the exceptions that were
 	// applied to this check; it is empty unless one applied.
 	ExceptionReasons []string `json:"exception_reasons,omitempty"`
-	// Set describes the complete list that Evidence is a prefix of, and is
+	// Set describes the complete list that Evidence is cut from, and is
 	// non-nil only when the probe cut that list (see EvidenceSet). When it is
 	// non-nil the last item of Evidence is the marker that says how many items
 	// are not shown, and the items before it are the ones that are listed.

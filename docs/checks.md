@@ -194,14 +194,23 @@ the alert-worthy changes between two runs).
 `authorized_keys` compares the SHA256 fingerprints of the keys in each user's
 authorized keys files with the top-level `authorized_keys.expected` section
 (user name to a list of `SHA256:...` fingerprints, as `ssh-keygen -lf` prints
-them); without it the check is skipped. Users are the accounts of `/etc/passwd`
+them); without it the check is skipped, and a `TrustedUserCAKeys` is then not
+reported either. Users are the accounts of `/etc/passwd`
 with uid 0 or 1000 and above and a login shell, plus the users named in
 `expected` (accounts that only exist in NSS or LDAP are not seen). A passwd line
 that does not have exactly seven fields is a `warn` and its user is not
 examined. The files come from `AuthorizedKeysFile` in `sshd -T`. A key that is
 not expected is a `fail` (subject `user:SHA256:...`); an expected key that is
 missing, a file that could not be read or has lines that are not keys, and an
-`AuthorizedKeysCommand` (whose keys cannot be checked) are `warn`.
+`AuthorizedKeysCommand` (whose keys cannot be checked) are `warn`. A
+`TrustedUserCAKeys` other than `none` (in any letter case) is a `fail` (subject
+`trustedusercakeys`): a login with a user certificate of that CA needs no
+entry in any authorized keys file, so its keys are never compared; the item
+names the option and the path `sshd -T` printed, never the content of the file,
+and an exception for the subject covers it like any other failing item.
+When more than 100 items would be listed, this one stays listed and the last
+key that would be shown gives way to it. A CA that is set only inside a `Match`
+block is not reported, because plain `sshd -T` does not show it.
 
 A line is read the way OpenSSH 8.9 and 9.6 read it, and the differences are
 stated here. Mirrored (ports of `check_authkey_line`, `sshkey_read`,

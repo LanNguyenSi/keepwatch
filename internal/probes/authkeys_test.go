@@ -405,8 +405,20 @@ func TestAuthorizedKeysPaths(t *testing.T) {
 	})
 }
 
-// sshdWith returns a runner whose sshd -T prints the given lines.
+// sshdWith returns a runner whose sshd -T prints the given lines. The check
+// needs trustedusercakeys, so a caller that does not name the option gets it
+// as none; a caller that names it once controls the value, and one that names
+// it more than once tests the repeated option.
 func sshdWith(lines ...string) *fake.FakeRunner {
+	named := false
+	for _, l := range lines {
+		if kw, _, _ := strings.Cut(l, " "); kw == "trustedusercakeys" {
+			named = true
+		}
+	}
+	if !named {
+		lines = append(lines, "trustedusercakeys none")
+	}
 	return newRunner().AddResult(sshdArgv, inline(strings.Join(lines, "\n")+"\n", 0))
 }
 
@@ -643,6 +655,7 @@ func TestAuthorizedKeysSshdProblems(t *testing.T) {
 			newRunner().AddResult(sshdArgv, inline("", 0)),
 			sshdWith("authorizedkeysfile a", "authorizedkeysfile b"),
 			sshdWith("authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand none", "authorizedkeyscommand x"),
+			sshdWith("authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand none", "trustedusercakeys none", "trustedusercakeys /etc/ssh/ca.pub"),
 			sshdWith("port 22"),
 			sshdWith("authorizedkeysfile .ssh/authorized_keys"),
 			sshdWith("authorizedkeyscommand none"),
@@ -675,9 +688,13 @@ func TestAuthorizedKeysSshdProblems(t *testing.T) {
 		}
 	})
 	t.Run("sshd -T that is missing a mandatory option is not trusted, nor is a repeated one", func(t *testing.T) {
-		// the "sshd_T_default" fixture has both; take them out
-		out := strings.ReplaceAll(fixtureFile(t, v+"/sshd_T_default.stdout"), "authorizedkeyscommand none\n", "")
-		wantStatus(t, execKeys(keysProbe(t), newRunner().AddResult(sshdArgv, inline(out, 0)), fsys(), exp), result.Error)
+		// the "sshd_T_default" fixture has all of them; take one out
+		for _, opt := range []string{"authorizedkeyscommand", "trustedusercakeys"} {
+			out := strings.ReplaceAll(fixtureFile(t, v+"/sshd_T_default.stdout"), opt+" none\n", "")
+			o := execKeys(keysProbe(t), newRunner().AddResult(sshdArgv, inline(out, 0)), fsys(), exp)
+			wantStatus(t, o, result.Error)
+			wantSummary(t, o, opt)
+		}
 	})
 	t.Run("no expected keys configured", func(t *testing.T) {
 		for _, e := range []map[string][]string{nil, {}} {
@@ -709,6 +726,90 @@ func TestAuthorizedKeysSshdProblems(t *testing.T) {
 	commonFailures(t, withKeys{keysProbe(t), exp}, sshdArgv, "sshd", fsys())
 }
 
+// TestAuthorizedKeysTrustedUserCA holds that a TrustedUserCAKeys other than
+// none makes a failing item with the subject "trustedusercakeys" (which an
+// exception covers like any other failing item), that none in any letter case
+// changes nothing, that the whole rest of the line is compared with none (the
+// value is a path that can hold blanks), and that the item names the option
+// and the path without ever holding the content of the file.
+func TestAuthorizedKeysTrustedUserCA(t *testing.T) {
+	v := "ubuntu2404"
+	ed, rsa := loadKey(t, v, "ed25519"), loadKey(t, v, "rsa")
+	host := func() probestest.FakeFS {
+		return keyHost(t, v, map[string]string{aliceAK: ed.line + "\n"})
+	}
+	exp := map[string][]string{"alice": {ed.fp}}
+	ca := func(value string) *fake.FakeRunner {
+		return sshdWith("authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand none", "trustedusercakeys "+value)
+	}
+	for _, c := range []struct {
+		value string
+		fail  bool
+	}{
+		{"none", false},
+		{"NONE", false},
+		{"None", false},
+		{"none ", false}, // the parser trims the line: still none
+		{"none extra", true},
+		{"notnone", true},
+		{"/etc/ssh/ca.pub", true},
+		{"/srv/ca keys/ca.pub", true}, // a path with a blank is one value
+	} {
+		t.Run("value "+c.value, func(t *testing.T) {
+			o := execKeys(keysProbe(t), ca(c.value), host(), exp)
+			if !c.fail {
+				wantStatus(t, o, result.Pass)
+				return
+			}
+			wantStatus(t, o, result.Fail)
+			if !eq(subjects(o), []string{"trustedusercakeys"}) {
+				t.Fatalf("subjects %v", subjects(o))
+			}
+			wantSummary(t, o, "trustedusercakeys")
+			if !strings.HasPrefix(o.Summary, "sshd accepts user certificates of a CA") {
+				t.Fatalf("summary %q", o.Summary)
+			}
+			d := o.Evidence[0].Detail
+			if !strings.Contains(d, "TrustedUserCAKeys") || !strings.Contains(d, strings.TrimRight(c.value, " ")) {
+				t.Fatalf("detail %q names neither the option nor the path", d)
+			}
+		})
+	}
+	t.Run("a CA next to an unexpected key: both are items", func(t *testing.T) {
+		fsys := keyHost(t, v, map[string]string{aliceAK: ed.line + "\n" + rsa.line + "\n"})
+		o := execKeys(keysProbe(t), ca("/etc/ssh/ca.pub"), fsys, exp)
+		wantStatus(t, o, result.Fail)
+		if !eq(subjects(o), []string{"alice:" + rsa.fp, "trustedusercakeys"}) {
+			t.Fatalf("subjects %v", subjects(o))
+		}
+		wantSummary(t, o, "1 unexpected authorized key(s)")
+		wantSummary(t, o, "sshd accepts user certificates of a CA")
+	})
+	t.Run("the file named by the option is never read", func(t *testing.T) {
+		// The content is served without an error, so a probe that reads the
+		// file gets it: it must show up nowhere in the outcome.
+		const sentinel = "sentinel-content-of-the-ca-file"
+		for _, path := range []string{"/etc/ssh/ca.pub", "/home/alice/.ssh/ca.pub", ".ssh/ca.pub"} {
+			fsys := host()
+			fsys.Files["/etc/ssh/ca.pub"] = sentinel + "\n"
+			fsys.Files["/home/alice/.ssh/ca.pub"] = sentinel + "\n"
+			fsys.Homes[probestest.HomeKey("/home/alice", ".ssh/ca.pub")] = sentinel + "\n"
+			o := execKeys(keysProbe(t), ca(path), fsys, exp)
+			wantStatus(t, o, result.Fail)
+			if all := fmt.Sprintf("%s %+v %+v", o.Summary, o.Evidence, o.Warnings); strings.Contains(all, sentinel) {
+				t.Fatalf("%s: the content of the CA file is in the outcome: %s", path, all)
+			}
+		}
+	})
+	t.Run("without expected keys the check is skipped and the CA is not reported", func(t *testing.T) {
+		for _, e := range []map[string][]string{nil, {}} {
+			o := execKeys(keysProbe(t), ca("/etc/ssh/ca.pub"), host(), e)
+			wantStatus(t, o, result.Skipped)
+			wantSummary(t, o, "authorized_keys.expected")
+		}
+	})
+}
+
 // withKeys configures the expected keys of the probe's environment.
 type withKeys struct {
 	probes.Probe
@@ -737,6 +838,23 @@ func TestAuthorizedKeysEvidenceIsLimited(t *testing.T) {
 		}
 		wantCapped(t, o.Evidence, o.Set, 150)
 		wantSummary(t, o, "and 51 more")
+	})
+	t.Run("many unexpected keys and a CA: the CA item stays listed", func(t *testing.T) {
+		var b strings.Builder
+		for i := 0; i < 100; i++ {
+			k := wire("ssh-ed25519", pk32(fmt.Sprintf("key%03d", i)))
+			b.WriteString("ssh-ed25519 " + base64.StdEncoding.EncodeToString(k) + "\n")
+		}
+		fsys := keyHost(t, v, map[string]string{aliceAK: b.String()})
+		r := sshdWith("authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand none", "trustedusercakeys /etc/ssh/ca.pub")
+		o := execKeys(keysProbe(t), r, fsys, map[string][]string{"alice": {ed.fp}})
+		wantStatus(t, o, result.Fail)
+		if len(o.Evidence) != 100 || o.Evidence[98].Subject != "trustedusercakeys" || o.Evidence[99].Subject != "(2 more not shown)" {
+			t.Fatalf("%d items, tail %v", len(o.Evidence), subjects(o)[max(0, len(o.Evidence)-3):])
+		}
+		wantCapped(t, o.Evidence, o.Set, 101)
+		wantSummary(t, o, "100 unexpected authorized key(s)")
+		wantSummary(t, o, "and 2 more")
 	})
 	t.Run("an unexpected key next to many missing expected keys: the warnings have their own set", func(t *testing.T) {
 		fsys := keyHost(t, v, map[string]string{aliceAK: ed.line + "\n"})

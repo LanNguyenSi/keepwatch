@@ -318,6 +318,9 @@ func corpusRoles() []corpusRole {
 		{name: "authorized_keys command", kind: "authorized_keys", status: result.Warn, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
 			return keys(t, aliceFS(), "authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand "+f)
 		}},
+		{name: "authorized_keys trusted user CA", kind: "authorized_keys", status: result.Fail, noNL: true, run: func(t *testing.T, f string) probes.Outcome {
+			return keys(t, aliceFS(), "authorizedkeysfile .ssh/authorized_keys", "authorizedkeyscommand none", "trustedusercakeys /etc/ssh/"+f)
+		}},
 		{name: "authorized_keys sshd line that is no keyword line", kind: "authorized_keys", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
 			r := newRunner().AddResult(sshdArgv, inline(f+"\n", 0))
 			return execKeys(keysProbe(t), r, aliceFS(), map[string][]string{"alice": {}})

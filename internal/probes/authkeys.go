@@ -34,7 +34,8 @@ const (
 // are the top-level authorized_keys.expected section, whose lists from conf.d
 // drop-ins are appended to the main file's. Without any expected entry the
 // check is skipped: there is nothing to compare with, and treating every key as
-// unexpected would make the first run a wall of failures.
+// unexpected would make the first run a wall of failures; a TrustedUserCAKeys
+// is not reported then either.
 //
 // Which users: every account in /etc/passwd with uid 0 or uid 1000 and above
 // and a login shell (a shell whose file name is neither nologin nor false;
@@ -47,8 +48,9 @@ const (
 // relative to the home. If sshd -T fails, the default paths are read, the
 // findings are kept, and the status is error: the real list of files and an
 // AuthorizedKeysCommand are unknown. The same holds when the output lacks
-// authorizedkeysfile or authorizedkeyscommand or has either twice, because
-// sshd -T prints every option and such output is not sshd -T output. sshd -T runs without a connection
+// authorizedkeysfile, authorizedkeyscommand or trustedusercakeys or has any of
+// the three twice, because sshd -T prints every option and such output is not
+// sshd -T output. sshd -T runs without a connection
 // specification, so Match blocks are not evaluated and can change the files
 // for some users.
 //
@@ -96,7 +98,13 @@ const (
 //
 // Result: a key in a file that the user's expected list does not have is a
 // fail (subject "<user>:SHA256:..."), also for a user without any expected
-// entry. Without a fail, an expected key that no file has (same subject form),
+// entry. A TrustedUserCAKeys other than none (in any letter case) is a fail as
+// well (subject "trustedusercakeys"): a login with a user certificate of that
+// CA needs no entry in any authorized_keys file, so its keys are never
+// checked; the item names the option and the path sshd -T printed, and never
+// the content of the file. Its item stays listed when the list of fails is cut
+// (see limitEvidence). Without a fail, an expected key that no file has
+// (same subject form),
 // a file that was refused or has unparseable lines (subject
 // "<user>:<path>" or "<user>:<path>:<line>"), a passwd line that does not
 // parse (anything but exactly seven fields; its user is not examined), an expected user without an account, and an AuthorizedKeysCommand
@@ -135,6 +143,7 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 	var causes []string
 	files := strings.Fields(defaultKeyFileList)
 	var cmdWarn []result.Evidence
+	var caFails []result.Evidence
 	res, out := run(ctx, env, []string{"sshd", "-T"}, 0)
 	if out != nil && out.Status == result.Skipped {
 		return *out
@@ -163,9 +172,9 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		}
 		// sshd -T prints every option, so a missing or repeated one means the
 		// output is not what it looks like.
-		fileVals, cmdVals := cfg["authorizedkeysfile"], cfg["authorizedkeyscommand"]
-		if len(fileVals) != 1 || len(cmdVals) != 1 {
-			causes = append(causes, "sshd -T did not print authorizedkeysfile and authorizedkeyscommand exactly once each")
+		fileVals, cmdVals, caVals := cfg["authorizedkeysfile"], cfg["authorizedkeyscommand"], cfg["trustedusercakeys"]
+		if len(fileVals) != 1 || len(cmdVals) != 1 || len(caVals) != 1 {
+			causes = append(causes, "sshd -T did not print authorizedkeysfile, authorizedkeyscommand and trustedusercakeys exactly once each")
 			break
 		}
 		files = strings.Fields(fileVals[0])
@@ -176,6 +185,14 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 			cmdWarn = append(cmdWarn, result.Evidence{
 				Subject: "authorizedkeyscommand",
 				Detail:  "AuthorizedKeysCommand is set (" + cmdVals[0] + "); the keys it supplies cannot be checked",
+			})
+		}
+		// The value is a path and can hold blanks: the whole value is the
+		// option, so it is compared to none as a whole, case insensitively.
+		if !strings.EqualFold(caVals[0], "none") {
+			caFails = append(caFails, result.Evidence{
+				Subject: "trustedusercakeys",
+				Detail:  "TrustedUserCAKeys is set (" + caVals[0] + "); a login with a user certificate of this CA needs no entry in any authorized_keys file, so its keys are never checked",
 			})
 		}
 	}
@@ -256,24 +273,39 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		}
 	}
 
+	// A CA item must not fall behind the cut: the report has to name it and an
+	// exception has to be able to match it.
+	var keep []string
+	for _, e := range caFails {
+		fails = append(fails, e)
+		keep = append(keep, e.Subject)
+	}
+	// One cut for the fail and for the partial error outcome.
+	shownFails, hiddenFails, failSet := limitEvidence(fails, keep...)
+
 	switch {
 	case len(causes) > 0:
-		shown, _, set := limitEvidence(fails)
 		o := partialError(causes, fails)
-		o.Evidence, o.Set = shown, set
+		o.Evidence, o.Set = shownFails, failSet
 		return o
 	case len(fails) > 0:
-		shown, hidden, set := limitEvidence(fails)
-		what := fmt.Sprintf("%d unexpected authorized key(s)", len(fails))
-		if unreadable > 0 {
-			what += fmt.Sprintf(" (%d of them lines that start with a key type but cannot be read)", unreadable)
+		var parts []string
+		if n := len(fails) - len(caFails); n > 0 {
+			p := fmt.Sprintf("%d unexpected authorized key(s)", n)
+			if unreadable > 0 {
+				p += fmt.Sprintf(" (%d of them lines that start with a key type but cannot be read)", unreadable)
+			}
+			parts = append(parts, p)
 		}
-		s := what + ": " + subjectList(shown, 5)
+		if len(caFails) > 0 {
+			parts = append(parts, "sshd accepts user certificates of a CA")
+		}
+		s := strings.Join(parts, "; ") + ": " + subjectList(shownFails, 5)
 		if len(warns) > 0 {
 			s += fmt.Sprintf("; also %d warning(s): %s", len(warns), subjectList(sortedEvidence(warns), 5))
 		}
 		shownWarns, _, warnSet := limitEvidence(warns)
-		return Outcome{Status: result.Fail, Summary: s + moreNote(hidden), Evidence: shown, Set: set, Warnings: shownWarns, WarningsSet: warnSet}
+		return Outcome{Status: result.Fail, Summary: s + moreNote(hiddenFails), Evidence: shownFails, Set: failSet, Warnings: shownWarns, WarningsSet: warnSet}
 	case len(warns) > 0:
 		shown, hidden, set := limitEvidence(warns)
 		return Outcome{

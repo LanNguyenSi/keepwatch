@@ -11,6 +11,7 @@ report.
 ### Security
 
 - Notices of other rules can no longer use up the global limit before a notice about an unknown login: `login_anomaly` has its own window of `watch.notify.global_per_minute` notices per minute and the other rules share a second one, so up to twice the value can be sent per minute. A notice the global limit holds back is no longer given up at once: the incident stays unnotified and is sent once its window has a free slot, `login_anomaly` first, then the longest waiting first. An incident other than `login_anomaly` that has waited for more than one hour is marked as notified without a message, and an audit record says how many. The limit per incident behaves as before.
+- `ssh.authorized_keys` now fails when the output of `sshd -T` names a `TrustedUserCAKeys` other than `none`: such a host accepts a login with a user certificate of that CA without any entry in any authorized keys file, so the check cannot see who gets in. The failing item has the subject `trustedusercakeys` and names the option and the path `sshd -T` printed, never the content of the file. A host that uses a CA on purpose fails this check from the update on until `TrustedUserCAKeys` is removed from the sshd configuration or the subject is covered by a dated exception. Output without the option, or with it more than once, is an `error` like for the other options this check requires; `none`, in any letter case, changes nothing, and without `authorized_keys.expected` the check stays `skipped` and reports no CA.
 
 ## [0.6.0] - 2026-12-20
 

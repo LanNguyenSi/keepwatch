@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-12-26T07:01:55Z
+timestamp: 2026-12-26T07:21:55Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
@@ -87,8 +87,8 @@ boundary:
   `cutRunes` (`internal/render/notice.go:85#"red.Clean(s)"`,
   `internal/render/digest.go:72#"red.Clean(s)"`);
 - the state stores the key from the raw subject (`result.SubjectKey`,
-  `internal/state/state.go:355#"result.SubjectKey(ev.Subject)"`) and the
-  display subject only after `clean` (`internal/state/state.go:362#"truncate(clean(ev.Subject)"`);
+  `internal/state/state.go:356#"result.SubjectKey(ev.Subject)"`) and the
+  display subject only after `clean` (`internal/state/state.go:363#"truncate(clean(ev.Subject)"`);
   the function arrives as a parameter, and `check` passes its own redactor
   (`internal/cli/check.go:176#"build(results, now, red.Clean)"`), so a run
   with extra `redact.patterns` stores exactly what it would show;
