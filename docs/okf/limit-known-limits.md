@@ -83,9 +83,11 @@ adjacent ones stop short.
 - **The sshd checks see the command line only of a listener they can find.**
   A host without a running listener that can be read keeps what `sshd -T` says:
   socket activation before the first connection, a per connection `sshd -i`, a
-  caller that may not examine the process, and a title that was cut before the
-  option (`internal/probes/sshdcmdline.go:47#"Known limits: nothing is found"`,
-  `docs/checks.md:61#"a host where no listener is found"`).
+  caller that may not examine the process, a title that was cut before the
+  option, and, for a daemon not started by an absolute path, a title cut before
+  the end of its `[listener]` mark
+  (`internal/probes/sshdcmdline.go:48#"Known limits: nothing is found"`,
+  `docs/checks.md:65#"a host where no listener is found"`).
 - **Redaction is shape-matching.** It knows the listed shapes and "cannot
   know a secret that has none" (`internal/redact/redact.go:19-20#"it cannot know a secret"`);
   extra patterns are RE2 only, bounded and checked at load time
@@ -210,7 +212,7 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:508#"judged by its existence"`,
+  (`docs/install.md:511#"judged by its existence"`,
   `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are

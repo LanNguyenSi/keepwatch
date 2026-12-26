@@ -183,14 +183,16 @@ func TestSSHDEffectiveParams(t *testing.T) {
 const listenerTitleEnd = " [listener] 0 of 10-100 startups"
 
 // listenerHost is a host with one process per command line, pid 1201 and up,
-// named sshd, owned by root and in the namespaces of process 1. As in
+// named sshd that runs /usr/sbin/sshd, owned by root and in the namespaces of
+// process 1. As in
 // /proc/<pid>/cmdline every command line ends in a NUL byte.
 func listenerHost(cmdlines ...string) probestest.FakeFS {
-	h := probestest.FakeFS{Files: map[string]string{}, Owners: map[string]uint32{}, Identity: map[string]string{}, Errs: map[string]error{}}
+	h := probestest.FakeFS{Files: map[string]string{}, Owners: map[string]uint32{}, Identity: map[string]string{}, Errs: map[string]error{}, Links: map[string]string{}}
 	for i, c := range cmdlines {
 		proc := fmt.Sprintf("/proc/%d", 1201+i)
 		h.Files[proc+"/comm"] = "sshd\n"
 		h.Files[proc+"/cmdline"] = c + "\x00"
+		h.Links[proc+"/exe"] = "/usr/sbin/sshd"
 	}
 	return h
 }
@@ -245,6 +247,7 @@ func TestSSHDListenerCommandLines(t *testing.T) {
 				h := listenerHost()
 				h.Files["/proc/1201/comm"] = fixtureFile(t, v+"/sshd_comm.stdout")
 				h.Files["/proc/1201/cmdline"] = fixtureFile(t, v+"/sshd_cmdline_"+c.fixture+".stdout")
+				h.Links["/proc/1201/exe"] = "/usr/sbin/sshd"
 				r := func() *fake.FakeRunner { return sshdFixture(v, "sshd_T_dropin_hardened") }
 				wantStartedWith(t, exec(p, r(), h), exec(p, r(), nil), c.letters)
 			})
@@ -274,6 +277,16 @@ func TestSSHDListenerWords(t *testing.T) {
 		{"a test of the configuration, -t", "/usr/sbin/sshd\x00-t\x00-f\x00/etc/x", ""},
 		{"a test of the configuration, -T", "/usr/sbin/sshd\x00-T\x00-o\x00Port=22", ""},
 		{"a test of the configuration, -G", "/usr/sbin/sshd\x00-G\x00-f\x00/etc/x", ""},
+		{"a test of the configuration, -t in a group", "/usr/sbin/sshd\x00-tf\x00/etc/x", ""},
+		{"a test of the configuration, -T in a group", "/usr/sbin/sshd\x00-Tf\x00/etc/x", ""},
+		{"a t, T or G inside a glued value", "/usr/sbin/sshd\x00-E/var/log/tTG\x00-f/etc/sshd_test", "-f"},
+		{"a t in a separate value that starts with a dash", "/usr/sbin/sshd\x00-E\x00-t\x00-f\x00/etc/x", "-f"},
+		{"a value that looks like a letter with a value does not take the next one", "/usr/sbin/sshd\x00-E\x00-E\x00-t\x00-f\x00/etc/x", ""},
+		{"a test switch behind a glued value, with -f", "/usr/sbin/sshd\x00-p2222\x00-t\x00-f\x00/etc/x", ""},
+		{"a test switch behind a separate value", "/usr/sbin/sshd\x00-p\x0022\x00-t\x00-f\x00/etc/x", ""},
+		{"a title is the listener's, also with -t in a value", sshd + "-oBanner=/x -t" + listenerTitleEnd, "-o"},
+		// Far above what a title holds, near the 6 MiB of the kernel.
+		{"NUL separated, several MiB", "/usr/sbin/sshd\x00" + strings.Repeat("-E\x00"+strings.Repeat("x", 128<<10-4)+"\x00", 47) + "-oPort=22", "-o"},
 		{"another program under the name sshd", "/usr/bin/other\x00-o\x00x", ""},
 		{"no command line (a zombie)", "", ""},
 	}
@@ -308,6 +321,9 @@ func TestSSHDListenerIsTheHostsDaemon(t *testing.T) {
 		{"another pid namespace", []string{withO}, func(h probestest.FakeFS) { h.Identity["/proc/1201/ns/pid"] = "container" }, ""},
 		{"another network namespace", []string{withO}, func(h probestest.FakeFS) { h.Identity["/proc/1201/ns/net"] = "container" }, ""},
 		{"another root directory", []string{withO}, func(h probestest.FakeFS) { h.Identity["/proc/1201/root"] = "container" }, ""},
+		{"another program under the name sshd", []string{withO}, func(h probestest.FakeFS) { h.Links["/proc/1201/exe"] = "/usr/bin/other" }, ""},
+		{"the program was replaced since the start", []string{withO}, func(h probestest.FakeFS) { h.Links["/proc/1201/exe"] = "/usr/sbin/sshd (deleted)" }, "-o"},
+		{"the program link cannot be read", []string{withO}, func(h probestest.FakeFS) { h.Errs["/proc/1201/exe"] = denied }, ""},
 		{"only another mount namespace", []string{withO}, func(h probestest.FakeFS) { h.Identity["/proc/1201/ns/mnt"] = "hardened" }, "-o"},
 		{"namespaces cannot be read", []string{withO}, func(h probestest.FakeFS) { h.Errs["/proc/1/root"] = denied }, ""},
 		{"the name cannot be read", []string{withO}, func(h probestest.FakeFS) { h.Errs["/proc/1201/comm"] = denied }, ""},
@@ -429,18 +445,34 @@ func TestSSHDStartOptionsInAllSSHChecks(t *testing.T) {
 	}
 }
 
-// A file system that cannot compare two files cannot tell whose daemon it
-// sees, so the check keeps what "sshd -T" says.
-func TestSSHDListenerWithoutFileComparer(t *testing.T) {
+// A file system that cannot compare two files, or cannot read a link, cannot
+// tell whose daemon it sees, so the check keeps what "sshd -T" says.
+func TestSSHDListenerWithoutFileOperation(t *testing.T) {
 	h := listenerHost("sshd: /usr/sbin/sshd -oPort=22" + listenerTitleEnd)
 	p := passwordProbe(t)
 	r := func() *fake.FakeRunner {
 		return newRunner().AddResult(sshdArgv, inline("passwordauthentication no\n", 0))
 	}
-	limited := struct {
-		probes.FS
-		probes.Globber
-		probes.OwnerReader
-	}{h, h, h}
-	wantStartedWith(t, exec(p, r(), limited), exec(p, r(), nil), "")
+	cases := []struct {
+		name  string
+		files probes.FS
+	}{
+		{"no file comparison", struct {
+			probes.FS
+			probes.Globber
+			probes.OwnerReader
+			probes.LinkReader
+		}{h, h, h, h}},
+		{"no link reading", struct {
+			probes.FS
+			probes.Globber
+			probes.OwnerReader
+			probes.FileComparer
+		}{h, h, h, h}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			wantStartedWith(t, exec(p, r(), c.files), exec(p, r(), nil), "")
+		})
+	}
 }

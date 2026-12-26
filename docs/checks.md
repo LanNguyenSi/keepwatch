@@ -47,16 +47,20 @@ option letters that were seen and never a value of the command line.
 `authorized_keys` without `authorized_keys.expected` stays `skipped`, and
 without the `sshd` program both kinds stay `skipped`.
 
-Which process counts: each process with the command name `sshd` that root owns
-and that has the pid namespace, the network namespace and the root directory of
-process 1, so that an sshd in a container is not taken for the daemon of the
-host. The mount namespace is not compared, because a hardened `ssh.service` has
-its own. All such listeners count, not only the one the pid file names. A
-session process (`sshd: user [priv]`) does not. The listener overwrites its
-arguments with one title, which has lost the quoting: every word that starts
-with `-` is read as options, so a value that holds such a word can be reported
-although no option was given, and `-f` is reported also when it names the
-default file.
+Which process counts: each process with the command name `sshd` that root owns,
+that runs a program named `sshd`, and that has the pid namespace, the network
+namespace and the root directory of process 1, so that an sshd in a container is
+not taken for the daemon of the host. The command name and the owner do not say
+which program runs, so `/proc/<pid>/exe` has to lead to a program named `sshd`;
+the link of a daemon whose program was replaced since it started (a package
+update) reads `... (deleted)` and counts. A link that cannot be read leaves the
+process out. The mount namespace is not compared, because a hardened
+`ssh.service` has its own. All such listeners count, not only the one the pid
+file names. A session process (`sshd: user [priv]`) does not. The listener
+overwrites its arguments with one title, which has lost the quoting: every word
+that starts with `-` is read as options, so a value that holds such a word can
+be reported although no option was given, and `-f` is reported also when it
+names the default file.
 
 Limits: a host where no listener is found or can be read keeps the result that
 `sshd -T` alone gives. That is the case
@@ -69,8 +73,11 @@ Limits: a host where no listener is found or can be read keeps the result that
   capability `CAP_SYS_PTRACE`, which reading the namespaces of the listener
   takes (the shipped check service keeps it),
 - when the title is cut before the option, which takes a daemon that was started
-  with almost no environment (`env -i`); an option that is visible in a cut
-  title is reported.
+  with almost no environment (`env -i`). For a daemon started by an absolute
+  path an option that is visible in the cut title is reported, and only an option
+  in the last few characters of the arguments can be hidden. A daemon started
+  otherwise is known by the `[listener]` mark in its title alone, so its title is
+  not read when it is cut before the end of that mark.
 
 `listeners` takes the socket set from `ss` without `-p` alone; the process
 names in the evidence come from a separate best-effort `ss -p` run that only

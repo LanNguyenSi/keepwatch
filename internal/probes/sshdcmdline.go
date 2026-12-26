@@ -2,7 +2,6 @@ package probes
 
 import (
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/LanNguyenSi/keepwatch/internal/result"
@@ -26,12 +25,14 @@ const (
 // that rest on "sshd -T" and the clause for their summaries, both naming the
 // option letters and never a value; ok is false otherwise.
 //
-// Which process: every process with the command name sshd that root owns and
-// that shares the pid namespace, the network namespace and the root directory
-// with process 1, so that the daemon of a container is not taken for the one of
-// the host. The mount namespace is not compared: a hardened ssh.service has its
-// own. Every such listener counts, not only the one that the pid file names
-// (PidFile can be none or another path, and a second instance has its own).
+// Which process: every process with the command name sshd that root owns, that
+// runs a program named sshd (the name and the owner do not say which program
+// runs; see runsSSHD) and that shares the pid namespace, the network namespace
+// and the root directory with process 1, so that the daemon of a container is
+// not taken for the one of the host. The mount namespace is not compared: a
+// hardened ssh.service has its own. Every such listener counts, not only the
+// one that the pid file names (PidFile can be none or another path, and a
+// second instance has its own).
 //
 // Its command line has one of two forms. The listener overwrites its arguments
 // with the title "sshd: <arguments joined by blanks> [listener] N of A-B
@@ -49,7 +50,10 @@ const (
 // the caller may not examine the process (not root, or without
 // CAP_SYS_PTRACE), and for a per connection "sshd -i" (the ssh.socket of
 // Ubuntu 22.04). A title is cut when the daemon was started with almost no
-// environment; an option behind the cut is not seen.
+// environment. For a daemon started by an absolute path the cut hides no more
+// than the last few characters of the arguments, and an option there is not
+// seen. A daemon started otherwise is known by the " [listener] " in its title
+// alone, so a title of it that is cut before the end of that mark is not read.
 func sshdCommandLine(env *Env) (item result.Evidence, clause string, ok bool) {
 	comms, err := env.glob("/proc/[0-9]*/comm")
 	if err != nil {
@@ -71,7 +75,7 @@ func sshdCommandLine(env *Env) (item result.Evidence, clause string, ok bool) {
 			continue
 		}
 		po, pf := listenerOptions(string(raw))
-		if (po || pf) && onHost(env, proc) {
+		if (po || pf) && runsSSHD(env, proc) && onHost(env, proc) {
 			o, f = o || po, f || pf
 		}
 	}
@@ -98,7 +102,8 @@ func sshdCommandLine(env *Env) (item result.Evidence, clause string, ok bool) {
 func listenerOptions(cmdline string) (o, f bool) {
 	cmdline = strings.TrimRight(cmdline, "\x00")
 	var args []string
-	if title, ok := strings.CutPrefix(cmdline, "sshd: "); ok {
+	title, isTitle := strings.CutPrefix(cmdline, "sshd: ")
+	if isTitle {
 		// The listener's title starts with the path it was started by (a
 		// relative one only without re-exec); a session's starts with a user
 		// name or "[".
@@ -108,26 +113,50 @@ func listenerOptions(cmdline string) (o, f bool) {
 		args = strings.Fields(title)
 	} else {
 		args = strings.Split(cmdline, "\x00")
-		// -t, -T and -G make sshd test its configuration and exit: such a run
-		// (ExecReload of ssh.service, keepwatch's own) is not the daemon.
-		if path.Base(args[0]) != "sshd" || slices.ContainsFunc(args, func(a string) bool { return a == "-t" || a == "-T" || a == "-G" }) {
+		if path.Base(args[0]) != "sshd" {
 			return false, false
 		}
 	}
+	// test is set by the switches -t, -T and -G; value says that the argument
+	// is the value of the letter that ended the one before it.
+	var test, value bool
 	for _, a := range args[1:] {
+		isValue := value
+		value = false
 		if len(a) < 2 || a[0] != '-' {
 			continue
 		}
-		for _, c := range a[1:] {
+		for i, c := range a[1:] {
 			o = o || c == 'o'
 			f = f || c == 'f'
-			// the rest of the group is the value of this letter
+			test = test || !isValue && (c == 't' || c == 'T' || c == 'G')
+			// The rest of the group is the value of this letter; when nothing
+			// is left, the next argument is.
 			if c == 'o' || c == 'f' || strings.ContainsRune(sshdValueFlags, c) {
+				value = !isValue && i == len(a)-2
 				break
 			}
 		}
 	}
+	// -t, -T and -G make sshd test its configuration and exit: such a run
+	// (ExecReload of ssh.service, keepwatch's own) is not the daemon. It keeps
+	// its arguments, so this does not apply to a title.
+	if test && !isTitle {
+		return false, false
+	}
 	return o, f
+}
+
+// runsSSHD reports whether the program of the process at proc (/proc/<pid>) is
+// named sshd. The kernel adds " (deleted)" to the link of a program that was
+// replaced or removed since it started, as a package update does to the running
+// daemon. It is false when the link cannot be read.
+func runsSSHD(env *Env, proc string) bool {
+	program, err := env.readLink(proc + "/exe")
+	if err != nil {
+		return false
+	}
+	return path.Base(strings.TrimSuffix(program, " (deleted)")) == "sshd"
 }
 
 // onHost reports whether the process at proc (/proc/<pid>) lives where

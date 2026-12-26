@@ -129,8 +129,10 @@ func TestOSFSSameFile(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a"), "x")
 	writeFile(t, filepath.Join(dir, "b"), "x")
-	if err := os.Symlink("a", filepath.Join(dir, "link")); err != nil {
-		t.Fatal(err)
+	for _, link := range []string{"link", "link2"} {
+		if err := os.Symlink("a", filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, c := range []struct {
 		name, a, b string
@@ -138,6 +140,8 @@ func TestOSFSSameFile(t *testing.T) {
 		missing    bool
 	}{
 		{"a link and its target", "link", "a", true, false},
+		{"a target and a link to it", "a", "link", true, false},
+		{"two links to one file", "link", "link2", true, false},
 		{"two files with one content", "a", "b", false, false},
 		{"a directory and itself", ".", ".", true, false},
 		{"the first path is missing", "nope", "a", false, true},
@@ -149,5 +153,21 @@ func TestOSFSSameFile(t *testing.T) {
 				t.Fatalf("same %v, %v", same, err)
 			}
 		})
+	}
+}
+
+// ReadLink is what tells which program a process runs: it returns what the
+// link holds, also when nothing is there, as for a replaced program.
+func TestOSFSReadLink(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "file"), "x")
+	if err := os.Symlink("/nowhere/sshd (deleted)", filepath.Join(dir, "exe")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (probes.OSFS{}).ReadLink(filepath.Join(dir, "exe")); err != nil || got != "/nowhere/sshd (deleted)" {
+		t.Fatalf("link: %q, %v", got, err)
+	}
+	if got, err := (probes.OSFS{}).ReadLink(filepath.Join(dir, "file")); err == nil {
+		t.Fatalf("a regular file read as a link: %q", got)
 	}
 }
