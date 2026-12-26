@@ -67,13 +67,10 @@ Limits: a host where no listener is found or can be read keeps the result that
   of Ubuntu 22.04),
 - when the caller may not examine the process: not root, or root without the
   capability `CAP_SYS_PTRACE`, which reading the namespaces of the listener
-  takes (the shipped units keep it),
+  takes (the shipped check service keeps it),
 - when the title is cut before the option, which takes a daemon that was started
   with almost no environment (`env -i`); an option that is visible in a cut
   title is reported.
-
-Options that are not on the command line of the running process are not seen
-either: a changed configuration file that sshd has not reloaded, for example.
 
 `listeners` takes the socket set from `ss` without `-p` alone; the process
 names in the evidence come from a separate best-effort `ss -p` run that only
