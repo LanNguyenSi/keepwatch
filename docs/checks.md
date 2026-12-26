@@ -72,10 +72,14 @@ Limits: a host where no listener is found or can be read keeps the result that
 - when the caller may not examine the process: not root, or root without the
   capability `CAP_SYS_PTRACE`, which reading the namespaces of the listener
   takes (the shipped check service keeps it),
+- when `sshd` is a link to a program with another file name (a versioned
+  `/opt/sshd-9` for example; the Ubuntu package is not affected),
 - when the title is cut before the option, which takes a daemon that was started
   with almost no environment (`env -i`). For a daemon started by an absolute
   path an option that is visible in the cut title is reported, and only an option
-  in the last few characters of the arguments can be hidden. A daemon started
+  in the last few characters of the arguments can be hidden. A title is also cut
+  when a long value with characters that sshd escapes makes it longer than about
+  1 KiB; everything behind that cut is hidden. A daemon started
   otherwise is known by the `[listener]` mark in its title alone, so its title is
   not read when it is cut before the end of that mark.
 

@@ -52,8 +52,11 @@ const (
 // Ubuntu 22.04). A title is cut when the daemon was started with almost no
 // environment. For a daemon started by an absolute path the cut hides no more
 // than the last few characters of the arguments, and an option there is not
-// seen. A daemon started otherwise is known by the " [listener] " in its title
-// alone, so a title of it that is cut before the end of that mark is not read.
+// seen. A long value with characters that sshd escapes can also make the title
+// longer than about 1 KiB; everything behind that cut is not seen. A daemon
+// started otherwise is known by the " [listener] " in its title alone, so a
+// title of it that is cut before the end of that mark is not read. A daemon
+// whose sshd is a link to a program with another file name is not found.
 func sshdCommandLine(env *Env) (item result.Evidence, clause string, ok bool) {
 	comms, err := env.glob("/proc/[0-9]*/comm")
 	if err != nil {

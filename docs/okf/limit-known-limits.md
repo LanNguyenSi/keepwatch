@@ -83,8 +83,8 @@ adjacent ones stop short.
 - **The sshd checks see the command line only of a listener they can find.**
   A host without a running listener that can be read keeps what `sshd -T` says:
   socket activation before the first connection, a per connection `sshd -i`, a
-  caller that may not examine the process, a title that was cut before the
-  option, and, for a daemon not started by an absolute path, a title cut before
+  caller that may not examine the process, an `sshd` that is a link to a program
+  with another file name, a title that was cut before the option, and, for a daemon not started by an absolute path, a title cut before
   the end of its `[listener]` mark
   (`internal/probes/sshdcmdline.go:48#"Known limits: nothing is found"`,
   `docs/checks.md:65#"a host where no listener is found"`).
