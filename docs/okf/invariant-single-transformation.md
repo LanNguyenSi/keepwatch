@@ -118,7 +118,7 @@ daemon is cleaned twice. The state file that `check` writes holds display
 subjects that were already cleaned, and the daemon reads that file as input, so
 it treats the text as raw like any other host text and cleans it again
 (`internal/event/event.go:19#"Posture-sourced Subject and Summary are stored display text"`,
-`internal/watch/daemon.go:221#"cleans its subject and summary again"`). It is
+`internal/watch/daemon.go:223#"cleans its subject and summary again"`). It is
 sound only because `Clean` is a fixed point: cleaning text that `Clean`
 produced changes nothing, so the second pass can neither show more nor less
 than the first. Anything that makes `Clean` stop being a fixed point (a
