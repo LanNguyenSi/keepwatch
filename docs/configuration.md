@@ -104,8 +104,13 @@ successful logins without notifying (see [The watch
 daemon](running.md#the-watch-daemon)); `notify.queue` is how many
 notifications may wait, `notify.per_incident_interval` the least time
 between two notices of one incident, and `notify.global_per_minute`
-the global notice rate. The ranges are checked, each error naming
-`file:line`.
+the global notice rate. `login_anomaly` has a window of that size of its
+own and all other rules share a second one, so up to twice the value can
+be sent per minute. An incident the limit holds back is sent once its
+window has a free slot; one that is not `login_anomaly` and has waited
+for more than an hour is marked as notified without a message (see
+[Notifications](running.md#notifications)). The ranges are checked, each
+error naming `file:line`.
 
 `ssh_bruteforce.threshold` counts sshd failure lines, not login attempts.
 One attempt writes 1 to 3 such lines: an unknown user, for example, gives

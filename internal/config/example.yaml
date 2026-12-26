@@ -103,7 +103,11 @@ exceptions:
 # without notifying. queue is the
 # number of notifications kept waiting (1 to 1000),
 # per_incident_interval the least time between two notices of one
-# incident, and global_per_minute the global notice rate (1 to 60).
+# incident, and global_per_minute the global notice rate (1 to 60):
+# login_anomaly has a window of that size of its own and the other rules
+# share a second one, so up to twice the value can be sent per minute. What
+# the limit holds back is sent later; an incident other than login_anomaly
+# that waited for more than an hour is marked as notified without a message.
 # watch:
 #   enabled: false
 #   learning_period: 7d

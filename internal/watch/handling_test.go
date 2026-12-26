@@ -259,11 +259,12 @@ func TestRetryBookkeepingStaysWithinTheBoundInsideOneGap(t *testing.T) {
 }
 
 func TestAlertParamsTakeTheLimitsFromTheOptions(t *testing.T) {
-	// The worker's global limit is the daemon's plus the room for its notices.
-	if got := (Options{}).AlertParams(8, time.Second); got.PerIncidentInterval != time.Hour || got.QueueSize != 8 || got.GlobalPerMinute != DefaultGlobalPerMinute+maxNotices || got.SendTimeout != time.Second {
+	// The worker's global limit is the daemon's two windows plus the room for
+	// its notices.
+	if got := (Options{}).AlertParams(8, time.Second); got.PerIncidentInterval != time.Hour || got.QueueSize != 8 || got.GlobalPerMinute != 2*DefaultGlobalPerMinute+maxNotices || got.SendTimeout != time.Second {
 		t.Fatalf("params = %+v", got)
 	}
-	if got := (Options{PerIncidentInterval: 5 * time.Minute, GlobalPerMinute: 3}).AlertParams(1, 0); got.PerIncidentInterval != 5*time.Minute || got.GlobalPerMinute != 3+maxNotices {
+	if got := (Options{PerIncidentInterval: 5 * time.Minute, GlobalPerMinute: 3}).AlertParams(1, 0); got.PerIncidentInterval != 5*time.Minute || got.GlobalPerMinute != 2*3+maxNotices {
 		t.Fatalf("params = %+v", got)
 	}
 }
@@ -390,17 +391,17 @@ func TestSynchronousNoWorkerMarkNamesTheReopenedGeneration(t *testing.T) {
 	}
 }
 
-// The rate-limit drop path marks the incident for the generation named in the
-// incident: a reopened incident is marked and stops being pending, so the next
-// pass does not hand it on again once the limit has room.
+// The drop by the limit per incident marks the incident for the generation
+// named in the incident: a reopened incident is marked and stops being
+// pending, so the next pass does not hand it on again once the limit has room.
 func TestSynchronousRateLimitMarkNamesTheReopenedGeneration(t *testing.T) {
-	h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1}})
+	h := newHarness(t, hopts{})
 	h.d.mu.Lock()
 	defer h.d.mu.Unlock()
 	id, reopened := reopenOpened(t, h, "sync-ratelimit")
-	// The worker's limit is used up in this minute, so the send is dropped and
+	// The worker's limit per incident is used up, so the send is dropped and
 	// the incident counts as notified without a message.
-	h.d.attempts = append(h.d.attempts, h.clk.now())
+	h.worker.Enqueue(alert.Job{Fingerprint: string(reopened.Fingerprint)})
 	if _, err := h.d.notifyIncident(reopened, false); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +413,7 @@ func TestSynchronousRateLimitMarkNamesTheReopenedGeneration(t *testing.T) {
 	}
 	// The mark ends the retry: once the limit has room again the next pass does
 	// not hand the reopened incident on a second time.
-	h.clk.add(2 * time.Minute)
+	h.clk.add(41 * time.Minute)
 	h.d.logged[id] = true
 	if err := h.d.reconcileNotifications(); err != nil {
 		t.Fatal(err)

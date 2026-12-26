@@ -174,7 +174,7 @@ adjacent ones stop short.
   entry, so on such a host the record after a journald crash says what the
   cursor shows and proves nothing. `cursor_reset` means `journalctl` refused
   the saved cursor as malformed and the daemon started at now, so the lines in
-  between were not read (`internal/watch/daemon.go:126#"journald of systemd 249"`).
+  between were not read (`internal/watch/daemon.go:129#"journald of systemd 249"`).
 - **Install residuals around the watch service.** Every start counts toward
   the unit's start limit (`StartLimitBurst=5` in 300 seconds,
   `internal/install/units.go:462#"Restart=on-failure with RestartSec=10s never reaches"`),

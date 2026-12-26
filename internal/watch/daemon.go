@@ -51,31 +51,34 @@
 //     therefore cannot use up another rule's budget. The record of an
 //     incident whose notification the worker accepted is written even over
 //     the budget, so nothing is sent for an incident the log does not
-//     mention; such records are bounded by GlobalPerMinute, which the daemon
-//     counts itself for incident notifications (sent or failed), as the
-//     worker gives a slot back when a send fails. An incident is marked as
+//     mention; such records are bounded by twice GlobalPerMinute, which the
+//     daemon counts itself for incident notifications (sent or failed), as
+//     the worker gives a slot back when a send fails. An incident is marked as
 //     mentioned only when its record was
 //     written, so the takeover record covers the ones over the budget.
 //     The incident store is unchanged; only the audit volume is bounded.
 //     Worst case per NoiseInterval (1m) at the defaults, with R = 5 rules
-//     (the four journal rules and posture), B = AuditBudget = 10 and
-//     G = GlobalPerMinute (1 to 60, default 6):
-//     R*B = 50 incident records and R = 5 count records; at most G incident
-//     records over the budget; at most G notify_sent or notify_failed records
-//     of incident notifications; at most maxNotices*(1+60s/
-//     HousekeepingInterval) = 8*3 = 24 records of daemon notices; and two
-//     records for each of the 20 rate-limited keys (journal_line_invalid,
+//     that flood (the four journal rules and posture), B = AuditBudget = 10
+//     and G = GlobalPerMinute (1 to 60, default 6), of which there are two
+//     windows, login_anomaly's and the one of all other rules:
+//     R*B = 50 incident records and R = 5 count records; at most 2G incident
+//     records over the budget; at most 2G notify_sent or notify_failed
+//     records of incident notifications; at most maxNotices*(1+60s/
+//     HousekeepingInterval) = 8*3 = 24 records of daemon notices; at most
+//     1+60s/HousekeepingInterval = 3 records of incidents given up after
+//     maxHeld (one per pass, see Notifications); and two records for each
+//     of the 20 rate-limited keys (journal_line_invalid,
 //     line_too_long, audit_refused, clock_clamp, incident_full,
 //     signal_invalid, stream_restart, journal_gap, requests_pending,
 //     requests_sweep, results_lost, posture_poll, posture_overflow,
 //     posture_fixed and notify_dropped for each of its six reasons) = 40.
-//     That is 119+2G records: 131 at G = 6, 239 at G = 60.
+//     That is 122+4G records: 146 at G = 6, 362 at G = 60.
 //     Every summary but the terminal record's is cut to 512 bytes
 //     (maxRecordSummary), and with Deps.Clean = the redact
 //     package's Clean (control characters escaped) a record line is at most
-//     1536 bytes, so the log grows by at most 196.5 KiB (G = 6) or 358.5 KiB
+//     1536 bytes, so the log grows by at most 219 KiB (G = 6) or 543 KiB
 //     (G = 60) per minute, and DefaultMaxSize (256 MiB) lasts at least
-//     22.2 hours (G = 6) or 12.1 hours (G = 60) of a flood that reaches
+//     19.9 hours (G = 6) or 8.0 hours (G = 60) of a flood that reaches
 //     every bound at once.
 //     The other records are not in an outsider's hands: request_rejected
 //     (the spool is writable by root only), the records of applied requests
@@ -151,10 +154,22 @@
 //     incidents cannot take the place in the queue a notice needs. Notices
 //     are not counted against GlobalPerMinute, so one that keeps failing
 //     cannot use up the limit of the incidents; their own bound is
-//     maxNotices per pass. The worker's global limit is GlobalPerMinute +
-//     maxNotices (AlertParams): incident notifications hold at most
-//     GlobalPerMinute of its slots, and each notice key at most one, as
-//     long as PerIncidentInterval is at least a minute.
+//     maxNotices per pass. The worker's global limit is twice
+//     GlobalPerMinute plus maxNotices (AlertParams): incident notifications
+//     hold at most twice GlobalPerMinute of its slots, and each notice key
+//     at most one, as long as PerIncidentInterval is at least a minute.
+//   - The global limit: login_anomaly has its own window of GlobalPerMinute
+//     per minute, all other rules share a second one, and neither can use the
+//     other's. An incident its window has no room for is not marked as
+//     notified: it is held back (audited once, not on every retry) and the
+//     housekeeping pass sends it when a slot is free, login_anomaly first,
+//     then the longest waiting first. While incidents of a window wait, a new
+//     signal does not take a slot of it ahead of them. An incident that is
+//     not login_anomaly and has been held back for more than maxHeld (1h)
+//     when its turn comes is marked as notified without a message; one
+//     record per pass says how many. What is held back is kept in memory: a
+//     restart starts that hour over. The limit per incident is different: it
+//     marks the incident, as the same message went out within its interval.
 //   - Requests: the request pass applies the accepted ack and close
 //     requests of the spool (at most requests.MaxPending per pass) through
 //     the incident store. It runs once in start, after the stores are open
@@ -446,9 +461,10 @@ type Options struct {
 	// DefaultAuditBudget.
 	AuditBudget int
 	// GlobalPerMinute is how many incident notifications the worker may accept
-	// per minute, sent or failed. The worker has a limit of its own but gives
-	// a slot back when a send fails, so the daemon keeps its own count; the
-	// wiring sets it once here and builds the worker's Params with
+	// per minute, sent or failed, of login_anomaly and of all other rules
+	// each, so up to twice the value in all. The worker has a limit of its own
+	// but gives a slot back when a send fails, so the daemon keeps its own
+	// count; the wiring sets it once here and builds the worker's Params with
 	// AlertParams. Zero selects DefaultGlobalPerMinute; New refuses a negative
 	// value, a negative AuditBudget, and a PerIncidentInterval that is
 	// negative or below one minute.
@@ -501,21 +517,22 @@ func (o Options) withDefaults() Options {
 
 // AlertParams returns the worker parameters whose per-incident interval and
 // global limit follow the daemon's, so both are set in one place. The
-// worker's global limit is GlobalPerMinute + maxNotices: the daemon itself
-// keeps incident notifications at GlobalPerMinute, and the rest is room for
-// its own notices, so a notice (the stop notice above all) is not dropped
-// because incident notifications used the limit up.
+// worker's global limit is twice GlobalPerMinute plus maxNotices: the daemon
+// itself keeps the notifications of login_anomaly and of all other incidents
+// at GlobalPerMinute each, and the rest is room for its own notices, so a
+// notice (the stop notice above all) is not dropped because incident
+// notifications used the limit up.
 //
 // Deps.Worker must be built with these parameters. The daemon counts on
-// them: with a lower global limit in the worker, its notices use up the
-// slots of the incident notifications, which are then dropped as rate
-// limited and marked notified without a message. So a worker with other
-// limits loses incident notifications, not only notices.
+// them: with a lower global limit in the worker, incident notifications and
+// notices use up each other's slots, and what the worker then drops the
+// daemon does not queue as held back. So a worker with other limits loses the
+// windows of the daemon.
 func (o Options) AlertParams(queueSize int, sendTimeout time.Duration) alert.Params {
 	o = o.withDefaults()
 	return alert.Params{
 		QueueSize: queueSize, PerIncidentInterval: o.PerIncidentInterval,
-		GlobalPerMinute: o.GlobalPerMinute + maxNotices, SendTimeout: sendTimeout,
+		GlobalPerMinute: 2*o.GlobalPerMinute + maxNotices, SendTimeout: sendTimeout,
 	}
 }
 
@@ -553,6 +570,8 @@ type Daemon struct {
 	logged        map[string]bool      // incident ids the audit log mentions in this process
 	updated       map[string]time.Time // time of the last incident_update record, by incident id
 	attempts      []time.Time          // when the worker accepted an incident notification, last minute
+	loginAttempts []time.Time          // the same for login_anomaly, which has its own window
+	held          map[string]heldState // incidents the global limit holds back, by fingerprint
 	fillNoticed   bool
 	gapFrom       string         // saved cursor to compare the first line of a stream with
 	gapSkipped    bool           // a line of the current stream named no usable cursor
@@ -601,6 +620,7 @@ func New(deps Deps, opt Options) (*Daemon, error) {
 		noisy: map[string]*noiseState{}, inflight: map[string]int{},
 		tries: map[string]tryState{}, rejAudited: map[string]bool{},
 		notices: map[string]notice{}, logged: map[string]bool{}, updated: map[string]time.Time{},
+		held:    map[string]heldState{},
 		results: make(chan alert.Result, 4096),
 	}
 	if deps.Worker != nil {

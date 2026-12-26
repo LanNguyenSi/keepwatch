@@ -44,7 +44,7 @@ incident store, the audit log, the cursor and the login baseline
 (`internal/watch/cursor.go:25#"The daemon is the only writer"`), and the one
 mutex of the `Daemon` is held while a line, a notification result or a
 housekeeping pass is handled, because the incident store does no locking of
-its own (`internal/watch/daemon.go:541#"mu            sync.Mutex"`). The
+its own (`internal/watch/daemon.go:558#"mu            sync.Mutex"`). The
 stream callback, the housekeeping tick and the result loop of the alert worker
 are three goroutines, and they take turns on that mutex. Two consequences:
 a slow step under the mutex (a store write, an audit `fsync`) holds up the
@@ -99,7 +99,7 @@ saved one plus one is audited as `journal_gap`
 (`internal/watch/stream.go:190#"journal gap: "`). The record cannot tell a loss
 from a journal that was replaced (systemd 249 starts its files with a new
 seqnum id and seqnum 1 after journald was killed, losing nothing), so it says
-what it knows and does not notify (`internal/watch/daemon.go:126#"journald of systemd 249"`).
+what it knows and does not notify (`internal/watch/daemon.go:129#"journald of systemd 249"`).
 
 **Where the one cleaning happens.** Every string that began as host text goes
 through `Daemon.safe`, the only call of the injected `Clean` in the package, and
@@ -132,4 +132,4 @@ worker get their limits from one value, so they cannot disagree.
 error, because there is no unaudited operation; a full log writes one terminal
 record into the reserve and stops with `ErrAuditFull`; `Run` returns nil only
 after its context was cancelled, so every other end is a non-zero exit and the
-service manager starts it again (`internal/watch/daemon.go:633#"func (d *Daemon) Run"`).
+service manager starts it again (`internal/watch/daemon.go:653#"func (d *Daemon) Run"`).

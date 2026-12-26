@@ -15,6 +15,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
 	"github.com/LanNguyenSi/keepwatch/internal/incident"
 	"github.com/LanNguyenSi/keepwatch/internal/notify"
+	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
 // Pending daemon notices that keep failing do not use up the limit of the
@@ -498,4 +499,299 @@ func TestOtherFatalStopSendsNoAuditFullNotice(t *testing.T) {
 	if k := h.kinds(); k[len(k)-1] != audit.DaemonError {
 		t.Fatalf("kinds = %v", k)
 	}
+}
+
+// loginHarness is a harness with a global limit of g per minute, the brute
+// force rule at one failure and the login rule past its learning period. at is
+// the harness clock, for the lines.
+func loginHarness(t *testing.T, o hopts, g int) (h *harness, at time.Time) {
+	t.Helper()
+	o.opt.GlobalPerMinute = g
+	h = newHarness(t, o)
+	withBaseline(t, h, h.d, nil)
+	h.clk.add(2 * learningPeriod)
+	return h, h.clk.now()
+}
+
+// settled waits until every accepted job has its result handled.
+func (h *harness) settled() {
+	h.t.Helper()
+	waitFor(h.t, "idle", func() bool {
+		h.d.mu.Lock()
+		defer h.d.mu.Unlock()
+		return h.d.inflightTotal == 0 && len(h.d.results) == 0
+	})
+}
+
+// pass settles, runs one housekeeping pass and settles again.
+func (h *harness) pass() {
+	h.t.Helper()
+	h.settled()
+	housekeepOnce(h.t, h)
+	h.settled()
+}
+
+// runSteps runs the daemon through items (see steps) and stops it.
+func (h *harness) runSteps(items ...any) {
+	h.t.Helper()
+	done := make(chan struct{})
+	h.steps(append(items, func() { h.settled(); close(done) })...)
+	r := h.start()
+	select {
+	case <-done:
+	case <-time.After(time.Minute):
+		h.t.Fatal("the steps did not end")
+	}
+	if err := r.stop(h.t); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// wantTitles checks the sends in order: one word of each title.
+func (h *harness) wantTitles(want ...string) {
+	h.t.Helper()
+	got := h.titles()
+	ok := len(got) == len(want)
+	for i := 0; ok && i < len(want); i++ {
+		ok = strings.HasSuffix(got[i], want[i]) || strings.Contains(got[i], want[i]+" ")
+	}
+	if !ok {
+		h.t.Fatalf("titles = %q, want %q", got, want)
+	}
+}
+
+// login_anomaly and the other rules have a window of GlobalPerMinute each, and
+// neither uses the other's. The worker built from AlertParams takes both and
+// the daemon notices within one minute.
+func TestLoginAnomalyHasItsOwnWindow(t *testing.T) {
+	const g = 2
+	for _, loginFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("login first: %v", loginFirst), func(t *testing.T) {
+			opt := Options{GlobalPerMinute: g, PerIncidentInterval: 40 * time.Minute}
+			h, at := loginHarness(t, hopts{params: opt.AlertParams(32, 0), opt: opt}, g)
+			var brute, logins []any
+			for i := 1; i <= g+1; i++ {
+				brute = append(brute, sshLine(cur(fmt.Sprintf("b%d", i)), at, ipN("203.0.113", i)))
+				logins = append(logins, loginLine(cur(fmt.Sprintf("l%d", i)), at, "alice", ipN("198.51.100", i)))
+			}
+			items := []any{func() {
+				h.d.mu.Lock()
+				for i := 0; i < maxNotices; i++ {
+					h.d.alertEvent(fmt.Sprintf("k%d", i), fmt.Sprintf("notice %d", i), "body")
+				}
+				h.d.mu.Unlock()
+				h.settled()
+			}}
+			first, second := brute, logins
+			if loginFirst {
+				first, second = logins, brute
+			}
+			h.runSteps(append(append(items, first...), second...)...)
+			if n := len(h.titles()); n != maxNotices+2*g {
+				t.Fatalf("sends = %d (%q), want the notices and %d of each window", n, h.titles(), g)
+			}
+			for i := 1; i <= g+1; i++ {
+				want := 1
+				if i > g {
+					want = 0
+				}
+				for _, ip := range []string{ipN("203.0.113", i), ipN("198.51.100", i)} {
+					if n := h.countTitle(ip); n != want {
+						t.Errorf("sends for %s = %d, want %d: %q", ip, n, want, h.titles())
+					}
+				}
+			}
+			for _, in := range h.store.List() {
+				held := strings.Contains(in.Title, ipN("203.0.113", g+1)) || strings.Contains(in.Title, ipN("198.51.100", g+1))
+				if in.NotifiedAt.IsZero() != held {
+					t.Errorf("incident %q notified at %v, held back = %v", in.Title, in.NotifiedAt, held)
+				}
+			}
+		})
+	}
+}
+
+// What the global limit holds back is sent once its window has room:
+// login_anomaly first, then the longest waiting. A new signal does not take
+// the free slot ahead of it.
+func TestHeldBackIncidentsAreSentInOrder(t *testing.T) {
+	const free = 61 * time.Second
+	brute1, brute2, brute3 := ipN("203.0.113", 1), ipN("203.0.113", 2), ipN("203.0.113", 3)
+	login1, login2, login3 := ipN("198.51.100", 1), ipN("198.51.100", 2), ipN("198.51.100", 3)
+	type env struct {
+		h   *harness
+		add func(d time.Duration) func()
+		// kill is one OOM kill of the named process; again reopens or
+		// updates its incident.
+		kill  func(name string) string
+		brute func(ip string) string
+		login func(ip string) string
+		close func(name string) func()
+		pass  func()
+	}
+	cases := []struct {
+		name string
+		// logins selects the harness with the login rule.
+		logins bool
+		fail   int // the send that fails, 0 for none
+		items  func(e env) []any
+		want   []string
+	}{
+		{name: "login first, then the longest waiting, new signals behind", logins: true, items: func(e env) []any {
+			return []any{
+				e.brute(brute1), e.login(login1), e.add(10 * time.Second), e.brute(brute2), e.add(10 * time.Second), e.login(login2),
+				e.add(free), e.brute(brute3), e.login(login3), e.pass, e.add(free), e.pass,
+			}
+		}, want: []string{brute1, login1, login2, brute2, login3, brute3}},
+		{name: "a reopened incident waits from its reopening", items: func(e env) []any {
+			return []any{
+				e.kill("alpha"), e.add(10 * time.Second), e.kill("bravo"), e.close("alpha"), e.add(10 * time.Second), e.kill("alpha"),
+				e.add(free), e.pass, e.add(free), e.pass,
+			}
+		}, want: []string{"alpha", "bravo", "alpha"}},
+		{name: "a pacing left from a failed send does not delay it", fail: 1, items: func(e env) []any {
+			return []any{e.kill("alpha"), e.close("alpha"), e.add(10 * time.Second), e.kill("alpha"), e.add(free), e.pass}
+		}, want: []string{"alpha", "alpha"}},
+		{name: "a failed send that is due waits since it was first seen", fail: 1, items: func(e env) []any {
+			return []any{
+				e.kill("alpha"), e.add(9 * time.Minute), e.kill("charlie"), e.add(10 * time.Second), e.kill("bravo"),
+				e.add(free), e.pass, e.add(free), e.pass,
+			}
+		}, want: []string{"alpha", "charlie", "alpha", "bravo"}},
+		{name: "a closed incident waits no longer", items: func(e env) []any {
+			return []any{e.kill("alpha"), e.kill("bravo"), e.close("bravo"), e.add(free), e.pass, e.kill("charlie")}
+		}, want: []string{"alpha", "charlie"}},
+		{name: "a sent incident waits no longer", items: func(e env) []any {
+			return []any{e.kill("alpha"), e.kill("bravo"), e.add(free), e.pass, e.add(free), e.kill("charlie")}
+		}, want: []string{"alpha", "bravo", "charlie"}},
+		{name: "a new generation starts its own hour", items: func(e env) []any {
+			return []any{e.kill("alpha"), e.kill("bravo"), e.add(2 * maxHeld), e.close("bravo"), e.kill("bravo"), e.pass}
+		}, want: []string{"alpha", "bravo"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var h *harness
+			at := t0
+			if tc.logins {
+				h, at = loginHarness(t, hopts{}, 1)
+			} else {
+				// No limit per incident in the worker: a reopened incident
+				// is sent again at once.
+				h = newHarness(t, hopts{params: alert.Params{QueueSize: 16}, opt: Options{GlobalPerMinute: 1}})
+			}
+			if tc.fail > 0 {
+				h.notif.fail = func(n int) error {
+					if n == tc.fail {
+						return errTransient
+					}
+					return nil
+				}
+			}
+			n := 0
+			next := func() string { n++; return cur(itoa(int64(n))) }
+			e := env{
+				h:     h,
+				add:   func(d time.Duration) func() { return func() { h.settled(); h.clk.add(d) } },
+				kill:  func(name string) string { c := next(); return oomPid(c, at, 100+n, name) },
+				brute: func(ip string) string { return sshLine(next(), at, ip) },
+				login: func(ip string) string { return loginLine(next(), at, "alice", ip) },
+				close: func(name string) func() {
+					return func() {
+						h.settled()
+						h.d.mu.Lock()
+						defer h.d.mu.Unlock()
+						for _, in := range h.store.List() {
+							if strings.Contains(in.Title, name) {
+								if _, err := h.store.Close(in.ID); err != nil {
+									t.Error(err)
+								}
+							}
+						}
+					}
+				},
+				pass: h.pass,
+			}
+			h.runSteps(tc.items(e)...)
+			h.wantTitles(tc.want...)
+		})
+	}
+}
+
+// An incident the global limit has held back for more than maxHeld is marked
+// as notified without a message when its turn comes, and one record per pass
+// says how many; login_anomaly is never given up.
+func TestBacklogEndsAfterMaxHeld(t *testing.T) {
+	h, at := loginHarness(t, hopts{}, 1)
+	ssh := func(i int) string { return sshLine(cur(fmt.Sprintf("b%d", i)), at, ipN("203.0.113", i)) }
+	login := func(i int) string { return loginLine(cur(fmt.Sprintf("l%d", i)), at, "alice", ipN("198.51.100", i)) }
+	h.runSteps(ssh(1), ssh(2), ssh(3), ssh(4), login(1), login(2), login(3), func() {
+		h.settled()
+		// Exactly maxHeld is not yet too old: one of each window is sent.
+		h.clk.add(maxHeld)
+		h.pass()
+		h.clk.add(61 * time.Second)
+		h.pass()
+		h.clk.add(61 * time.Second)
+	}, ssh(5))
+	// The given-up incidents wait no longer: the last one is sent at once.
+	h.wantTitles(ipN("203.0.113", 1), ipN("198.51.100", 1), ipN("198.51.100", 2), ipN("203.0.113", 2), ipN("198.51.100", 3), ipN("203.0.113", 5))
+	for _, in := range h.store.List() {
+		if in.NotifiedAt.IsZero() {
+			t.Errorf("incident %q is still waiting", in.Title)
+		}
+	}
+	var given []string
+	for _, r := range h.records() {
+		if strings.Contains(r.Summary, "without a message") {
+			given = append(given, r.Summary)
+		}
+	}
+	if len(given) != 1 || !strings.HasPrefix(given[0], "2 incident(s) ") {
+		t.Fatalf("records of given-up incidents = %q, want one for 2", given)
+	}
+}
+
+// A held-back incident is audited once: its updates and the retry passes add
+// neither a drop to the count nor a record of the incident.
+func TestHeldBackIncidentIsAuditedOnce(t *testing.T) {
+	h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1, AuditBudget: 1, NoiseInterval: 10 * time.Second}})
+	var records int
+	wait := func() {
+		h.settled()
+		h.clk.add(11 * time.Second)
+		h.pass()
+	}
+	h.runSteps(oomPid(cur("1"), t0, 100, "first"), oomPid(cur("2"), t0, 101, "worker"), oomPid(cur("3"), t0, 102, "worker"), func() {
+		wait()
+		records = len(h.records())
+		wait()
+		wait()
+	})
+	if got := h.records(); len(got) != records+1 || got[len(got)-1].Kind != audit.DaemonStop {
+		t.Errorf("records = %d, want %d and the stop: the retries of a held incident wrote %+v", len(got), records, got[records:])
+	}
+	if n := h.count(audit.NotifyDropped); n != 1 {
+		t.Errorf("notify_dropped records = %d, want 1: %v", n, h.kinds())
+	}
+	// The held incident is over its rule's budget: it gets no record until
+	// it has a turn.
+	for _, r := range h.records() {
+		if strings.Contains(r.Summary, "found without a recorded notification") {
+			t.Errorf("a takeover record for an incident that is still held back: %+v", r)
+		}
+	}
+	h.wantTitles("first")
+}
+
+// A refused signal (no stored incident) over the global limit is not held
+// back: it does not make a later one queue.
+func TestRefusedSignalOverTheLimitDoesNotWait(t *testing.T) {
+	h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1}, setup: func(h *harness) {
+		writeIncidents(t, h, incident.MaxIncidents, result.Critical, t0)
+	}})
+	h.runSteps(sshLine(cur("1"), t0, "203.0.113.1"), sshLine(cur("2"), t0, "203.0.113.2"), func() {
+		h.settled()
+		h.clk.add(61 * time.Second)
+	}, sshLine(cur("3"), t0, "203.0.113.3"))
+	h.wantTitles("203.0.113.1", "203.0.113.3")
 }

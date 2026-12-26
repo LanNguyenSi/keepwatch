@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Security
+
+- Notices of other rules can no longer use up the global limit before a notice about an unknown login: `login_anomaly` has its own window of `watch.notify.global_per_minute` notices per minute and the other rules share a second one, so up to twice the value can be sent per minute. A notice the global limit holds back is no longer given up at once: the incident stays unnotified and is sent once its window has a free slot, `login_anomaly` first, then the longest waiting first. An incident other than `login_anomaly` that has waited for more than one hour is marked as notified without a message, and an audit record says how many. The limit per incident behaves as before.
+
 ## [0.6.0] - 2026-12-20
 
 The watch service closes a `posture` incident when a later run shows that the

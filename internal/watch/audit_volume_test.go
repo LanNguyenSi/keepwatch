@@ -162,12 +162,13 @@ func incidentKind(k audit.Kind) bool {
 }
 
 // worstCaseBytes is the ceiling of the package comment: 5 rules (the four
-// journal rules and posture) with their budget and count record, G records
-// over the budget and G results of incident notifications, the notices, and
-// two records for each of the rateLimitedKeys keys, at 1536 bytes per
-// record line.
+// journal rules and posture) with their budget and count record, 2G records
+// over the budget and 2G results of incident notifications (login_anomaly has
+// a window of its own), the notices, the records of given-up incidents (one
+// per pass), and two records for each of the rateLimitedKeys keys, at 1536
+// bytes per record line.
 func worstCaseBytes(budget, g int) int {
-	return (5*(budget+1) + 2*g + maxNotices*3 + 2*rateLimitedKeys) * 1536
+	return (5*(budget+1) + 4*g + maxNotices*3 + 3 + 2*rateLimitedKeys) * 1536
 }
 
 // A flood of every signal shape the rules give (new fingerprints that evict
