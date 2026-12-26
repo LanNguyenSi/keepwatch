@@ -8,6 +8,16 @@ report.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+The ssh checks no longer pass on `sshd -T` alone: they also report a trusted
+user CA and a running sshd that was started with `-o` or `-f`. A host that uses
+either on purpose fails these checks after the upgrade until the item is covered
+by a dated exception. Login notices have their own limit, and a notice that a
+limit holds back is sent later instead of dropped. Replace the binary and
+restart `keepwatch-watch.service` where it runs; the unit files, the
+configuration keys and the format of the state files did not change.
+
 ### Security
 
 - The four `sshd` option checks and `ssh.authorized_keys` now look at the command line of the running sshd listener: `sshd -T` does not see an option given with `-o` or a configuration file given with `-f`, so such a host no longer passes on its output. The checks then fail with an item with the subject `sshd_command_line`, which names the option letters and no value; a failure that `sshd -T` shows by itself stays. A host that passes such options on purpose (for example through `SSHD_OPTS` in `/etc/default/ssh`) fails these checks from the update on until they are removed or the subject is covered by a dated exception. The listener is found in `/proc` as a process named `sshd` that runs a program named `sshd`, owned by root in the pid and network namespace and the root directory of process 1, so an sshd in a container does not count. A host where no listener is found or can be read keeps its result (socket activation before the first connection, `sshd -i` per connection, no permission, a title cut before the option), see [Checks](docs/checks.md#the-command-line-of-the-running-sshd). A list of more than 100 items now keeps this item listed, and `ssh.authorized_keys` keeps its `AuthorizedKeysCommand` warning listed too.
@@ -424,7 +434,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.0...v0.4.1
