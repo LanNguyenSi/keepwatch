@@ -13,7 +13,7 @@ import (
 const MaxKeys = 10000
 
 // EvidenceSet describes the complete evidence list of a result whose
-// evidence was capped: the list shown is a prefix of it, and this is the part
+// evidence was capped: the list shown is a part of it, and this is the part
 // that lets two runs be compared without the items that were left out.
 //
 // A member is identified by its key (SubjectKey): the lowercase hex SHA-256

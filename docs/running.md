@@ -94,7 +94,9 @@ Two rules keep the comparison honest:
 - An `error` is a partial picture: the check could not see everything. Its
   evidence is never compared item by item; the change of status is reported once.
 - A check that has more than 100 items lists the first 99 sorted by subject and a
-  marker "(N more not shown)". The marker is not an item: a change of N never
+  marker "(N more not shown)"; an item a check keeps listed (see
+  [checks.md](checks.md), `trustedusercakeys`) takes the place of the last of
+  them. The marker is not an item: a change of N never
   produces new or gone subjects. Besides the 99 items the state keeps the
   complete list as a set of keys (the SHA-256 of each subject as the check
   produced it, sorted, without duplicates) and a digest of that list, so two runs are compared as sets and not

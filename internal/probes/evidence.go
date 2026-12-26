@@ -16,7 +16,7 @@ import (
 const maxEvidence = 100
 
 // limitEvidence sorts items by subject and, when there are more than
-// maxEvidence, keeps the first maxEvidence-1 and appends one marker item that
+// maxEvidence, keeps the first maxEvidence-1 (but see keep) and appends one marker item that
 // says how many are not shown. It returns the items, the number hidden and the
 // complete set of the list (nil when nothing was cut).
 //
