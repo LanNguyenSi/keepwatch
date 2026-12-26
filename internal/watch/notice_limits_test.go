@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -633,7 +634,7 @@ func TestHeldBackIncidentsAreSentInOrder(t *testing.T) {
 		name string
 		// logins selects the harness with the login rule.
 		logins bool
-		fail   int // the send that fails, 0 for none
+		fail   []int // the sends that fail, counted from 1
 		items  func(e env) []any
 		want   []string
 	}{
@@ -649,10 +650,10 @@ func TestHeldBackIncidentsAreSentInOrder(t *testing.T) {
 				e.add(free), e.pass, e.add(free), e.pass,
 			}
 		}, want: []string{"alpha", "bravo", "alpha"}},
-		{name: "a pacing left from a failed send does not delay it", fail: 1, items: func(e env) []any {
+		{name: "a pacing left from a failed send does not delay it", fail: []int{1}, items: func(e env) []any {
 			return []any{e.kill("alpha"), e.close("alpha"), e.add(10 * time.Second), e.kill("alpha"), e.add(free), e.pass}
 		}, want: []string{"alpha", "alpha"}},
-		{name: "a failed send that is due waits since it was first seen", fail: 1, items: func(e env) []any {
+		{name: "a failed send that is due waits since it was first seen", fail: []int{1}, items: func(e env) []any {
 			return []any{
 				e.kill("alpha"), e.add(9 * time.Minute), e.kill("charlie"), e.add(10 * time.Second), e.kill("bravo"),
 				e.add(free), e.pass, e.add(free), e.pass,
@@ -665,8 +666,18 @@ func TestHeldBackIncidentsAreSentInOrder(t *testing.T) {
 			return []any{e.kill("alpha"), e.kill("bravo"), e.add(free), e.pass, e.add(free), e.kill("charlie")}
 		}, want: []string{"alpha", "bravo", "charlie"}},
 		{name: "a new generation starts its own hour", items: func(e env) []any {
-			return []any{e.kill("alpha"), e.kill("bravo"), e.add(2 * maxHeld), e.close("bravo"), e.kill("bravo"), e.pass}
+			return []any{e.kill("alpha"), e.kill("bravo"), e.add(2 * time.Hour), e.close("bravo"), e.kill("bravo"), e.pass}
 		}, want: []string{"alpha", "bravo"}},
+		{name: "login is sent while the other window is full", logins: true, items: func(e env) []any {
+			return []any{e.login(login1), e.login(login2), e.add(free), e.brute(brute1), e.pass}
+		}, want: []string{login1, brute1, login2}},
+		{name: "a given-up incident starts its pacing anew", fail: []int{1, 3}, items: func(e env) []any {
+			// 15m is the gap after one failure.
+			return []any{
+				e.kill("alpha"), e.add(15 * time.Minute), e.kill("bravo"), e.pass, e.add(time.Hour + time.Second), e.pass,
+				e.close("alpha"), e.kill("alpha"), e.add(15 * time.Minute), e.pass,
+			}
+		}, want: []string{"alpha", "bravo", "alpha", "alpha"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -679,13 +690,11 @@ func TestHeldBackIncidentsAreSentInOrder(t *testing.T) {
 				// is sent again at once.
 				h = newHarness(t, hopts{params: alert.Params{QueueSize: 16}, opt: Options{GlobalPerMinute: 1}})
 			}
-			if tc.fail > 0 {
-				h.notif.fail = func(n int) error {
-					if n == tc.fail {
-						return errTransient
-					}
-					return nil
+			h.notif.fail = func(n int) error {
+				if slices.Contains(tc.fail, n) {
+					return errTransient
 				}
+				return nil
 			}
 			n := 0
 			next := func() string { n++; return cur(itoa(int64(n))) }
@@ -717,17 +726,20 @@ func TestHeldBackIncidentsAreSentInOrder(t *testing.T) {
 	}
 }
 
-// An incident the global limit has held back for more than maxHeld is marked
+// An incident the global limit has held back for more than an hour is marked
 // as notified without a message when its turn comes, and one record per pass
 // says how many; login_anomaly is never given up.
-func TestBacklogEndsAfterMaxHeld(t *testing.T) {
+func TestBacklogEndsAfterAnHour(t *testing.T) {
 	h, at := loginHarness(t, hopts{}, 1)
 	ssh := func(i int) string { return sshLine(cur(fmt.Sprintf("b%d", i)), at, ipN("203.0.113", i)) }
 	login := func(i int) string { return loginLine(cur(fmt.Sprintf("l%d", i)), at, "alice", ipN("198.51.100", i)) }
 	h.runSteps(ssh(1), ssh(2), ssh(3), ssh(4), login(1), login(2), login(3), func() {
 		h.settled()
-		// Exactly maxHeld is not yet too old: one of each window is sent.
-		h.clk.add(maxHeld)
+		// An hour is not yet too old: one of each window is sent.
+		h.clk.add(time.Hour)
+		h.pass()
+		// Just over it, the other rules' incidents are given up.
+		h.clk.add(time.Second)
 		h.pass()
 		h.clk.add(61 * time.Second)
 		h.pass()
@@ -786,12 +798,27 @@ func TestHeldBackIncidentIsAuditedOnce(t *testing.T) {
 // A refused signal (no stored incident) over the global limit is not held
 // back: it does not make a later one queue.
 func TestRefusedSignalOverTheLimitDoesNotWait(t *testing.T) {
+	// A refused signal cannot wait: it takes a free slot also while a stored
+	// incident waits for one.
+	t.Run("sent while others wait", func(t *testing.T) {
+		h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1}, setup: func(h *harness) {
+			writeIncidents(t, h, incident.MaxIncidents, result.Critical, t0, 2)
+		}})
+		h.runSteps(h.pass, func() { h.clk.add(61 * time.Second) }, sshLine(cur("1"), t0, "203.0.113.1"))
+		h.wantTitles("seed", "203.0.113.1")
+	})
 	h := newHarness(t, hopts{opt: Options{GlobalPerMinute: 1}, setup: func(h *harness) {
 		writeIncidents(t, h, incident.MaxIncidents, result.Critical, t0)
 	}})
 	h.runSteps(sshLine(cur("1"), t0, "203.0.113.1"), sshLine(cur("2"), t0, "203.0.113.2"), func() {
 		h.settled()
 		h.clk.add(61 * time.Second)
+		// A closed incident makes room: the next signal is stored.
+		h.d.mu.Lock()
+		defer h.d.mu.Unlock()
+		if _, err := h.store.Close(h.store.List()[0].ID); err != nil {
+			t.Error(err)
+		}
 	}, sshLine(cur("3"), t0, "203.0.113.3"))
 	h.wantTitles("203.0.113.1", "203.0.113.3")
 }

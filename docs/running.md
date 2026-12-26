@@ -603,17 +603,25 @@ apply:
   neither can use the other's, so up to twice the value can be sent per minute;
 - a full queue.
 
+A full queue refuses a notification: the incident stays unnotified and is retried after
+the pacing gap, also for `login_anomaly`, so `watch.notify.queue` should hold at least
+what both windows admit (twice `global_per_minute`).
+
 A notification that hits the limit per incident is dropped and the incident counts as
 notified. One that the global limit holds back stays unnotified: the housekeeping pass
 sends it once its window has a free slot, `login_anomaly` first, then the longest
 waiting first, and a new incident does not take a free slot of that window ahead of
-those waiting. That backlog ends: an incident that is not `login_anomaly` and has been
+those waiting (a signal the full incident store refused cannot wait, so it does take
+one). That backlog ends: an incident that is not `login_anomaly` and has been
 held back for more than one hour when its turn comes is marked as notified without a
 message, and one `notify_dropped` record per pass says how many were given up.
-`login_anomaly` incidents are never given up. What is held back is kept in memory, so a
-restart of the daemon starts that hour over. A dropped or held-back notification is
-audited as `notify_dropped` with the reason, once per reason and minute with a count; a
-held incident is counted once, not on every retry.
+`login_anomaly` incidents are never given up. The hour starts over after a send that was
+accepted and then failed: it counts again from when the limit next holds the incident
+back. What is held back is kept in memory, so a restart of the daemon starts that hour
+over too. After a restart the waiting order is only known after the first housekeeping
+pass, so until then a new incident can take a free slot first. A dropped or held-back
+notification is audited as `notify_dropped` with the reason, once per reason and minute
+with a count; a held incident is counted once, not on every retry.
 
 A notification that fails (a network error, a 5xx, a 429) is not lost: the daemon
 retries an incident that still wants a notification on its housekeeping pass, with

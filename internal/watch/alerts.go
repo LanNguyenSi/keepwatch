@@ -158,9 +158,12 @@ const maxHeld = time.Hour
 
 // heldState is an incident the global limit holds back.
 type heldState struct {
-	since  time.Time // when the limit first held this generation back
-	reopen int       // the generation
-	login  bool      // which window it waits for
+	// since is when the limit first held this generation back. An accepted
+	// send ends the entry, so after one that then failed the time starts over
+	// when the limit holds the incident back again.
+	since  time.Time
+	reopen int  // the generation
+	login  bool // which window it waits for
 }
 
 // isLogin tells which window of the global limit in uses: login_anomaly has
@@ -259,8 +262,9 @@ func (d *Daemon) markNotified(id string, reopenCount int, at time.Time) error {
 // notified: the limit already decided there will be no message for it now.
 // The global limit only holds the send back: the incident stays unnotified
 // and the housekeeping retry sends it when its window has a free slot. While
-// others of the same window wait, a signal does not take a free slot ahead of
-// them. While a daemon notice waits, nothing is handed on and the incident
+// others of the same window wait, the signal of a stored incident does not take
+// a free slot ahead of them; a refused signal does, because it cannot wait and
+// would be lost. While a daemon notice waits, nothing is handed on and the incident
 // stays unnotified too. The job carries the incident's reopen count, so a
 // late result marks only the generation it was built for.
 func (d *Daemon) notifyIncident(in incident.Incident, refused bool) (bool, error) {
@@ -287,7 +291,7 @@ func (d *Daemon) handOn(in incident.Incident, refused, turn bool) (bool, error) 
 		id = ""
 	}
 	login := isLogin(in)
-	if !d.slotFree(login) || (!turn && d.backlog(login)) {
+	if !d.slotFree(login) || (!turn && !refused && d.backlog(login)) {
 		// Audited once per generation, not on every retry of it. A refused
 		// signal is not stored, so there is nothing to hold.
 		if !refused && !d.hold(in) {
@@ -302,6 +306,7 @@ func (d *Daemon) handOn(in incident.Incident, refused, turn bool) (bool, error) 
 	case alert.NotDropped:
 		list := d.window(login)
 		*list = append(*list, now)
+		// The wait is over, also if the send fails later: see heldState.since.
 		delete(d.held, fp)
 		return true, nil
 	case alert.DropGlobal:
@@ -416,10 +421,12 @@ func (d *Daemon) sendNotice(fp string) bool {
 // recorded: a send that failed or was held back, a notice that went first, or
 // a crash before the enqueue. They are taken login_anomaly first, then the
 // longest waiting first: since the global limit first held it back, else
-// since it was first seen. Failed attempts are paced by gap. An incident the
+// since it was first seen (so also after an accepted send that failed, until
+// the limit holds it again). Failed attempts are paced by gap. An incident the
 // global limit has held back for longer than maxHeld is given up, unless it
 // is login_anomaly: it is marked as notified without a message, and one
-// record per pass says how many.
+// record per pass says how many. That time starts over after an accepted send
+// that failed.
 func (d *Daemon) reconcileNotifications() error {
 	for fp := range d.notices {
 		if d.inflight[fp] == 0 {

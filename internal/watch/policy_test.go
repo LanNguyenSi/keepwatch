@@ -23,7 +23,8 @@ import (
 
 // writeIncidents writes an incident file with n open incidents of the given
 // severity, last seen at seen.
-func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen time.Time) {
+// The first notifying of them want a notification and have none.
+func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen time.Time, notifying ...int) {
 	t.Helper()
 	type item map[string]any
 	var items []item
@@ -32,7 +33,7 @@ func writeIncidents(t *testing.T, h *harness, n int, sev result.Severity, seen t
 		items = append(items, item{
 			"id": fp[:16], "fingerprint": fp, "rule_id": "seed", "severity": string(sev), "state": "open",
 			"title": "seed", "summary": "seed", "count": 1, "first_seen": seen, "last_seen": seen,
-			"notify": false, "reopen_count": 0, "notified_at": time.Time{},
+			"notify": len(notifying) > 0 && i < notifying[0], "reopen_count": 0, "notified_at": time.Time{},
 		})
 	}
 	b, err := json.Marshal(map[string]any{"schema_version": incident.SchemaVersion, "incidents": items, "retired_ids": []string{}})

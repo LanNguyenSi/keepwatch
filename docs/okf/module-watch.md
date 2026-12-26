@@ -114,7 +114,7 @@ summary come out of the state file already cleaned and are cleaned again; see
 **Bounded under hostile input.** Whoever can make the host log lines can make
 signals at will, so every audit record about an incident goes through one
 function, `admit`, which writes at most a budget per rule and interval and
-counts the rest into one record (`internal/watch/admission.go:34#"func (d *Daemon) admit"`);
+counts the rest into one record (`internal/watch/admission.go:35#"func (d *Daemon) admit"`);
 the arithmetic that gives the worst growth of the log per minute is in the
 package comment and is not repeated here. The incident store itself is not
 limited by it. A rule's flood therefore cannot use up another rule's budget,
