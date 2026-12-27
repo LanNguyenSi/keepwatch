@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-27T14:46:41Z, the warn items of authorized_keys as a second list in result, state, comparison and posture, and the matching parts of docs/running.md: the claims on cleaning at the boundary, on the comparison by raw keys, on the posture source and on the order of a run were re-read against the code. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-execx.md, module-watch.md, overview-run.md.
+
 - 2026-12-27T13:51:18Z, the capability sentence in docs/install.md, the shared process search in sshdcmdline.go and the three checks in docs/checks.md changed: the claims on placement, on doctor and on the limits of the sshd search were re-read against them. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
 
 - 2026-12-27T13:01:11Z, the redaction rules in redact.go and the Redaction section of docs/running.md changed: the claims on Clean (redact, escape, redact, cut), on where it is applied and on the limits were re-read against the code. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.

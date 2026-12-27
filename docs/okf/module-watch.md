@@ -3,7 +3,7 @@ type: module
 title: watch, the daemon that turns journal lines into incidents
 description: The fixed order of work for one journal line, how one mutex and a request spool make the daemon the only writer, how the cursor gives at-least-once handling, and what the single-instance lock does and does not cover.
 tags: [watch, daemon, journal, incidents, audit]
-timestamp: 2026-12-27T13:01:11Z
+timestamp: 2026-12-27T14:46:41Z
 sources:
   - internal/watch/daemon.go
   - internal/watch/line.go
