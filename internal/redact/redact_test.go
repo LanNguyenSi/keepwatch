@@ -754,6 +754,8 @@ var wholeValues = []struct {
 	{"quoted value behind a name taken as a value", `token: password="correct k3y" x`, "token: [REDACTED] x"},
 	{"single quoted value behind a name taken as a value", `pwd: pwd='a k3y' x`, "pwd: [REDACTED] x"},
 	{"quoted value behind a NAME_KEY taken as a value", `A_KEY=B_KEY="a k3y" x`, "A_KEY=[REDACTED] x"},
+	{"a word that ends in pass is no name", "password=bypass: k3y", "password=[REDACTED] k3y"},
+	{"a word that ends in a flag name is no flag", "--password\x00x-token\x00k3y", `--password\x00[REDACTED]\x00k3y`},
 	{"name behind a brace", "credentials: {password: k3y, user: bob}", "credentials: [REDACTED] [REDACTED] user: bob}"},
 	{"name behind a JSON brace", `"credentials": {"password": "k3y"}`, `"credentials": [REDACTED] [REDACTED]}`},
 	{"chain of names", "token: secret: api_key: k3y x", "token: [REDACTED] [REDACTED] [REDACTED] x"},

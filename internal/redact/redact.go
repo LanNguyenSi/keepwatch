@@ -415,7 +415,7 @@ func replaceValues(rules []valueRule, s string) string {
 				sb.WriteString(s[last:from])
 				sb.WriteString(Replacement)
 			}
-			last = max(last, to)
+			last = to
 			from, to, more = behind(rules, s, from, to)
 		}
 	}
