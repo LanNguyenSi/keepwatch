@@ -768,6 +768,7 @@ var wholeValues = []struct {
 	{"color sequence before a chained flag", "--password\x00\x1b[31m--token\x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
 	{"color sequence before a chained pwd", "pwd: \x1b[31mpwd: k3y x", "pwd: [REDACTED] [REDACTED] x"},
 	{"chained flag behind white space at its end", "--password\x00--token \x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
+	{"NAME-key with a hyphen", "DB-key=k3y x", "DB-key=[REDACTED] x"},
 	{"name behind a brace", "credentials: {password: k3y, user: bob}", "credentials: [REDACTED] [REDACTED] user: bob}"},
 	{"name behind a JSON brace", `"credentials": {"password": "k3y"}`, `"credentials": [REDACTED] [REDACTED]}`},
 	{"chain of names", "token: secret: api_key: k3y x", "token: [REDACTED] [REDACTED] [REDACTED] x"},
