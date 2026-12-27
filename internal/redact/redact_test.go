@@ -685,6 +685,7 @@ var wholeValues = []struct {
 	{"text glued behind a quoted header value", `Authorization: "ab"cd`, `Authorization: [REDACTED]`},
 	{"text glued behind a replacement in a header", "Authorization: [REDACTED]abc", `Authorization: [REDACTED]`},
 	{"text behind a replaced header value", `Authorization: "abc" (retry), x`, `Authorization: [REDACTED] (retry), x`},
+	{"tab behind a replaced header value", `Authorization: "abc"` + "\tretry\nHost: x", `Authorization: [REDACTED]\tretry\nHost: x`},
 
 	// The lines behind a cookie header stay.
 	{"cookie lines", "Cookie: a=b; c=d\nAccept: */*\nHost: x", `Cookie: [REDACTED]\nAccept: */*\nHost: x`},
@@ -705,6 +706,7 @@ var wholeValues = []struct {
 	{"equals sign without a name", "DB_KEY=ab,=cd next", "DB_KEY=[REDACTED] next"},
 	{"name without an equals sign", "password=ab,TAIL", "password=[REDACTED]"},
 	{"value that starts with a comma", "password=,TAIL next", "password=[REDACTED] next"},
+	{"value that starts with a comma at the end", "password=,TAIL", "password=[REDACTED]"},
 	{"empty value", "password=&user=bob", "password=&user=bob"},
 	{"value up to a NUL", "password=a,b\x00c", `password=[REDACTED]\x00c`},
 	{"value up to a tab", "password=a,b\tc", `password=[REDACTED]\tc`},
