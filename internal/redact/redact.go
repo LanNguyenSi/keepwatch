@@ -100,17 +100,49 @@ type rule struct {
 // ends, and ends where the match ends, or where the term group starts when that
 // group took part (what stands behind a replacement is no part of the value);
 // with open set, an unquoted value runs on past the match, see unquotedEnd.
+//
+// A keyword or flag rule also has end and at (see chained): end finds its name
+// or flag at the end of a value, at is re anchored, to match there.
 type valueRule struct {
 	re    *regexp.Regexp
 	intro []int
 	term  int
 	open  bool
+	end   *regexp.Regexp
+	at    *regexp.Regexp
+}
+
+// chained is a valueRule whose name or flag, as end matches it, can itself be
+// the value another name or flag takes ("pwd: pwd: x"): then the value behind
+// it is taken too, see behind.
+func chained(pattern, end string, open bool, term int, intro ...int) valueRule {
+	return valueRule{
+		re:    regexp.MustCompile(pattern),
+		intro: intro,
+		term:  term,
+		open:  open,
+		end:   regexp.MustCompile(end),
+		at:    regexp.MustCompile(`^(?:` + pattern + `)`),
+	}
 }
 
 // A quoted string: backslash escapes count, and a quote that is never closed
 // runs to the end of the text, so a secret is not left because its closing
 // quote is missing.
 const quotedRe = `"(?:[^"\\]|(?s:\\.))*(?:"|\\?$)|'(?:[^'\\]|(?s:\\.))*(?:'|\\?$)`
+
+// The value of a flag behind white space: a run of quoted strings, backslash
+// pairs and characters other than white space and NUL, as a shell joins them
+// ("a b"'c d', or the shell form of an apostrophe inside single quotes), that
+// does not start with "-". A quote that is never closed
+// runs to the end of the text at the start of the value and behind a quoted
+// string or a pair; behind other characters (it's) it is one of them.
+const (
+	closedQuotedRe = `"(?:[^"\\]|(?s:\\.))*"|'(?:[^'\\]|(?s:\\.))*'`
+	openQuotedRe   = `"(?:[^"\\]|(?s:\\.))*\\?$|'(?:[^'\\]|(?s:\\.))*\\?$`
+	joinedRe       = `(?:(?:` + closedQuotedRe + `|\\[^\x00])+(?:` + openQuotedRe + `)?|[^\s\x00])*`
+	spacedValueRe  = `(?:(?:(?:` + quotedRe + `)|\\[^\x00])` + joinedRe + `|[^\s\x00-]` + joinedRe + `)`
+)
 
 // What a keyword rule matches behind "name=" or "name:": a quoted string, the
 // replacement itself (so redacting twice changes nothing), or the first part
@@ -149,10 +181,12 @@ const authScheme = `(?:(?:bearer|basic|digest|token)\s+)?`
 // backslash pairs are part of the value (Digest username="bob", ...), and so
 // are parameters behind a scheme word that stand in quotes of the same kind
 // without a backslash: such a quote follows "name=" and no space follows it.
+// The parameters around them may be unquoted or empty (qop=auth, cnonce="").
 func quotedHeader(q string) rule {
 	char := `(?:[^` + q + `\\\r\n\x00]|\\[^\r\n\x00])`
 	first := `(?:[^` + q + `\\\s\x00]|\\[^\r\n\x00])`
-	param := `[a-z0-9_*-]+=` + q + `[^` + q + `\\\s\x00][^` + q + `\\\r\n\x00]*` + q + `[ \t,]*`
+	param := `[a-z0-9_*-]+=(?:` + q + `(?:[^` + q + `\\\s\x00][^` + q + `\\\r\n\x00]*)?` + q +
+		`|(?:[^` + q + `\\\s\x00,]|\\[^\r\n\x00])*)[ \t,]*`
 	return rule{re: regexp.MustCompile(`(?i)(` + q + `[a-z0-9_-]*authorization` + authSeparator + `)` + authEscapes +
 		`(?:\[REDACTED\](` + q + `|` + lineEnd + `)` +
 		`|[a-z0-9._-]+[ \t]+(?:` + param + `)+` + char + `*` +
@@ -243,30 +277,43 @@ var valueRules = []valueRule{
 	// name ends in a secret word (the word must be followed directly by the
 	// separator): "token_file" and "passwordauthentication" do not qualify
 	// and are left alone.
-	{re: regexp.MustCompile(`(?i)((?:password|passwd|passphrase|secret|(?:secret|auth|signing|encryption|master)[_-]?key|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)["']?\s*[=:]\s*)(` + valueRe + `)?`), intro: []int{1}, open: true},
+	chained(`(?i)((?:`+keywordRe+`)["']?\s*[=:]\s*)(`+valueRe+`)?`,
+		`(?i)(?:`+keywordRe+`)`+nameEndRe, true, 0, 1),
 	// pass and pwd as a name of their own or as the last word of one
 	// (DB_PASS=..., MYSQL_PWD=..., pwd: ...), not as the end of a longer word
 	// ("bypass=1")
-	{re: regexp.MustCompile(`(?i)((?:^|[^a-z0-9]|` + csi + `)(?:pass|pwd)["']?\s*[=:]\s*)(` + valueRe + `)?`), intro: []int{1}, open: true},
+	chained(`(?i)((?:^|[^a-z0-9]|`+csi+`)(?:pass|pwd)["']?\s*[=:]\s*)(`+valueRe+`)?`,
+		`(?i)(?:^|[^a-z0-9]|`+csi+`)(?:pass|pwd)`+nameEndRe, true, 0, 1),
 	// env-style NAME_KEY=value
-	{re: regexp.MustCompile(`(?i)((?:^|[^a-z0-9])[a-z0-9]+[_-]key["']?\s*=\s*)(` + valueRe + `)?`), intro: []int{1}, open: true},
-	// --password hunter2, -token abc: a quoted value with its spaces (and what
-	// is glued to it), or a run of characters that does not start with "-".
-	// Behind a NUL byte, as in a command line read from /proc, the value is
-	// the whole argument, up to the next NUL, and for the password and
-	// passphrase flags it may start with "-". A quote around the flag
-	// ("--token" x) is allowed. A flag starts at the beginning of the text
-	// or after any character that cannot be part of a word (space, NUL, quote,
-	// "=", "(", "[", ",", ...): inside a word such as "prohibit-password" or
-	// "without-password" the "-password" is no flag and the next word is no
-	// value. Only a letter, digit, "_" or "-" in front keeps a match from
-	// starting, so a real flag behind any other separator stays redacted.
-	{re: regexp.MustCompile(`(?i)(^|[^a-z0-9_-]|` + csi + `)(-[a-z0-9-]*)(?:` +
-		`((?:password|passwd|passphrase)["']?[\s\x00]*\x00)[^\x00]+` +
-		`|((?:secret|token|api-?key)["']?[\s\x00]*\x00)[^\x00-][^\x00]*` +
-		`|((?:password|passwd|passphrase|secret|token|api-?key)["']?\s+)(?:\[REDACTED\](\.\.\.$)|(?:` + quotedRe + `)[^\s\x00]*|[^\s\x00-][^\s\x00]*))`),
-		intro: []int{3, 4, 5}, term: 6},
+	chained(`(?i)((?:^|[^a-z0-9])[a-z0-9]+[_-]key["']?\s*=\s*)(`+valueRe+`)?`,
+		`(?i)(?:^|[^a-z0-9])[a-z0-9]+[_-]key`+nameEndRe, true, 0, 1),
+	// --password hunter2, -token abc: a quoted value with its spaces and what
+	// is joined to it (spacedValueRe), not starting with "-". Behind a NUL
+	// byte, as in a command line read from /proc, the value is the whole
+	// argument, up to the next NUL, and for the password and passphrase flags
+	// it may start with "-". A quote around the flag ("--token" x) is allowed.
+	// A flag starts at the beginning of the text or after any character that
+	// cannot be part of a word (space, NUL, quote, "=", "(", "[", ",", ...):
+	// inside a word such as "prohibit-password" or "without-password" the
+	// "-password" is no flag and the next word is no value. Only a letter,
+	// digit, "_" or "-" in front keeps a match from starting, so a real flag
+	// behind any other separator stays redacted. The replacement alone is the
+	// value before what the second pass of Clean can find behind one.
+	chained(`(?i)(^|[^a-z0-9_-]|`+csi+`)(-[a-z0-9-]*)(?:`+
+		`((?:password|passwd|passphrase)["']?[\s\x00]*\x00)[^\x00]+`+
+		`|((?:secret|token|api-?key)["']?[\s\x00]*\x00)[^\x00-][^\x00]*`+
+		`|((?:password|passwd|passphrase|secret|token|api-?key)["']?\s+)(?:\[REDACTED\](\\t|`+lineEnd+`)|`+spacedValueRe+`))`,
+		`(?i)(?:^|[^a-z0-9_-]|`+csi+`)-[a-z0-9-]*(?:password|passwd|passphrase|secret|token|api-?key)["']?$`,
+		false, 6, 3, 4, 5),
 }
+
+// nameEndRe is what may stand behind a name at the end of a value: nothing, the
+// separator, or the separator and the start of a quoted value that the unquoted
+// value around it ended in (token: password="two words").
+const nameEndRe = `["']?(?:[=:](?:["'][^"']*)?)?$`
+
+// keywordRe lists the words a name ends in when its value is a secret.
+const keywordRe = `password|passwd|passphrase|secret|(?:secret|auth|signing|encryption|master)[_-]?key|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?`
 
 // Redactor removes secrets from text. The zero value is not usable; use New
 // or Default. A Redactor is immutable and safe for concurrent use.
@@ -316,26 +363,36 @@ func (r *Redactor) Redact(s string) string {
 	return s
 }
 
+// A value is a part of the text that a value rule replaces; an open one can run
+// on to unquotedEnd.
+type value struct {
+	from, to int
+	open     bool
+}
+
+// values appends the values of the match m of r, which was made at offset at of
+// the text.
+func (r valueRule) values(out []value, m []int, at int) []value {
+	to := m[1]
+	if r.term > 0 && m[2*r.term] >= 0 {
+		to = m[2*r.term]
+	}
+	for _, g := range r.intro {
+		if from := m[2*g+1]; from >= 0 {
+			out = append(out, value{at + from, at + to, r.open})
+		}
+	}
+	return out
+}
+
 // replaceValues replaces the values that the rules find with Replacement. A
 // keyword inside a value can begin a value that runs further than the value
 // around it, so every value found extends the replaced text.
 func replaceValues(rules []valueRule, s string) string {
-	type value struct {
-		from, to int
-		open     bool
-	}
 	var values []value
 	for _, r := range rules {
 		for _, m := range r.re.FindAllStringSubmatchIndex(s, -1) {
-			to := m[1]
-			if r.term > 0 && m[2*r.term] >= 0 {
-				to = m[2*r.term]
-			}
-			for _, g := range r.intro {
-				if from := m[2*g+1]; from >= 0 {
-					values = append(values, value{from, to, r.open})
-				}
-			}
+			values = r.values(values, m, 0)
 		}
 	}
 	slices.SortFunc(values, func(a, b value) int { return cmp.Compare(a.from, b.from) })
@@ -343,22 +400,55 @@ func replaceValues(rules []valueRule, s string) string {
 	last := 0 // the end of the text replaced so far
 	for _, v := range values {
 		from, to := v.from, v.to
-		// Inside a replaced value an unquoted value ends where that one ends:
-		// it is not scanned again, which keeps the time linear.
-		if v.open && from >= last && !matchedWhole(s[from:]) {
-			to = unquotedEnd(s, from)
+		// An open value that begins inside the replaced text and reaches its
+		// end goes on from there; one that ends inside is not scanned again,
+		// which keeps the time linear.
+		if v.open && to >= last && !matchedWhole(s[from:]) {
+			to = unquotedEnd(s, max(from, last), from)
 		}
 		if to <= last || to == from {
 			continue
 		}
-		if from >= last {
-			sb.WriteString(s[last:from])
-			sb.WriteString(Replacement)
+		// What is taken can ask for the value behind it, and that one again.
+		for more := true; more; {
+			if from >= last {
+				sb.WriteString(s[last:from])
+				sb.WriteString(Replacement)
+			}
+			last = max(last, to)
+			from, to, more = behind(rules, s, from, to)
 		}
-		last = to
 	}
 	sb.WriteString(s[last:])
 	return sb.String()
+}
+
+// behind looks for a name or a flag at the end of the value s[from:to] and
+// returns the value it has behind it, if there is one that ends further into s.
+func behind(rules []valueRule, s string, from, to int) (int, int, bool) {
+	for _, r := range rules {
+		if r.end == nil {
+			continue
+		}
+		e := r.end.FindStringIndex(s[from:to])
+		if e == nil {
+			continue
+		}
+		at := from + e[0]
+		m := r.at.FindStringSubmatchIndex(s[at:])
+		if m == nil {
+			continue
+		}
+		for _, v := range r.values(nil, m, at) {
+			if v.open && !matchedWhole(s[v.from:]) {
+				v.to = unquotedEnd(s, v.from, v.from)
+			}
+			if v.to > to {
+				return v.from, v.to, true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 // matchedWhole reports whether a value is one that valueRe matches to its end:
@@ -367,17 +457,24 @@ func matchedWhole(v string) bool {
 	return strings.HasPrefix(v, `"`) || strings.HasPrefix(v, "'") || strings.HasPrefix(v, Replacement)
 }
 
-// unquotedEnd returns where the unquoted value that begins at i ends: at white
-// space, a NUL byte or the end of s, and at a ",", ";" or "&" that a further
-// "name=" follows ("token=abc&x=1"). Such a character without one is part of
-// the value, as a quote is.
-func unquotedEnd(s string, i int) int {
+// unquotedEnd returns where the unquoted value that begins at from ends,
+// looking from i on: at white space, a NUL byte or the end of s, at a ",", ";"
+// or "&" that a further "name=" follows ("token=abc&x=1"), and, behind at least
+// one byte of the value, at a "," that a quoted name and a colon follow
+// (compact JSON). Such a character without one is part of the value, as a quote
+// is.
+func unquotedEnd(s string, i, from int) int {
 	for j := i; j < len(s); j++ {
 		switch s[j] {
 		case ' ', '\t', '\n', '\f', '\r', 0:
 			return j
-		case ',', ';', '&':
-			if nameFollows(s[j+1:], j == i) {
+		case ',':
+			if j > from && quotedNameFollows(s[j+1:]) {
+				return j
+			}
+			fallthrough
+		case ';', '&':
+			if nameFollows(s[j+1:], j == from) {
 				return j
 			}
 		}
@@ -389,14 +486,29 @@ func unquotedEnd(s string, i int) int {
 // value would be empty: then a name that runs into the "..." of a cut of Clean
 // counts too, or the next Clean would take the cut name for a value.
 func nameFollows(s string, atStart bool) bool {
-	n := 0
-	for n < len(s) && isNameByte(s[n]) {
-		n++
-	}
+	n := nameLen(s)
 	if n > 0 && n < len(s) && s[n] == '=' {
 		return true
 	}
 	return atStart && n == len(s) && strings.HasSuffix(s, "...")
+}
+
+// quotedNameFollows reports whether s starts with "\"name\":".
+func quotedNameFollows(s string) bool {
+	if !strings.HasPrefix(s, `"`) {
+		return false
+	}
+	n := 1 + nameLen(s[1:])
+	return n > 1 && strings.HasPrefix(s[n:], `":`)
+}
+
+// nameLen returns the number of bytes of s that can belong to a name.
+func nameLen(s string) int {
+	n := 0
+	for n < len(s) && isNameByte(s[n]) {
+		n++
+	}
+	return n
 }
 
 func isNameByte(c byte) bool {

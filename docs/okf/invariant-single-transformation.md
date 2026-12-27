@@ -64,7 +64,7 @@ pattern is case sensitive.
 
 The single transformation is `redact.Redactor.Clean`: redact, then escape,
 then redact again over the escaped text, then cut to `MaxFieldRunes`
-(`internal/redact/redact.go:483-484#"func (r *Redactor) Clean"`).
+(`internal/redact/redact.go:596#"func (r *Redactor) Clean"`).
 Its order is itself an invariant, documented above the package
 (`internal/redact/redact.go:13#"The order matters"`), and the escaping
 step is specified in `docs/running.md` under "Output safety"; this bundle

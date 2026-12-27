@@ -751,16 +751,25 @@ one block when it is matched:
   and `bypass` are left alone). A quoted value may hold escaped quotes
   (`"a\"b"`) and a quote that is never closed runs to the end of the text. An
   unquoted value runs to white space or a NUL byte; `,`, `;` and `&` end it only
-  before a further `name=` (`token=abc&x=1` keeps `x=1`), so a comma, a quote or
+  before a further `name=` (`token=abc&x=1` keeps `x=1`), and a comma also
+  before a quoted name and a colon, as in compact JSON
+  (`{"token":null,"user":"bob"}` keeps `user`), so otherwise a comma, a quote or
   an ampersand in a password is taken with it;
-- `--password value` style flags: a quoted value is taken with its spaces, and
-  with what is glued behind it. A NUL byte, as in a command line read from
+- a name or a flag that is taken as a value asks for the value behind it, which
+  is then taken too (`pwd: pwd: secret`, `{password: secret`,
+  `--password`, `--passphrase` and `secret` separated by NUL bytes);
+- `--password value` style flags: a quoted value is taken with its spaces.
+  Quoted strings, backslash pairs and other characters that are joined without
+  white space are one value, as a shell reads them (`'it'\''s x'`, `"a b""c d"`);
+  a quote that is never closed runs to the end of the text at the start of the
+  value and behind a quoted string or a pair, not behind plain characters. A NUL byte, as in a command line read from
   `/proc`, may separate the flag from its value; the value is then the whole
   argument, up to the next NUL, and for `--password`, `--passwd` and
   `--passphrase` it may start with `-`. A flag counts only at the start or after
   a separator, so a word such as `prohibit-password` or `x-token` is not a flag;
 - `Authorization:` headers with any scheme word (`Basic`, `ApiKey`,
-  `Negotiate`, `Digest` with its parameters, ...): a quoted value, or else the
+  `Negotiate`, `Digest` with its quoted, unquoted and empty parameters, ...): a
+  quoted value, or else the
   rest of the line. A header given as a quoted argument
   (`-H "Authorization: ..."`) ends at the closing quote of the argument.
   `Cookie:` and `Set-Cookie:` values: the rest of the line. The lines behind a
@@ -781,8 +790,11 @@ one block when it is matched:
 
 Left in clear on purpose: the second word of `name: two words`, a flag value
 that starts with `-` behind a space (`--password -x`), or behind a NUL byte for
-a flag other than the three above, and text glued behind the closing quote of a
-quoted keyword value (`password="ab"cd`). The other shapes left out on purpose
+a flag other than the three above, text glued behind the closing quote of a
+quoted keyword value (`password="ab"cd`), what follows a comma and a quoted name
+and colon (`password=a,"b":secret`), and the value of a name that is itself
+taken as a value when a NUL byte stands between the two
+(`pwd: password=` NUL `secret`). The other shapes left out on purpose
 are listed in `docs/okf/limit-known-limits.md`.
 
 Redaction is best effort: it knows the shapes above and cannot know a secret that
@@ -797,6 +809,12 @@ redact:
     - 'corp-[0-9]{4}'          # the whole match is replaced
     - 'session=([a-z0-9]+)'    # a capturing group: only the group is replaced
 ```
+
+Patterns see the text after the built-in rules have run. A longer built-in
+value can take away the context a pattern needs: in `password=a,session: xyz`
+the built-in value is `a,session:`, so the pattern `session: (\w+)` no longer
+matches and `xyz` is shown. Write a pattern so that it matches the secret by its
+own shape where it can.
 
 Patterns use RE2 syntax (no backtracking, no lookahead). They are compiled when
 the configuration is loaded: at most 32 patterns of at most 256 bytes, none may

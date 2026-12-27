@@ -105,7 +105,7 @@ adjacent ones stop short.
   each would cost false positives in text that is no secret:
   - a token with a short or common prefix (AWS key id, `sk-`, ntfy `tk_`,
     Google, Stripe, JWT) glued to a letter, digit or underscore in front of it
-    (the start rule is `internal/redact/redact.go:174#"const tokenStart"`; GitHub,
+    (the start rule is `internal/redact/redact.go:208#"const tokenStart"`; GitHub,
     GitLab and Slack tokens, and the scheme of a URL, are found after any
     character, and every built-in shape is found behind a CSI (color) sequence;
     other escape sequences are not recognised: `ESC ( B`, `ESC c`, the 8-bit CSI
@@ -119,12 +119,11 @@ adjacent ones stop short.
     not looked for; the `user:password` form can also redact ordinary text such
     as `https://example.com mailto:admin@example.com`, which is accepted and
     pinned in the tests (the URL rule is
-    `internal/redact/redact.go:187#"scheme://user:password@host and scheme://token@host"`);
+    `internal/redact/redact.go:221#"scheme://user:password@host and scheme://token@host"`);
   - the keyword rules for `pass`, `pwd`, `NAME_KEY` and flags take the
     character in front of the keyword into their match, so a second value that
     starts right where a quoted first one ended (`pass="A"pass="B"`,
-    `DB_KEY="A"DB_KEY="B"`, `--password "A"--password "B"`, where the quoted
-    flag value takes the glued text with it) is not found, and
+    `DB_KEY="A"DB_KEY="B"`) is not found, and
     neither is `pass`, `pwd` or a flag behind U+017F or U+212A, letters that fold
     to `s` and `k` (the rules for `Authorization`, `Cookie` and `bearer` use a
     zero-width boundary and do find these); pinned by
@@ -132,16 +131,24 @@ adjacent ones stop short.
   - an unquoted value of a name ends at white space, so `name: two words`
     keeps the second word, and text glued behind the closing quote of a quoted
     keyword value (`password="ab"cd`) stays;
+  - a comma followed by a quoted name and a colon ends an unquoted value
+    (compact JSON), so `password=a,"b":secret` keeps the rest; what is glued
+    behind a quoted value stays also when a name inside the quotes would have
+    reached it;
   - a flag value that starts with `-` behind a space (`--password -x`), or
     behind a NUL byte for a flag other than `--password`, `--passwd` and
     `--passphrase`;
   - in a header given as a quoted argument, a quote of the same kind without a
     backslash ends the argument, unless it opens a parameter (`name="..."`)
     behind a scheme word;
-  - a keyword or a flag that a rule takes as the value of the one before it is
-    not looked at again by that rule: `pwd: pwd: secret` keeps the last word
-    (the values of different rules are matched together, see
-    `internal/redact/redact.go:228#"var valueRules"`);
+  - a name or a flag that is taken as a value asks for the value behind it
+    (the values of the rules are matched together and followed on, see
+    `internal/redact/redact.go:262#"var valueRules"`); where only a NUL byte
+    stands between the two (`pwd: password=` NUL `secret`), the second name is
+    replaced and the value behind it is shown;
+  - `redact.patterns` see the text after the built-in rules, so a longer
+    built-in value can take away the context a pattern needs
+    (`session: (\w+)` in `password=a,session: xyz`);
   - an `Authorization` or `Cookie` header with no value on its line takes text
     of the following lines with it (more is redacted, not less);
   - a secret with no shape of its own, as before.
