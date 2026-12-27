@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
@@ -39,7 +40,8 @@ var dockerPidFiles = []string{"/run/docker.pid", "/var/run/docker.pid"}
 //
 //	the daemon configuration   /etc/docker/daemon.json, or the file named by
 //	                           --config-file on a running daemon (each daemon
-//	                           found names its own, or the default)
+//	                           found names its own, or the default); the default
+//	                           too when a daemon could not be examined
 //	the running daemons        the command line /proc/<pid>/cmdline of the
 //	                           pid from /run/docker.pid or
 //	                           /var/run/docker.pid and of every other dockerd
@@ -71,12 +73,12 @@ var dockerPidFiles = []string{"/run/docker.pid", "/var/run/docker.pid"}
 // namespace, the network namespace and the root directory of process 1 (see
 // onHost), so that a dockerd inside a container is not taken for one of the
 // host. A candidate whose owner, program, namespaces or command line cannot be
-// read is error; one that is gone by now is left out. The process of the pid
+// read is error; one that is gone by now, or exiting (ESRCH), is left out. The process of the pid
 // file is not examined a second time. "docker ps" runs before the search, so a
 // daemon that socket activation starts for it is found. When "docker ps"
-// answers and no daemon was found (podman, a remote context, a daemon in
-// another namespace or root directory, such as the snap), the pass says so in
-// a note.
+// answers or a pid file exists and no daemon was found (podman, a remote
+// context, a stale pid file, a daemon in another namespace or root directory,
+// such as the snap), the pass says so in a note.
 //
 // The detail names whether TLS is on ("tls" or "tlsverify" in the file, or the
 // flags): a TCP listener with client verification is still a finding, only a
@@ -135,10 +137,13 @@ func (dockerProbe) Run(ctx context.Context, env *Env) Outcome {
 	installed := d.containers(ctx)
 	// The running daemons before the configuration: each may name its own
 	// config file.
+	before := len(d.causes)
 	d.readProcesses(d.readPidFile())
+	// A cause from the search means that a daemon was not examined.
+	unexamined := len(d.causes) > before
 	var cfg []tcpHost
 	cfgSeen := false
-	for _, f := range d.configFiles() {
+	for _, f := range d.configFiles(unexamined) {
 		hosts, seen := d.readConfig(f)
 		cfg = append(cfg, hosts...)
 		cfgSeen = cfgSeen || seen
@@ -152,7 +157,7 @@ func (dockerProbe) Run(ctx context.Context, env *Env) Outcome {
 	if !installed && !cfgSeen && !d.pidSeen && len(d.causes) == 0 {
 		return Outcome{Status: result.Skipped, Summary: `program "docker" is not installed and the daemon left no configuration, check skipped`}
 	}
-	if d.haveDocker && !daemonRunning {
+	if (d.haveDocker || d.pidSeen) && !daemonRunning {
 		d.notes = append(d.notes, "no dockerd process of the host was found, so no daemon command line was examined")
 	}
 
@@ -192,8 +197,9 @@ type dockerd struct {
 }
 
 // configFiles lists the configuration files to read, each once: those of the
-// running daemons, or the default when none was found.
-func (d *dockerRun) configFiles() []string {
+// running daemons, and the default when none was found or when a daemon was
+// not examined (it may use the default).
+func (d *dockerRun) configFiles(unexamined bool) []string {
 	var files []string
 	for _, dm := range d.daemons {
 		f := dm.configFile
@@ -204,8 +210,8 @@ func (d *dockerRun) configFiles() []string {
 			files = append(files, f)
 		}
 	}
-	if len(files) == 0 {
-		return []string{dockerDaemonJSON}
+	if (unexamined || len(d.daemons) == 0) && !slices.Contains(files, dockerDaemonJSON) {
+		files = append(files, dockerDaemonJSON)
 	}
 	return files
 }
@@ -380,7 +386,7 @@ func (d *dockerRun) readProcesses(skip string) {
 		}
 		args, err := d.hostDaemonArgs(proc)
 		switch {
-		case errors.Is(err, fs.ErrNotExist): // gone by now
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ESRCH): // gone or exiting
 		case err != nil:
 			d.causes = append(d.causes, fmt.Sprintf("cannot examine the dockerd process %s: %s", path.Base(proc), err.Error()))
 		case args != nil:

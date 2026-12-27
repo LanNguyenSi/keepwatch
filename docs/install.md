@@ -281,7 +281,9 @@ left out on purpose: a check added later that needs one more capability, a file 
 `/proc/sys` or one more system call would otherwise fail only under systemd.
 A bounding set must keep `CAP_SYS_PTRACE`: without it the `ssh` checks do not see the
 [command line of the running listener](checks.md#the-command-line-of-the-running-sshd)
-and pass where they should fail.
+and pass where they should fail, and
+[`docker_exposure`](checks.md) is an `error` on a host with a `dockerd` that no
+pid file names.
 `systemd-analyze security keepwatch-check.service` scores the unit 5.3 (MEDIUM) on
 Ubuntu 22.04 and 24.04.
 

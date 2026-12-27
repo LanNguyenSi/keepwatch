@@ -165,7 +165,9 @@ a list of a security suite (only a note; for example a mirror that carries the
 fixes in another suite, or a repository without `InRelease`) the age of the
 security lists is not judged. Limit: a security suite that publishes nothing for
 longer than the limit (an end of life release) warns although the host is
-current; raise the limit or add an exception for `apt-security-lists`.
+current; raise `max_security_list_age_hours` (at most 8760) or switch the check
+off with `enabled: false` (which also stops the check for pending updates). An
+exception does not help, it never changes a `warn`.
 Packages that apt does not upgrade (held with `apt-mark hold`, or blocked by a
 dependency that cannot be met; apt names them under "kept back") are counted
 in the summary and looked up the same way: a held package with a newer security
@@ -197,11 +199,13 @@ file or a second one is examined too, and each one's `--config-file` (or
 program named `dockerd`, and that have the pid namespace, the network namespace
 and the root directory of process 1, so a dockerd inside a container does not
 count. Such a process whose owner, program, namespaces or command line cannot be
-read makes the result `error` (keepwatch run without root). `docker ps` runs
+read makes the result `error` (keepwatch run without root); one that is exiting
+is left out. When a daemon could not be examined, `daemon.json` is read as well,
+whatever `--config-file` the others name. `docker ps` runs
 before the search, so a daemon that socket activation starts for it is found.
-When `docker ps` answers and no daemon was found (podman with `podman-docker`, a
-remote context, rootless Docker, the snap, which has its own root directory) the
-pass says that no daemon command line was examined. A running dockerd without
+When `docker ps` answers or a pid file exists and no daemon was found (podman
+with `podman-docker`, a remote context, rootless Docker, a stale pid file, the
+snap, which has its own root directory) the pass says that no daemon command line was examined. A running dockerd without
 the `docker` program is an `error` too (the containers cannot be examined). At most 500 running containers are examined. Without the `docker`
 program it is skipped, unless a daemon configuration exists. Limit: an
 exception matches the container name, so it also covers any new reason the same

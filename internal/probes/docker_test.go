@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
@@ -179,7 +180,9 @@ func TestDockerNotInstalled(t *testing.T) {
 	})
 	t.Run("a stale pid file and no docker command is not an error", func(t *testing.T) {
 		fsys := probestest.FakeFS{Files: map[string]string{"/run/docker.pid": "4242"}}
-		wantStatus(t, exec(dockerProbe(t), missing, fsys), result.Pass)
+		o := exec(dockerProbe(t), missing, fsys)
+		wantStatus(t, o, result.Pass)
+		wantSummary(t, o, "no daemon command line was examined")
 	})
 }
 
@@ -297,6 +300,13 @@ func TestDockerCommandLine(t *testing.T) {
 			if !eq(subjects(o), []string{"daemon.json tcp://203.0.113.1:2"}) {
 				t.Fatalf("subjects %v", subjects(o))
 			}
+		}
+		// a "docker ps" that fails says nothing about the daemons
+		failing := newRunner().AddResult(dockerPs, inline("", 2))
+		own := dockerHost(`{"hosts": ["tcp://198.51.100.1:1"]}`, cmd("--config-file", "/etc/alt.json"))
+		own.Files["/etc/alt.json"] = `{}`
+		if o := exec(dockerProbe(t), failing, own); o.Status != result.Error || len(o.Evidence) != 0 {
+			t.Fatalf("daemon.json was read: %s %+v", o.Status, o.Evidence)
 		}
 		fsys := dockerHost(`{"hosts": ["tcp://198.51.100.1:1"]}`, cmd("--config-file", "/etc/none.json"))
 		wantStatus(t, exec(dockerProbe(t), none, fsys), result.Pass)
@@ -846,6 +856,31 @@ func TestDockerProcessSearch(t *testing.T) {
 			h.Files["/run/docker.pid"] = "500"
 			h.Errs["/proc/500/exe"] = denied
 		}, result.Fail, "1 docker exposure finding(s)"},
+		{"the same host in daemon.json and on the command line", func(h *probestest.FakeFS) {
+			h.Files["/etc/docker/daemon.json"] = `{"hosts": ["tcp://0.0.0.0:2375"]}`
+		}, result.Fail, "2 docker exposure finding(s): daemon.json tcp://0.0.0.0:2375, dockerd tcp://0.0.0.0:2375"},
+		{"daemon.json is read beside a candidate that cannot be examined", func(h *probestest.FakeFS) {
+			dockerProc(h, "500", "--config-file=/etc/second.json")
+			dockerProc(h, "501")
+			h.Errs["/proc/501/exe"] = denied
+			h.Files["/etc/docker/daemon.json"] = `{"hosts": ["tcp://198.51.100.1:1"]}`
+		}, result.Error, "also found: daemon.json tcp://198.51.100.1:1"},
+		{"daemon.json is read beside a pid file daemon that cannot be examined", func(h *probestest.FakeFS) {
+			dockerProc(h, "500", "--config-file=/etc/second.json")
+			dockerProc(h, "4242")
+			h.Files["/run/docker.pid"] = "4242"
+			h.Errs["/proc/4242/cmdline"] = denied
+			h.Files["/etc/docker/daemon.json"] = `{"hosts": ["tcp://198.51.100.1:1"]}`
+		}, result.Error, "also found: daemon.json tcp://198.51.100.1:1"},
+		{"exiting when its program is read", func(h *probestest.FakeFS) {
+			h.Errs["/proc/500/exe"] = &fs.PathError{Op: "readlink", Path: "/proc/500/exe", Err: syscall.ESRCH}
+		}, result.Pass, noDaemon},
+		{"exiting when its command line is read", func(h *probestest.FakeFS) {
+			h.Errs["/proc/500/cmdline"] = &fs.PathError{Op: "read", Path: "/proc/500/cmdline", Err: syscall.ESRCH}
+		}, result.Pass, noDaemon},
+		{"reading its program is not permitted", func(h *probestest.FakeFS) {
+			h.Errs["/proc/500/exe"] = &fs.PathError{Op: "readlink", Path: "/proc/500/exe", Err: syscall.EPERM}
+		}, result.Error, "cannot examine the dockerd process 500"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

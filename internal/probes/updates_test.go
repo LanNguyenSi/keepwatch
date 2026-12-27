@@ -193,7 +193,7 @@ func TestSecurityUpdatesListAge(t *testing.T) {
 		{"custom security limit", map[string]any{"max_security_list_age_hours": 24}, suites(map[string]time.Duration{"x": time.Hour, "x-security": 25 * time.Hour}), current, result.Warn, "25 hours old", secOnly},
 		{"no security suite", nil, suites(map[string]time.Duration{"x": time.Hour}), current, result.Pass, "no InRelease file of a security suite", nil},
 		{"both rules", nil, suites(map[string]time.Duration{"x": 500 * time.Hour, "x-security": 500 * time.Hour}), current, result.Warn, "security suites are 20 days old", []string{"apt-lists", "apt-security-lists"}},
-		{"old security lists do not hide a pending update", nil, suites(map[string]time.Duration{"x": time.Hour, "x-security": 500 * time.Hour}), pending, result.Fail, "stale", nil},
+		{"old security lists do not hide a pending update", nil, suites(map[string]time.Duration{"x": time.Hour, "x-security": 500 * time.Hour}), pending, result.Fail, "those of the security suites are 20 days old", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -523,6 +523,9 @@ func TestSecurityUpdatesSupersededSecurityFix(t *testing.T) {
 		wantStatus(t, o, result.Fail)
 		if len(o.Warnings) != 2 || o.Warnings[0].Subject != "apt-lists" || o.Warnings[1].Subject != "apt-security-lists" {
 			t.Fatalf("warnings %+v", o.Warnings)
+		}
+		if d := o.Warnings[1].Detail; !strings.Contains(d, "limit is 336 hours") {
+			t.Fatalf("detail %q", d)
 		}
 		o = execAt(updatesProbe(t, nil), policyRunner(sim, policyText("pkg-a", "3.0@noble-updates", "2.0@noble-security", "*1.0@dpkg")), lists(time.Hour), t0)
 		if len(o.Warnings) != 0 {
