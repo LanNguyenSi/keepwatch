@@ -769,13 +769,17 @@ var cutTails = []string{
 func TestCleanIsAFixedPointAtEveryCut(t *testing.T) {
 	r := Default()
 	for _, tail := range cutTails {
-		for n := MaxFieldRunes - len(tail) - 2*len(Replacement); n <= MaxFieldRunes; n++ {
-			in := strings.Repeat("a", n) + " " + tail
-			once := r.Clean(in)
-			if twice := r.Clean(once); twice != once {
-				t.Fatalf("%q behind %d characters:\nonce  %q\ntwice %q", tail, n, once[n:], twice[n:])
+		t.Run(tail, func(t *testing.T) {
+			t.Parallel()
+			// Every place the cut can fall in what Clean shows of the tail.
+			shown := utf8.RuneCountInString(r.Clean(" " + tail))
+			for n := MaxFieldRunes - shown - 1; n <= MaxFieldRunes; n++ {
+				once := r.Clean(strings.Repeat("a", n) + " " + tail)
+				if twice := r.Clean(once); twice != once {
+					t.Fatalf("behind %d characters:\nonce  %q\ntwice %q", n, once[n:], twice[n:])
+				}
 			}
-		}
+		})
 	}
 }
 
