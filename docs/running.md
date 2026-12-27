@@ -749,13 +749,32 @@ one block when it is matched:
   `pwd` or ends in them after a separator (`DB_PASS=`, `MYSQL_PWD=`), and
   `NAME_KEY=value` environment style (`token_file`, `passwordauthentication`
   and `bypass` are left alone). A quoted value may hold escaped quotes
-  (`"a\"b"`) and a quote that is never closed runs to the end of the text;
-- `--password value` style flags (also when a NUL byte, as in a command line
-  read from `/proc`, separates the flag from its value; a flag counts only at the
-  start or after a separator, so a word such as `prohibit-password` or
-  `x-token` is not a flag), `Authorization: ...`
-  values, `Cookie:` and `Set-Cookie:` values (the rest of the line), bearer
-  tokens;
+  (`"a\"b"`) and a quote that is never closed runs to the end of the text. An
+  unquoted value runs to white space or a NUL byte; `,`, `;` and `&` end it only
+  before a further `name=` (`token=abc&x=1` keeps `x=1`), and a comma also
+  before a quoted name and a colon, as in compact JSON
+  (`{"token":null,"user":"bob"}` keeps `user`), so otherwise a comma, a quote or
+  an ampersand in a password is taken with it;
+- a name or a flag that is taken as a value asks for the value behind it, which
+  is then taken too (`pwd: pwd: secret`, `{password: secret`,
+  `--password`, `--passphrase` and `secret` separated by NUL bytes);
+- `--password value` style flags: a quoted value is taken with its spaces.
+  Quoted strings, backslash pairs and other characters that are joined without
+  white space are one value, as a shell reads them (`'it'\''s x'`, `"a b""c d"`);
+  a quote that is never closed runs to the end of the text at the start of the
+  value and behind a quoted string or a pair, not behind plain characters. A NUL byte, as in a command line read from
+  `/proc`, may separate the flag from its value; the value is then the whole
+  argument, up to the next NUL, and for `--password`, `--passwd` and
+  `--passphrase` it may start with `-`. A flag counts only at the start or after
+  a separator, so a word such as `prohibit-password` or `x-token` is not a flag;
+- `Authorization:` headers with any scheme word (`Basic`, `ApiKey`,
+  `Negotiate`, `Digest` with its quoted, unquoted and empty parameters, ...): a
+  quoted value, or else the
+  rest of the line. A header given as a quoted argument
+  (`-H "Authorization: ..."`) ends at the closing quote of the argument.
+  `Cookie:` and `Set-Cookie:` values: the rest of the line. The lines behind a
+  header stay;
+- bearer tokens;
 - URLs with credentials (`scheme://user:password@host`, `scheme://token@host`);
   the credentials end at the last `@` before the host, so a password with an `@`
   in it is covered, also when host text and a space or tab, or a comma and then
@@ -767,8 +786,24 @@ one block when it is matched:
   (`tk_`), Slack tokens, Google API keys, Stripe keys and JSON web tokens.
   GitHub, GitLab and Slack tokens are found glued to the text in front of them
   (`aghp_...`); every built-in shape, the keyword rules above included, is
-  found behind a terminal color (CSI) sequence. Which
-  shapes are left out on purpose is listed in `docs/okf/limit-known-limits.md`.
+  found behind a terminal color (CSI) sequence.
+
+Left in clear on purpose: the second word of `name: two words`, a flag value
+that starts with `-` behind a space (`--password -x`), or behind a NUL byte for
+a flag other than the three above, text glued behind the closing quote of a
+quoted keyword value (`password="ab"cd`), what follows a comma and a quoted name
+and colon (`password=a,"b":secret`), and the value of a name that is itself
+taken as a value when a NUL byte stands between the two
+(`pwd: password=` NUL `secret`). So is the value of a flag in an exec-form
+array (`["mysql","--password","secret"]`), and, in a header given as a quoted
+argument with unescaped quotes of the same kind inside, what follows a
+parameter that is not parted by `,` or white space
+(`username="bob";response="secret"`), whose name holds another character
+(`app.id="q"`), whose quoted value starts with white space or whose `=` has
+white space around it. More is redacted than the secret where a secret name has
+no value: it takes the next word, through further empty names
+(`PASSWORD= TOKEN= USER=bob` loses `USER=bob`). The other shapes left out on
+purpose are listed in `docs/okf/limit-known-limits.md`.
 
 Redaction is best effort: it knows the shapes above and cannot know a secret that
 has none. The probes keep secrets out of evidence in the first place (they print
@@ -782,6 +817,12 @@ redact:
     - 'corp-[0-9]{4}'          # the whole match is replaced
     - 'session=([a-z0-9]+)'    # a capturing group: only the group is replaced
 ```
+
+Patterns see the text after the built-in rules have run. A longer built-in
+value can take away the context a pattern needs: in `password=a,session: xyz`
+the built-in value is `a,session:`, so the pattern `session: (\w+)` no longer
+matches and `xyz` is shown. Write a pattern so that it matches the secret by its
+own shape where it can.
 
 Patterns use RE2 syntax (no backtracking, no lookahead). They are compiled when
 the configuration is loaded: at most 32 patterns of at most 256 bytes, none may

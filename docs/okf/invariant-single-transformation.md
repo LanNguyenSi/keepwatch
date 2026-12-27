@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-12-26T08:37:59Z
+timestamp: 2026-12-27T13:01:11Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
@@ -64,7 +64,7 @@ pattern is case sensitive.
 
 The single transformation is `redact.Redactor.Clean`: redact, then escape,
 then redact again over the escaped text, then cut to `MaxFieldRunes`
-(`internal/redact/redact.go:305-306#"func (r *Redactor) Clean"`).
+(`internal/redact/redact.go:621#"func (r *Redactor) Clean"`).
 Its order is itself an invariant, documented above the package
 (`internal/redact/redact.go:13#"The order matters"`), and the escaping
 step is specified in `docs/running.md` under "Output safety"; this bundle

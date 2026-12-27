@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Security
+
+- Redaction now takes the whole value behind a name, a flag or an `Authorization` header. An `Authorization` header with any scheme word (`ApiKey`, `Negotiate`, `NTLM`, `AWS4-HMAC-SHA256`, `Digest` with quoted parameters) is redacted to the end of its line, or to the closing quote when the header is a quoted argument. A quoted flag value is taken with its spaces; behind a NUL byte the flag value is the whole argument and may start with `-` for the password and passphrase flags. An unquoted `name=value` runs to white space or NUL, and `,`, `;` and `&` end it only before a further `name=`, so a password that holds these characters or a quote is taken as a whole where no `name=` follows them; a comma before a quoted name and a colon (compact JSON) ends the value too. A name or a flag that is taken as a value asks for the value behind it (`pwd: pwd: secret`), and quoted strings, backslash pairs and characters joined to a flag value belong to it. Operator patterns (`redact.patterns`) see the text after the built-in rules, so a longer built-in value can take away the context a pattern needs. A `Cookie` header no longer takes the lines behind it with it. Some text is now redacted that was shown before, for example what follows an `Authorization:` header on its line.
+
 ## [0.7.0] - 2026-12-26
 
 The ssh checks no longer rest on `sshd -T` alone: the four `sshd` option checks
