@@ -794,8 +794,16 @@ a flag other than the three above, text glued behind the closing quote of a
 quoted keyword value (`password="ab"cd`), what follows a comma and a quoted name
 and colon (`password=a,"b":secret`), and the value of a name that is itself
 taken as a value when a NUL byte stands between the two
-(`pwd: password=` NUL `secret`). The other shapes left out on purpose
-are listed in `docs/okf/limit-known-limits.md`.
+(`pwd: password=` NUL `secret`). So is the value of a flag in an exec-form
+array (`["mysql","--password","secret"]`), and, in a header given as a quoted
+argument with unescaped quotes of the same kind inside, what follows a
+parameter that is not parted by `,` or white space
+(`username="bob";response="secret"`), whose name holds another character
+(`app.id="q"`), whose quoted value starts with white space or whose `=` has
+white space around it. More is redacted than the secret where a secret name has
+no value: it takes the next word, through further empty names
+(`PASSWORD= TOKEN= USER=bob` loses `USER=bob`). The other shapes left out on
+purpose are listed in `docs/okf/limit-known-limits.md`.
 
 Redaction is best effort: it knows the shapes above and cannot know a secret that
 has none. The probes keep secrets out of evidence in the first place (they print

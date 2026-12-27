@@ -105,7 +105,7 @@ adjacent ones stop short.
   each would cost false positives in text that is no secret:
   - a token with a short or common prefix (AWS key id, `sk-`, ntfy `tk_`,
     Google, Stripe, JWT) glued to a letter, digit or underscore in front of it
-    (the start rule is `internal/redact/redact.go:208#"const tokenStart"`; GitHub,
+    (the start rule is `internal/redact/redact.go:211#"const tokenStart"`; GitHub,
     GitLab and Slack tokens, and the scheme of a URL, are found after any
     character, and every built-in shape is found behind a CSI (color) sequence;
     other escape sequences are not recognised: `ESC ( B`, `ESC c`, the 8-bit CSI
@@ -119,7 +119,7 @@ adjacent ones stop short.
     not looked for; the `user:password` form can also redact ordinary text such
     as `https://example.com mailto:admin@example.com`, which is accepted and
     pinned in the tests (the URL rule is
-    `internal/redact/redact.go:221#"scheme://user:password@host and scheme://token@host"`);
+    `internal/redact/redact.go:224#"scheme://user:password@host and scheme://token@host"`);
   - the keyword rules for `pass`, `pwd`, `NAME_KEY` and flags take the
     character in front of the keyword into their match, so a second value that
     starts right where a quoted first one ended (`pass="A"pass="B"`,
@@ -140,10 +140,19 @@ adjacent ones stop short.
     `--passphrase`;
   - in a header given as a quoted argument, a quote of the same kind without a
     backslash ends the argument, unless it opens a parameter (`name="..."`)
-    behind a scheme word;
+    behind a scheme word. It does end the argument, and what follows is shown,
+    where `;` parts the parameters (`username="bob";response="secret"`), where a
+    name holds another character (`app.id="q"`), where the quoted value starts
+    with white space (`realm=" x"`) and where white space stands around the `=`;
+  - a secret name with no value takes the next word as its value, through any
+    further names with no value, so ordinary text behind them is lost
+    (`PASSWORD= TOKEN= USER=bob` loses `USER=bob`; more is redacted, not less);
+  - an exec-form array as in a compose or Dockerfile
+    (`["mysql","--password","secret"]`): the flag and its value are parted by
+    quotes and a comma, which no flag rule reads;
   - a name or a flag that is taken as a value asks for the value behind it
     (the values of the rules are matched together and followed on, see
-    `internal/redact/redact.go:262#"var valueRules"`); where only a NUL byte
+    `internal/redact/redact.go:265#"var valueRules"`); where only a NUL byte
     stands between the two (`pwd: password=` NUL `secret`), the second name is
     replaced and the value behind it is shown;
   - `redact.patterns` see the text after the built-in rules, so a longer

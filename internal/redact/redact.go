@@ -182,6 +182,9 @@ const authScheme = `(?:(?:bearer|basic|digest|token)\s+)?`
 // are parameters behind a scheme word that stand in quotes of the same kind
 // without a backslash: such a quote follows "name=" and no space follows it.
 // The parameters around them may be unquoted or empty (qop=auth, cnonce="").
+// The argument does end at such a quote where "," or white space do not part
+// the parameters, where a name holds another character (app.id) and where the
+// quoted value starts with white space (docs/okf/limit-known-limits.md).
 func quotedHeader(q string) rule {
 	char := `(?:[^` + q + `\\\r\n\x00]|\\[^\r\n\x00])`
 	first := `(?:[^` + q + `\\\s\x00]|\\[^\r\n\x00])`
@@ -282,11 +285,11 @@ var valueRules = []valueRule{
 	// pass and pwd as a name of their own or as the last word of one
 	// (DB_PASS=..., MYSQL_PWD=..., pwd: ...), not as the end of a longer word
 	// ("bypass=1")
-	chained(`(?i)((?:^|[^a-z0-9]|`+csi+`)(?:pass|pwd)["']?\s*[=:]\s*)(`+valueRe+`)?`,
-		`(?i)(?:^|[^a-z0-9]|`+csi+`)(?:pass|pwd)`+nameEndRe, true, 0, 1),
+	chained(`(?i)(`+passRe+`["']?\s*[=:]\s*)(`+valueRe+`)?`,
+		`(?i)`+passRe+nameEndRe, true, 0, 1),
 	// env-style NAME_KEY=value
-	chained(`(?i)((?:^|[^a-z0-9])[a-z0-9]+[_-]key["']?\s*=\s*)(`+valueRe+`)?`,
-		`(?i)(?:^|[^a-z0-9])[a-z0-9]+[_-]key`+nameEndRe, true, 0, 1),
+	chained(`(?i)(`+nameKeyRe+`["']?\s*=\s*)(`+valueRe+`)?`,
+		`(?i)`+nameKeyRe+nameEndRe, true, 0, 1),
 	// --password hunter2, -token abc: a quoted value with its spaces and what
 	// is joined to it (spacedValueRe), not starting with "-". Behind a NUL
 	// byte, as in a command line read from /proc, the value is the whole
@@ -299,13 +302,30 @@ var valueRules = []valueRule{
 	// digit, "_" or "-" in front keeps a match from starting, so a real flag
 	// behind any other separator stays redacted. The replacement alone is the
 	// value before what the second pass of Clean can find behind one.
-	chained(`(?i)(^|[^a-z0-9_-]|`+csi+`)(-[a-z0-9-]*)(?:`+
-		`((?:password|passwd|passphrase)["']?[\s\x00]*\x00)[^\x00]+`+
-		`|((?:secret|token|api-?key)["']?[\s\x00]*\x00)[^\x00-][^\x00]*`+
-		`|((?:password|passwd|passphrase|secret|token|api-?key)["']?\s+)(?:\[REDACTED\](\\t|`+lineEnd+`)|`+spacedValueRe+`))`,
-		`(?i)(?:^|[^a-z0-9_-]|`+csi+`)-[a-z0-9-]*(?:password|passwd|passphrase|secret|token|api-?key)["']?$`,
+	chained(`(?i)(`+flagStartRe+`)(`+flagDashRe+`)(?:`+
+		`((?:`+passwordFlagWords+`)["']?[\s\x00]*\x00)[^\x00]+`+
+		`|((?:`+otherFlagWords+`)["']?[\s\x00]*\x00)[^\x00-][^\x00]*`+
+		`|((?:`+passwordFlagWords+`|`+otherFlagWords+`)["']?\s+)(?:\[REDACTED\](\\t|`+lineEnd+`)|`+spacedValueRe+`))`,
+		`(?i)`+flagStartRe+flagDashRe+`(?:`+passwordFlagWords+`|`+otherFlagWords+`)["']?\s*$`,
 		false, 6, 3, 4, 5),
 }
+
+// The names of the rules for pass, NAME_KEY and flags. The pattern that
+// matches a name with its value and the one that finds the name at the end of a
+// value (see chained) are built from these, so both always know the same names.
+const (
+	// pass or pwd, on its own or behind a separator.
+	passRe = `(?:^|[^a-z0-9]|` + csi + `)(?:pass|pwd)`
+	// NAME_KEY, env style.
+	nameKeyRe = `(?:^|[^a-z0-9])[a-z0-9]+[_-]key`
+	// What may stand in front of a flag, its dashes and the words in front of
+	// the secret one, and the words of the flags: those of passwords may take
+	// a value that starts with "-".
+	flagStartRe       = `(?:^|[^a-z0-9_-]|` + csi + `)`
+	flagDashRe        = `-[a-z0-9-]*`
+	passwordFlagWords = `password|passwd|passphrase`
+	otherFlagWords    = `secret|token|api-?key`
+)
 
 // nameEndRe is what may stand behind a name at the end of a value: nothing, the
 // separator, or the separator and the start of a quoted value that the unquoted

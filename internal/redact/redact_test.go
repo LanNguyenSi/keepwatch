@@ -765,6 +765,9 @@ var wholeValues = []struct {
 	{"name as a value with nothing behind it", "pwd: pwd:", "pwd: [REDACTED]"},
 	{"keyword inside a quoted value", `pwd="token=a",k3y`, "pwd=[REDACTED],k3y"},
 	{"name without an opening quote behind a comma", `password=a,xb":k3y x`, "password=[REDACTED] x"},
+	{"color sequence before a chained flag", "--password\x00\x1b[31m--token\x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
+	{"color sequence before a chained pwd", "pwd: \x1b[31mpwd: k3y x", "pwd: [REDACTED] [REDACTED] x"},
+	{"chained flag behind white space at its end", "--password\x00--token \x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
 	{"name behind a brace", "credentials: {password: k3y, user: bob}", "credentials: [REDACTED] [REDACTED] user: bob}"},
 	{"name behind a JSON brace", `"credentials": {"password": "k3y"}`, `"credentials": [REDACTED] [REDACTED]}`},
 	{"chain of names", "token: secret: api_key: k3y x", "token: [REDACTED] [REDACTED] [REDACTED] x"},
@@ -778,6 +781,7 @@ var wholeValues = []struct {
 	{"quoted string behind plain text", `--password a"b k3y" next`, "--password [REDACTED] next"},
 	{"unclosed double quote behind a pair", `--password x\ "k3y more`, "--password [REDACTED]"},
 	{"value that starts with an escaped space", `--password \ k3y x`, "--password [REDACTED] x"},
+	{"escaped quote in a joined quoted string", `--password a"x\" k3y" next`, "--password [REDACTED] next"},
 	{"apostrophe behind plain text", `--password it's next`, "--password [REDACTED] next"},
 
 	// What follows a flag replacement stays in the second pass.
@@ -1021,6 +1025,8 @@ func TestMoreShapesLeftOutOnPurpose(t *testing.T) {
 		// a quoted value of a keyword ends at its closing quote
 		"text glued behind a quoted value": {`password="ab"cd`, `password=[REDACTED]cd`},
 		"compact JSON behind a value":      {`password=a,"b":k3y`, `password=[REDACTED],"b":k3y`},
+		// the taken name is replaced, so nothing asks for what follows the NUL
+		"NUL behind a name taken as a value": {"pwd: password=\x00k3y", "pwd: [REDACTED]\x00k3y"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := r.Redact(c.in); got != c.want {
@@ -1028,6 +1034,21 @@ func TestMoreShapesLeftOutOnPurpose(t *testing.T) {
 			}
 		})
 	}
+	// an extra pattern sees the text after the built-in rules
+	t.Run("extra pattern whose context a built-in value takes", func(t *testing.T) {
+		r, err := New([]string{`session: (\w+)`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for in, want := range map[string]string{
+			"session: k3y":            "session: [REDACTED]",
+			"password=a,session: k3y": "password=[REDACTED] k3y",
+		} {
+			if got := r.Redact(in); got != want {
+				t.Errorf("Redact(%q) = %q, want %q", in, got, want)
+			}
+		}
+	})
 }
 
 // Shapes the patterns leave out on purpose: each would cost false positives
