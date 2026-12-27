@@ -33,6 +33,12 @@ func FuzzCleanIdempotent(f *testing.F) {
 		seeds = append(seeds, p.in)
 	}
 	seeds = append(seeds, negatives...)
+	for _, c := range wholeValues {
+		seeds = append(seeds, c.in)
+	}
+	for _, tail := range cutTails {
+		seeds = append(seeds, tail, strings.Repeat("a", 1989)+" "+tail)
+	}
 	for _, s := range seeds {
 		f.Add(s)
 	}
@@ -65,6 +71,7 @@ func FuzzCleanIdempotentExtraPatterns(f *testing.F) {
 	for _, s := range []string{
 		"", "[REDACTED]", "x[REDACTED]x", "[REDACTED]xx", "[REDACTED]SECRET",
 		"password=hunter2 E", "tab\there", "[REDACTED][REDACTED]D]x",
+		"password=a,pwd: b;c=1", "Cookie: E\nx", `"Authorization: E" x`, "--password\x00a b",
 		strings.Repeat("a", MaxFieldRunes-len(Replacement)) + Replacement + "tail",
 		strings.Repeat("a", MaxFieldRunes) + Replacement,
 	} {

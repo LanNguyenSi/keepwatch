@@ -23,10 +23,12 @@
 package redact
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
 )
 
@@ -85,19 +87,79 @@ func ValidatePattern(p string) error {
 	return nil
 }
 
-// A rule replaces matches of re with repl (a regexp.Expand template).
+// A rule replaces matches of re with repl (a regexp.Expand template), or, with
+// values set, redacts the values that these rules find (replaceValues).
 type rule struct {
-	re   *regexp.Regexp
-	repl string
+	re     *regexp.Regexp
+	repl   string
+	values []valueRule
 }
 
-// A value after "name=" or "name:": a quoted string (backslash escapes
-// count; a quote that is never closed runs to the end of the text, so a
-// secret is not left because its closing quote is missing), the replacement
-// itself (so redacting twice changes nothing), or a run of characters up to
-// a separator. A NUL byte, which separates the arguments of a command line,
-// ends a value as a space does.
-const valueRe = `"(?:[^"\\]|(?s:\\.))*(?:"|\\?$)|'(?:[^'\\]|(?s:\\.))*(?:'|\\?$)|\[REDACTED\]|[^\s\x00"',;&][^\s\x00",;&]*`
+// A valueRule finds a header name, a keyword or a flag together with its
+// value. The value starts where the one of the intro groups that took part
+// ends, and ends where the match ends, or where the term group starts when that
+// group took part (what stands behind a replacement is no part of the value);
+// with open set, an unquoted value runs on past the match, see unquotedEnd.
+type valueRule struct {
+	re    *regexp.Regexp
+	intro []int
+	term  int
+	open  bool
+}
+
+// A quoted string: backslash escapes count, and a quote that is never closed
+// runs to the end of the text, so a secret is not left because its closing
+// quote is missing.
+const quotedRe = `"(?:[^"\\]|(?s:\\.))*(?:"|\\?$)|'(?:[^'\\]|(?s:\\.))*(?:'|\\?$)`
+
+// What a keyword rule matches behind "name=" or "name:": a quoted string, the
+// replacement itself (so redacting twice changes nothing), or the first part
+// of an unquoted value. That part ends at a double quote too, so that a keyword
+// glued behind one is matched as well; the whole unquoted value ends where
+// unquotedEnd says.
+const valueRe = quotedRe + `|\[REDACTED\]|[^\s\x00"',;&][^\s\x00",;&]*`
+
+// lineEnd is what may stand directly behind a replacement that a header rule
+// wrote, in the escaped text of Clean: the escape of a newline, a carriage
+// return or a NUL byte, the "..." of a cut (also one that cut such an escape in
+// two), or the end of the text. A header rule takes the replacement alone when
+// one of these follows (the Authorization rules add a few delimiters), so that
+// the second pass of Clean leaves the lines behind the header alone. Other text
+// glued to a replacement is part of the value.
+const lineEnd = `\\[nr]|\\x00|(?:\\(?:x0?)?)?\.\.\.$|$`
+
+// The separator between the name of an Authorization header, or of a cookie
+// header, and its value: the part that stays (group of the name) and the
+// escapes of a tab, a NUL byte and, for Authorization, a line end that stand
+// there in the second pass of Clean where the first pass saw the control
+// character. The escapes are replaced together with the value: a cut through
+// one that stayed would be read as a value by the next Clean.
+const (
+	authSeparator   = `[\s\x00]*[:=][\s\x00]*`
+	authEscapes     = `(?:(?:\\[tnr]|\\x00)\s*)*`
+	cookieSeparator = `[ \t\x00]*[:=][ \t\x00]*`
+	cookieEscapes   = `(?:(?:\\t|\\x00)[ \t]*)*`
+)
+
+// authScheme is a scheme word that the token may follow on the next line.
+const authScheme = `(?:(?:bearer|basic|digest|token)\s+)?`
+
+// quotedHeader is the rule for an Authorization header that is a quoted
+// argument (-H "Authorization: ..."): the value runs to the quote q that
+// closes the argument, a line end or a NUL byte. The other kind of quote and
+// backslash pairs are part of the value (Digest username="bob", ...), and so
+// are parameters behind a scheme word that stand in quotes of the same kind
+// without a backslash: such a quote follows "name=" and no space follows it.
+func quotedHeader(q string) rule {
+	char := `(?:[^` + q + `\\\r\n\x00]|\\[^\r\n\x00])`
+	first := `(?:[^` + q + `\\\s\x00]|\\[^\r\n\x00])`
+	param := `[a-z0-9_*-]+=` + q + `[^` + q + `\\\s\x00][^` + q + `\\\r\n\x00]*` + q + `[ \t,]*`
+	return rule{re: regexp.MustCompile(`(?i)(` + q + `[a-z0-9_-]*authorization` + authSeparator + `)` + authEscapes +
+		`(?:\[REDACTED\](` + q + `|` + lineEnd + `)` +
+		`|[a-z0-9._-]+[ \t]+(?:` + param + `)+` + char + `*` +
+		`|` + authScheme + first + char + `*)`),
+		repl: "${1}" + Replacement + "${2}"}
+}
 
 // tokenStart is what must stand in front of a token or a keyword whose prefix
 // is short or common enough to occur inside a longer word or a blob of encoded
@@ -122,7 +184,7 @@ const csi = `\x1b\[[0-?]*[ -/]*[@-~]`
 // (linear time), none can backtrack.
 var builtin = []rule{
 	// PEM private key blocks, also a block cut off before its end line.
-	{regexp.MustCompile(`(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`), "[REDACTED private key]"},
+	{re: regexp.MustCompile(`(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`), repl: "[REDACTED private key]"},
 	// scheme://user:password@host and scheme://token@host. The user info
 	// runs to the last @ before the first /, ? or # (a password can hold an
 	// @). No word boundary in front of the scheme: a scheme glued to the
@@ -135,51 +197,76 @@ var builtin = []rule{
 	// too. A token alone behind such text ("tcp://host, token@host") is not,
 	// because it cannot be told from an address in a list of hosts. The
 	// second alternative is the user info right behind the scheme.
-	{regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@|[^\s\x00/?#]+@)`), "${1}" + Replacement + "@"},
-	// Authorization: Bearer abc, Authorization=Basic abc, "authorization": "..."
-	{regexp.MustCompile(`(?i)` + tokenStart + `(authorization["']?[\s\x00]*[:=][\s\x00]*)(?:"[^"]*"|'[^']*'|(?:(?:bearer|basic|digest|token)\s+)?[^\s\x00"',;]+)`), "${1}${2}" + Replacement},
+	{re: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@|[^\s\x00/?#]+@)`), repl: "${1}" + Replacement + "@"},
+	// An Authorization header as a quoted argument ends at its closing quote.
+	quotedHeader(`"`),
+	quotedHeader(`'`),
+	// the values behind header names, bearer, keywords and flags
+	{values: valueRules},
+	// AWS access key ids
+	{re: regexp.MustCompile(tokenStart + `(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b`), repl: "${1}" + Replacement},
+	// GitHub tokens
+	{re: regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b`), repl: Replacement},
+	// GitLab personal access tokens
+	{re: regexp.MustCompile(`glpat-[A-Za-z0-9_-]{20,}`), repl: Replacement},
+	// API keys of the sk- family (OpenAI, Anthropic: sk-..., sk-proj-..., sk-ant-...)
+	{re: regexp.MustCompile(tokenStart + `sk-[A-Za-z0-9_-]{20,}`), repl: "${1}" + Replacement},
+	// ntfy access tokens
+	{re: regexp.MustCompile(tokenStart + `tk_[A-Za-z0-9]{29,}\b`), repl: "${1}" + Replacement},
+	// Slack tokens
+	{re: regexp.MustCompile(`xox[abeprs]-[A-Za-z0-9-]{10,}`), repl: Replacement},
+	// Google API keys
+	{re: regexp.MustCompile(tokenStart + `AIza[0-9A-Za-z_-]{35}`), repl: "${1}" + Replacement},
+	// Stripe keys
+	{re: regexp.MustCompile(tokenStart + `[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b`), repl: "${1}" + Replacement},
+	// JSON web tokens
+	{re: regexp.MustCompile(tokenStart + `eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), repl: "${1}" + Replacement},
+}
+
+// valueRules are matched on the same text, not one after the other: a value
+// can run over the header name, keyword or flag of another rule
+// ("token=a,pwd: b"), and the value of that one must still be found.
+var valueRules = []valueRule{
+	// Authorization: Bearer abc, Authorization=ApiKey abc, "authorization":
+	// "...": a quoted value, or the rest of the line, whatever the scheme word.
+	// The replacement alone is the value when what follows it can follow one
+	// that this rule or a quoted header rule wrote.
+	{re: regexp.MustCompile(`(?i)` + tokenStart + `(authorization["']?` + authSeparator + `)` + authEscapes +
+		`(?:"(?:[^"\\]|(?s:\\.))*"|'(?:[^'\\]|(?s:\\.))*'|\[REDACTED\]([\s\x00"',;)}\]]|\\t|` + lineEnd + `)|` + authScheme + `[^\r\n\x00]+)`),
+		intro: []int{2}, term: 3},
 	// Cookie and Set-Cookie: the rest of the line
-	{regexp.MustCompile(`(?i)` + tokenStart + `((?:set-)?cookie2?["']?[ \t\x00]*[:=][ \t\x00]*)[^\r\n\x00]+`), "${1}${2}" + Replacement},
+	{re: regexp.MustCompile(`(?i)` + tokenStart + `((?:set-)?cookie2?["']?` + cookieSeparator + `)` + cookieEscapes +
+		`(?:\[REDACTED\](` + lineEnd + `)|[^\r\n\x00]+)`),
+		intro: []int{2}, term: 3},
 	// a bare bearer token
-	{regexp.MustCompile(`(?i)` + tokenStart + `(bearer\s+)[A-Za-z0-9._~+/=-]{16,}`), "${1}${2}" + Replacement},
+	{re: regexp.MustCompile(`(?i)` + tokenStart + `(bearer\s+)[A-Za-z0-9._~+/=-]{16,}`), intro: []int{2}},
 	// name=value and name: value, also in JSON ("name": "value"), when the
 	// name ends in a secret word (the word must be followed directly by the
 	// separator): "token_file" and "passwordauthentication" do not qualify
 	// and are left alone.
-	{regexp.MustCompile(`(?i)((?:password|passwd|passphrase|secret|(?:secret|auth|signing|encryption|master)[_-]?key|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)["']?\s*[=:]\s*)(` + valueRe + `)`), "${1}" + Replacement},
+	{re: regexp.MustCompile(`(?i)((?:password|passwd|passphrase|secret|(?:secret|auth|signing|encryption|master)[_-]?key|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)["']?\s*[=:]\s*)(` + valueRe + `)?`), intro: []int{1}, open: true},
 	// pass and pwd as a name of their own or as the last word of one
 	// (DB_PASS=..., MYSQL_PWD=..., pwd: ...), not as the end of a longer word
 	// ("bypass=1")
-	{regexp.MustCompile(`(?i)((?:^|[^a-z0-9]|` + csi + `)(?:pass|pwd)["']?\s*[=:]\s*)(` + valueRe + `)`), "${1}" + Replacement},
+	{re: regexp.MustCompile(`(?i)((?:^|[^a-z0-9]|` + csi + `)(?:pass|pwd)["']?\s*[=:]\s*)(` + valueRe + `)?`), intro: []int{1}, open: true},
 	// env-style NAME_KEY=value
-	{regexp.MustCompile(`(?i)((?:^|[^a-z0-9])[a-z0-9]+[_-]key["']?\s*=\s*)(` + valueRe + `)`), "${1}" + Replacement},
-	// --password hunter2, -token abc (a value that does not start with "-");
-	// a NUL byte between flag and value counts as a space, a quote around the
-	// flag ("--token" x) is allowed. A flag starts at the beginning of the text
+	{re: regexp.MustCompile(`(?i)((?:^|[^a-z0-9])[a-z0-9]+[_-]key["']?\s*=\s*)(` + valueRe + `)?`), intro: []int{1}, open: true},
+	// --password hunter2, -token abc: a quoted value with its spaces (and what
+	// is glued to it), or a run of characters that does not start with "-".
+	// Behind a NUL byte, as in a command line read from /proc, the value is
+	// the whole argument, up to the next NUL, and for the password and
+	// passphrase flags it may start with "-". A quote around the flag
+	// ("--token" x) is allowed. A flag starts at the beginning of the text
 	// or after any character that cannot be part of a word (space, NUL, quote,
 	// "=", "(", "[", ",", ...): inside a word such as "prohibit-password" or
 	// "without-password" the "-password" is no flag and the next word is no
 	// value. Only a letter, digit, "_" or "-" in front keeps a match from
 	// starting, so a real flag behind any other separator stays redacted.
-	{regexp.MustCompile(`(?i)(^|[^a-z0-9_-]|` + csi + `)(-[a-z0-9-]*(?:password|passwd|passphrase|secret|token|api-?key)["']?[\s\x00]+)[^\s\x00-][^\s\x00]*`), "${1}${2}" + Replacement},
-	// AWS access key ids
-	{regexp.MustCompile(tokenStart + `(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b`), "${1}" + Replacement},
-	// GitHub tokens
-	{regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b`), Replacement},
-	// GitLab personal access tokens
-	{regexp.MustCompile(`glpat-[A-Za-z0-9_-]{20,}`), Replacement},
-	// API keys of the sk- family (OpenAI, Anthropic: sk-..., sk-proj-..., sk-ant-...)
-	{regexp.MustCompile(tokenStart + `sk-[A-Za-z0-9_-]{20,}`), "${1}" + Replacement},
-	// ntfy access tokens
-	{regexp.MustCompile(tokenStart + `tk_[A-Za-z0-9]{29,}\b`), "${1}" + Replacement},
-	// Slack tokens
-	{regexp.MustCompile(`xox[abeprs]-[A-Za-z0-9-]{10,}`), Replacement},
-	// Google API keys
-	{regexp.MustCompile(tokenStart + `AIza[0-9A-Za-z_-]{35}`), "${1}" + Replacement},
-	// Stripe keys
-	{regexp.MustCompile(tokenStart + `[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b`), "${1}" + Replacement},
-	// JSON web tokens
-	{regexp.MustCompile(tokenStart + `eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), "${1}" + Replacement},
+	{re: regexp.MustCompile(`(?i)(^|[^a-z0-9_-]|` + csi + `)(-[a-z0-9-]*)(?:` +
+		`((?:password|passwd|passphrase)["']?[\s\x00]*\x00)[^\x00]+` +
+		`|((?:secret|token|api-?key)["']?[\s\x00]*\x00)[^\x00-][^\x00]*` +
+		`|((?:password|passwd|passphrase|secret|token|api-?key)["']?\s+)(?:\[REDACTED\](\.\.\.$)|(?:` + quotedRe + `)[^\s\x00]*|[^\s\x00-][^\s\x00]*))`),
+		intro: []int{3, 4, 5}, term: 6},
 }
 
 // Redactor removes secrets from text. The zero value is not usable; use New
@@ -218,12 +305,104 @@ func New(extra []string) (*Redactor, error) {
 // going to be shown.
 func (r *Redactor) Redact(s string) string {
 	for _, b := range builtin {
-		s = b.re.ReplaceAllString(s, b.repl)
+		if b.values != nil {
+			s = replaceValues(b.values, s)
+		} else {
+			s = b.re.ReplaceAllString(s, b.repl)
+		}
 	}
 	for _, re := range r.extra {
 		s = replaceExtra(re, s)
 	}
 	return s
+}
+
+// replaceValues replaces the values that the rules find with Replacement. A
+// keyword inside a value can begin a value that runs further than the value
+// around it, so every value found extends the replaced text.
+func replaceValues(rules []valueRule, s string) string {
+	type value struct {
+		from, to int
+		open     bool
+	}
+	var values []value
+	for _, r := range rules {
+		for _, m := range r.re.FindAllStringSubmatchIndex(s, -1) {
+			to := m[1]
+			if r.term > 0 && m[2*r.term] >= 0 {
+				to = m[2*r.term]
+			}
+			for _, g := range r.intro {
+				if from := m[2*g+1]; from >= 0 {
+					values = append(values, value{from, to, r.open})
+				}
+			}
+		}
+	}
+	slices.SortFunc(values, func(a, b value) int { return cmp.Compare(a.from, b.from) })
+	var sb strings.Builder
+	last := 0 // the end of the text replaced so far
+	for _, v := range values {
+		from, to := v.from, v.to
+		// Inside a replaced value an unquoted value ends where that one ends:
+		// it is not scanned again, which keeps the time linear.
+		if v.open && from >= last && !matchedWhole(s[from:]) {
+			to = unquotedEnd(s, from)
+		}
+		if to <= last || to == from {
+			continue
+		}
+		if from >= last {
+			sb.WriteString(s[last:from])
+			sb.WriteString(Replacement)
+		}
+		last = to
+	}
+	sb.WriteString(s[last:])
+	return sb.String()
+}
+
+// matchedWhole reports whether a value is one that valueRe matches to its end:
+// a quoted value or the replacement.
+func matchedWhole(v string) bool {
+	return strings.HasPrefix(v, `"`) || strings.HasPrefix(v, "'") || strings.HasPrefix(v, Replacement)
+}
+
+// unquotedEnd returns where the unquoted value that begins at i ends: at white
+// space, a NUL byte or the end of s, and at a ",", ";" or "&" that a further
+// "name=" follows ("token=abc&x=1"). Such a character without one is part of
+// the value, as a quote is.
+func unquotedEnd(s string, i int) int {
+	for j := i; j < len(s); j++ {
+		switch s[j] {
+		case ' ', '\t', '\n', '\f', '\r', 0:
+			return j
+		case ',', ';', '&':
+			if nameFollows(s[j+1:], j == i) {
+				return j
+			}
+		}
+	}
+	return len(s)
+}
+
+// nameFollows reports whether s starts with "name=". atStart says that the
+// value would be empty: then a name that runs into the "..." of a cut of Clean
+// counts too, or the next Clean would take the cut name for a value.
+func nameFollows(s string, atStart bool) bool {
+	n := 0
+	for n < len(s) && isNameByte(s[n]) {
+		n++
+	}
+	if n > 0 && n < len(s) && s[n] == '=' {
+		return true
+	}
+	return atStart && n == len(s) && strings.HasSuffix(s, "...")
+}
+
+func isNameByte(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		c == '_' || c == '.' || c == '-' || c == '[' || c == ']'
 }
 
 // replaceExtra replaces the first capturing group of each match of re, or the
@@ -316,9 +495,10 @@ func (r *Redactor) Clean(s string) string {
 // boundary, which reproduces it. The text before the boundary is unchanged
 // too, because it is already redacted: the text that reaches here has been
 // through Redact twice, so every value a pattern can see in it is the
-// replacement itself, and appending "..." cannot start a value anywhere but
-// directly behind a keyword separator, where the replacement it produces
-// brings the boundary back to the same rune.
+// replacement itself. Appending "..." can start a value only directly behind a
+// keyword separator, where the replacement it produces brings the boundary
+// back to the same rune; the rules that depend on what follows allow for it
+// (lineEnd, nameFollows).
 func truncate(s string, runes int) string {
 	n := 0
 	for i := range s {

@@ -655,6 +655,154 @@ func TestCleanOrder(t *testing.T) {
 	}
 }
 
+// wholeValues: behind a keyword, a flag or an Authorization header the whole
+// value is taken, and nothing behind it. want is what Clean shows.
+var wholeValues = []struct {
+	name, in, want string
+}{
+	// An Authorization header with any scheme word, the line behind it kept.
+	{"api key scheme", "Authorization: ApiKey k3y-v4lue\nHost: x", `Authorization: [REDACTED]\nHost: x`},
+	{"negotiate", "Authorization: Negotiate YIIabc+def==\r\nHost: x", `Authorization: [REDACTED]\r\nHost: x`},
+	{"ntlm", "Proxy-Authorization: NTLM TlRMTVNT\nHost: x", `Proxy-Authorization: [REDACTED]\nHost: x`},
+	{"aws signature", "Authorization: AWS4-HMAC-SHA256 Credential=AK/x, SignedHeaders=host, Signature=fe5f\nx-amz: 1", `Authorization: [REDACTED]\nx-amz: 1`},
+	{"digest", `Authorization: Digest username="bob", response="6629f"` + "\nAccept: a", `Authorization: [REDACTED]\nAccept: a`},
+	{"header behind a tab", "Authorization:\tApiKey abc def\nHost: x", `Authorization:[REDACTED]\nHost: x`},
+	{"header value on the next line", "Authorization:\n abc\nHost: x", `Authorization:[REDACTED]\nHost: x`},
+	{"header in a command line", "-H\x00Authorization: ApiKey abc def\x00https://x", `-H\x00Authorization: [REDACTED]\x00https://x`},
+	{"quoted header argument", `curl -H "Authorization: NTLM TlRM abc" https://x`, `curl -H "Authorization: [REDACTED]" https://x`},
+	{"quoted digest argument", `curl -H 'Authorization: Digest username="bob", response="x"' https://x`, `curl -H 'Authorization: [REDACTED]' https://x`},
+	{"escaped quotes in a header argument", `-H "X-Authorization: Digest u=\"bob\", r=\"x\"" https://x`, `-H "X-Authorization: [REDACTED]" https://x`},
+	{"unescaped quotes in a digest argument", `-H "Authorization: Digest username="bob", response="x y"" u`, `-H "Authorization: [REDACTED]" u`},
+	{"unescaped quotes in a single quoted argument", `-H 'Authorization: Digest username='bob'' u`, `-H 'Authorization: [REDACTED]' u`},
+	{"padding before the closing quote", `-H "Authorization: Basic dXNlcg=" https://x "y"`, `-H "Authorization: [REDACTED]" https://x "y"`},
+	{"apostrophe in a header argument", `-H "Authorization: Key ab'cd ef" x`, `-H "Authorization: [REDACTED]" x`},
+	{"header argument never closed", `"Authorization: Key abc` + "\nHost: x", `"Authorization: [REDACTED]\nHost: x`},
+	{"json header with escaped quotes", `"Authorization": "Digest u=\"bob\"", "u": 1`, `"Authorization": [REDACTED], "u": 1`},
+	{"token on the line behind the scheme word", "Authorization: Basic\n dXNl\nHost: x", `Authorization: [REDACTED]\nHost: x`},
+	{"token on the line behind a quoted scheme word", `"Authorization: Bearer` + "\nabc\" x", `"Authorization: [REDACTED]" x`},
+	{"header value in a quote never closed", `Authorization: "abc def`, `Authorization: [REDACTED]`},
+	{"text glued behind a quoted header value", `Authorization: "ab"cd`, `Authorization: [REDACTED]`},
+	{"text glued behind a replacement in a header", "Authorization: [REDACTED]abc", `Authorization: [REDACTED]`},
+	{"text behind a replaced header value", `Authorization: "abc" (retry), x`, `Authorization: [REDACTED] (retry), x`},
+
+	// The lines behind a cookie header stay.
+	{"cookie lines", "Cookie: a=b; c=d\nAccept: */*\nHost: x", `Cookie: [REDACTED]\nAccept: */*\nHost: x`},
+	{"cookie behind a tab", "Cookie:\tsid=abc\r\nAccept: */*", `Cookie:[REDACTED]\r\nAccept: */*`},
+	{"cookie behind a NUL", "Cookie:\x00sid=abc\x00next", `Cookie:[REDACTED]\x00next`},
+	{"text behind a replacement in a cookie", "Cookie: [REDACTED]; sid=abc", `Cookie: [REDACTED]`},
+
+	// Unquoted keyword values run to white space or NUL; ",", ";" and "&" end
+	// them only before a further "name=".
+	{"query parameter behind", "token=abc&x=1", "token=[REDACTED]&x=1"},
+	{"connection string", "Server=x;Password=abc;Database=y", "Server=x;Password=[REDACTED];Database=y"},
+	{"name with brackets behind", "token=abc,f[a.b]-c_1=2", "token=[REDACTED],f[a.b]-c_1=2"},
+	{"comma in a value", "password=HEAD,TAIL next", "password=[REDACTED] next"},
+	{"semicolon in a value", "password=HEAD;TAIL next", "password=[REDACTED] next"},
+	{"ampersand in a value", "password=HEAD&TAIL next", "password=[REDACTED] next"},
+	{"quote in a value", `password=HEAD"TAIL next`, "password=[REDACTED] next"},
+	{"apostrophe in a value", "pwd=HEAD'TAIL next", "pwd=[REDACTED] next"},
+	{"equals sign without a name", "DB_KEY=ab,=cd next", "DB_KEY=[REDACTED] next"},
+	{"name without an equals sign", "password=ab,TAIL", "password=[REDACTED]"},
+	{"value that starts with a comma", "password=,TAIL next", "password=[REDACTED] next"},
+	{"empty value", "password=&user=bob", "password=&user=bob"},
+	{"value up to a NUL", "password=a,b\x00c", `password=[REDACTED]\x00c`},
+
+	// A keyword or flag inside an unquoted value is still found.
+	{"colon keyword inside a value", "token=a,pwd: hunter2 next", "token=[REDACTED] [REDACTED] next"},
+	{"quoted value begun inside a value", `password=a,pwd:"x y" z`, "password=[REDACTED] z"},
+	{"keyword behind a quote inside a value", `password=a"password: x`, "password=[REDACTED] [REDACTED]"},
+	{"flag inside a value", `password=a,--password "x y" z`, "password=[REDACTED] [REDACTED] z"},
+	{"keyword as a flag value", "--token password=abc def", "--token [REDACTED] def"},
+	{"keyword behind bearer", "bearer aaaaaaaaaaaaaaaapassword= hunter2 x", "bearer [REDACTED] [REDACTED] x"},
+	{"header behind bearer", "bearer authorization=https://k3y x", "bearer [REDACTED]"},
+	{"keyword inside a header value", "Authorization: x pwd:\n k3y\nHost: x", `Authorization: [REDACTED]\n [REDACTED]\nHost: x`},
+
+	// Flag values: quoted with their spaces, or the whole argument behind a NUL.
+	{"quoted flag value", `--password "two words" next`, "--password [REDACTED] next"},
+	{"single quoted flag value", `--token 'two words' next`, "--token [REDACTED] next"},
+	{"escaped quote in a flag value", `--secret "a\" b" next`, "--secret [REDACTED] next"},
+	{"flag value never closed", `--password "two words`, "--password [REDACTED]"},
+	{"text glued to a quoted flag value", `--password "a b"c d`, "--password [REDACTED] d"},
+	{"argument with spaces", "--password\x00two words\x00--host\x00x", `--password\x00[REDACTED]\x00--host\x00x`},
+	{"token argument with spaces", "--token\x00a b\x00x", `--token\x00[REDACTED]\x00x`},
+	{"argument behind two NULs", "--api-key\x00\x00a b", `--api-key\x00\x00[REDACTED]`},
+	{"password argument with a dash", "--password\x00-a b\x00x", `--password\x00[REDACTED]\x00x`},
+	{"passwd argument with a dash", "--passwd\x00-ab\x00x", `--passwd\x00[REDACTED]\x00x`},
+	{"passphrase argument with a dash", "--passphrase\x00-ab\x00x", `--passphrase\x00[REDACTED]\x00x`},
+	{"token argument with a dash", "--token\x00--verbose\x00x", `--token\x00--verbose\x00x`},
+	{"secret argument with a dash", "--secret\x00-v", `--secret\x00-v`},
+}
+
+func TestWholeValuesAreTaken(t *testing.T) {
+	r := Default()
+	for _, c := range wholeValues {
+		t.Run(c.name, func(t *testing.T) {
+			got := r.Clean(c.in)
+			if got != c.want {
+				t.Errorf("Clean(%q)\n got %q\nwant %q", c.in, got, c.want)
+			}
+			if again := r.Clean(got); again != got {
+				t.Errorf("not a fixed point: %q then %q", got, again)
+			}
+		})
+	}
+}
+
+// cutTails hold shapes whose rule depends on what follows the value, so that a
+// cut of Clean in or behind them could be read differently by the next Clean.
+var cutTails = []string{
+	"password=,x=1", "password=&user.name=bob", "password=a,x=1", "pwd=;token=abc",
+	"Cookie: sid=abc\nAccept: x", "Cookie: sid=abc\x00next", "Cookie: sid=abc\rnext",
+	"Authorization: Key abc\nHost: x", `"Authorization: Key abc" x`, `'Authorization: Key abc' x`,
+	`"Authorization: Key abc` + "\x00next", "--password\x00a b\x00next",
+	"authorization=\n\x00key abc", "Authorization:\tabc\nx", "Cookie:\x00\tsid=abc", `"Authorization:` + "\nabc\nx",
+	`"Authorization": "abc", "u": 1`, "--password hunter2 x", `-token "a b" x`,
+}
+
+func TestCleanIsAFixedPointAtEveryCut(t *testing.T) {
+	r := Default()
+	for _, tail := range cutTails {
+		for n := MaxFieldRunes - len(tail) - 2*len(Replacement); n <= MaxFieldRunes; n++ {
+			in := strings.Repeat("a", n) + " " + tail
+			once := r.Clean(in)
+			if twice := r.Clean(once); twice != once {
+				t.Fatalf("%q behind %d characters:\nonce  %q\ntwice %q", tail, n, once[n:], twice[n:])
+			}
+		}
+	}
+}
+
+// A keyword inside an unquoted value does not scan the value again: the time
+// for four times the text is compared with the time for the text, as for the
+// extra patterns below.
+func TestKeywordsInsideAValueRunInLinearTime(t *testing.T) {
+	r := Default()
+	best := func(n int) time.Duration {
+		text := "password=" + strings.Repeat("a,pwd:", n)
+		var min time.Duration
+		for i := 0; i < 5; i++ {
+			start := time.Now()
+			got := r.Redact(text)
+			d := time.Since(start)
+			if got != "password=[REDACTED]" {
+				t.Fatalf("n=%d: wrong result, %.80q", n, got)
+			}
+			if i == 0 || d < min {
+				min = d
+			}
+		}
+		return min
+	}
+	const n = 4000
+	small, large := best(n), best(4*n)
+	if small < time.Millisecond {
+		small = time.Millisecond
+	}
+	if ratio := float64(large) / float64(small); ratio > 10 {
+		t.Errorf("%d keywords took %v, %d took %v: ratio %.1f, linear is about 4", n, small, 4*n, large, ratio)
+	}
+}
+
 func TestCleanBoundsTheLength(t *testing.T) {
 	r := Default()
 	long := strings.Repeat("é", MaxFieldRunes+500)
@@ -760,6 +908,10 @@ func TestMoreShapesLeftOutOnPurpose(t *testing.T) {
 		"pass behind a long s":                  {"\u017fpass=hunter2", "\u017fpass=hunter2"},
 		"pwd behind the Kelvin sign":            {"\u212apwd=hunter2", "\u212apwd=hunter2"},
 		"flag behind a long s":                  {"\u017f--password hunter2", "\u017f--password hunter2"},
+		// an unquoted value ends at white space
+		"second word behind a name": {"password: two words", "password: [REDACTED] words"},
+		// a quoted value of a keyword ends at its closing quote
+		"text glued behind a quoted value": {`password="ab"cd`, `password=[REDACTED]cd`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := r.Redact(c.in); got != c.want {
@@ -795,6 +947,10 @@ func TestShapesLeftOutOnPurpose(t *testing.T) {
 		"aws key id after an open CSI":  "\x1b[31" + fakeAWS,
 		"cookie after ESC ( B":          "\x1b(BCookie: sid=abcdef",
 		"pass after an 8-bit CSI":       "\u009b31mpass=hunter2",
+		// a flag value that starts with "-", behind a space, or behind a NUL
+		// for a flag other than the password and passphrase ones
+		"flag value with a dash behind a space": "--password -x",
+		"token value with a dash behind a NUL":  "--token\x00-x",
 		// two separators in a row, a newline, a NUL
 		"user info after two hops":   "tcp://a b c:pw@host.example",
 		"user info after a newline":  "tcp://a\nbob:s3cret@host.example",
@@ -845,6 +1001,12 @@ func TestBuiltinPatternsOnAdversarialText(t *testing.T) {
 		"scheme, hop, colon":  {strings.Repeat("a://b, c:", 5000), false},
 		"control sequences":   {strings.Repeat("\x1b[", 20000) + fakeAWS, false},
 		"long PEM headers":    {strings.Repeat("-----begin ", 5000), false},
+		"comma run":           {"password=" + strings.Repeat("a,", 20000) + "hunter2", true},
+		"separator run":       {"password=" + strings.Repeat(",;&", 15000) + "hunter2", true},
+		"comma names":         {"password=" + strings.Repeat(",abc", 10000) + "hunter2", true},
+		"NUL run":             {"--password" + strings.Repeat("\x00", 40000) + "hunter2", true},
+		"NUL run, no value":   {"--token" + strings.Repeat("\x00", 40000), false},
+		"header quotes":       {strings.Repeat(`"authorization: `, 3000) + "hunter2", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if out := r.Redact(in.text); in.secret && strings.Contains(out, "hunter2") {

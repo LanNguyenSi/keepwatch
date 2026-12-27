@@ -91,7 +91,7 @@ adjacent ones stop short.
 - **Redaction is shape-matching.** It knows the listed shapes and "cannot
   know a secret that has none" (`internal/redact/redact.go:19-20#"it cannot know a secret"`);
   extra patterns are RE2 only, bounded and checked at load time
-  (`internal/redact/redact.go:55-59#"func ValidatePattern"`); text that is
+  (`internal/redact/redact.go:57-61#"func ValidatePattern"`); text that is
   already `[REDACTED]` is kept by an extra pattern, but one whose match can
   run into or out of it (`D\]x`, `\w\[`, `x\[`) or that depends on context
   (`\b`, `\B`, an optional group) may take more text on each later pass, and a
@@ -105,7 +105,7 @@ adjacent ones stop short.
   each would cost false positives in text that is no secret:
   - a token with a short or common prefix (AWS key id, `sk-`, ntfy `tk_`,
     Google, Stripe, JWT) glued to a letter, digit or underscore in front of it
-    (the start rule is `internal/redact/redact.go:113#"const tokenStart"`; GitHub,
+    (the start rule is `internal/redact/redact.go:175#"const tokenStart"`; GitHub,
     GitLab and Slack tokens, and the scheme of a URL, are found after any
     character, and every built-in shape is found behind a CSI (color) sequence;
     other escape sequences are not recognised: `ESC ( B`, `ESC c`, the 8-bit CSI
@@ -119,15 +119,31 @@ adjacent ones stop short.
     not looked for; the `user:password` form can also redact ordinary text such
     as `https://example.com mailto:admin@example.com`, which is accepted and
     pinned in the tests (the URL rule is
-    `internal/redact/redact.go:126#"scheme://user:password@host and scheme://token@host"`);
+    `internal/redact/redact.go:188#"scheme://user:password@host and scheme://token@host"`);
   - the keyword rules for `pass`, `pwd`, `NAME_KEY` and flags take the
     character in front of the keyword into their match, so a second value that
     starts right where a quoted first one ended (`pass="A"pass="B"`,
-    `DB_KEY="A"DB_KEY="B"`, `--password "A"--password "B"`) is not found, and
+    `DB_KEY="A"DB_KEY="B"`, `--password "A"--password "B"`, where the quoted
+    flag value takes the glued text with it) is not found, and
     neither is `pass`, `pwd` or a flag behind U+017F or U+212A, letters that fold
     to `s` and `k` (the rules for `Authorization`, `Cookie` and `bearer` use a
     zero-width boundary and do find these); pinned by
     `TestMoreShapesLeftOutOnPurpose`;
+  - an unquoted value of a name ends at white space, so `name: two words`
+    keeps the second word, and text glued behind the closing quote of a quoted
+    keyword value (`password="ab"cd`) stays;
+  - a flag value that starts with `-` behind a space (`--password -x`), or
+    behind a NUL byte for a flag other than `--password`, `--passwd` and
+    `--passphrase`;
+  - in a header given as a quoted argument, a quote of the same kind without a
+    backslash ends the argument, unless it opens a parameter (`name="..."`)
+    behind a scheme word;
+  - a keyword or a flag that a rule takes as the value of the one before it is
+    not looked at again by that rule: `pwd: pwd: secret` keeps the last word
+    (the values of different rules are matched together, see
+    `internal/redact/redact.go:229#"var valueRules"`);
+  - an `Authorization` or `Cookie` header with no value on its line takes text
+    of the following lines with it (more is redacted, not less);
   - a secret with no shape of its own, as before.
 - **A check-then-exec gap remains.** Trust in execx rests on the trusted
   directories being root-owned; Go has no `fexecve`, so anyone who could
