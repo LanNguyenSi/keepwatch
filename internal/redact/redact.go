@@ -310,7 +310,7 @@ var valueRules = []valueRule{
 // nameEndRe is what may stand behind a name at the end of a value: nothing, the
 // separator, or the separator and the start of a quoted value that the unquoted
 // value around it ended in (token: password="two words").
-const nameEndRe = `["']?(?:[=:](?:"[^"]*|'[^']*)?)?$`
+const nameEndRe = `["']?(?:[=:](?:"(?:[^"\\]|(?s:\\.))*\\?|'(?:[^'\\]|(?s:\\.))*\\?)?)?$`
 
 // keywordRe lists the words a name ends in when its value is a secret.
 const keywordRe = `password|passwd|passphrase|secret|(?:secret|auth|signing|encryption|master)[_-]?key|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?`
@@ -440,6 +440,11 @@ func behind(rules []valueRule, s string, from, to int) (int, int, bool) {
 			continue
 		}
 		for _, v := range r.values(nil, m, at) {
+			// The closing quote of a quoted value opens no value of its own
+			// ("Enter password:").
+			if v.from < to && matchedWhole(s[from:]) {
+				continue
+			}
 			if v.open && !matchedWhole(s[v.from:]) {
 				v.to = unquotedEnd(s, v.from, v.from)
 			}
