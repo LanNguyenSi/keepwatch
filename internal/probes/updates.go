@@ -14,16 +14,20 @@ import (
 )
 
 // aptListsGlob matches the signed release files apt keeps of every
-// repository; the newest modification time among them is when the package
-// lists were last refreshed.
+// repository. apt gives such a file the time the server published it, not the
+// time of the download, so its modification time says how old the content is:
+// on a host that was updated a minute ago it can be days old.
 const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 
 // securityUpdates reports pending upgrades from a security pocket.
 //
 // Parameters:
 //
-//	max_list_age_hours  (integer 1 to 8760, default 48)  how old the package
-//	                    lists may be before the check warns
+//	max_list_age_hours  (integer 1 to 8760, default 48)  how old the newest
+//	                    package list may be before the check warns
+//	max_security_list_age_hours
+//	                    (integer 1 to 8760, default 336)  the same for the
+//	                    newest list of the security suites
 //
 // It takes no list parameters.
 //
@@ -135,16 +139,23 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // Result: fail with one evidence item per package (subject: the package name,
 // detail: old and new version, the pocket and the security version when the
 // candidate does not come from it), sorted and limited to 100 items. The age
-// of the package lists is the newest modification time of
-// /var/lib/apt/lists/*InRelease. Without a pending security update, lists
-// older than max_list_age_hours, or no such file at all, make the status warn
-// (one evidence item with subject "apt-lists"); with pending updates the age
-// appears in the summary, and the stale lists are a warning that is reported
-// next to the failure (Outcome.Warnings), so an exception for the updates
-// leaves a warning. The count of "not upgraded" packages (kept back by a hold
-// or by a dependency; phasing no longer keeps one back, see above) is named in
-// the summary; all of them are judged, as above, so a held package with a newer
-// security version fails the check.
+// of the package lists is that of the newest
+// /var/lib/apt/lists/*InRelease (the time of its publication, see
+// aptListsGlob), so it cannot tell a host that was never updated since from one
+// whose repositories have not changed. One repository that publishes often
+// keeps it young although the security suites are not being refreshed, so the
+// newest InRelease of the security suites (a suite name that ends in
+// "-security") is judged on its own. Without a pending security update, lists
+// older than max_list_age_hours, or no such file at all (subject
+// "apt-lists"), or security lists older than max_security_list_age_hours
+// (subject "apt-security-lists"), make the status warn; with pending updates
+// the ages appear in the summary, and the stale lists are warnings that are
+// reported next to the failure (Outcome.Warnings), so an exception for the
+// updates leaves a warning. Without a list of a security suite only a note says
+// that their age was not judged. The count of "not upgraded" packages (kept
+// back by a hold or by a dependency; phasing no longer keeps one back, see
+// above) is named in the summary; all of them are judged, as above, so a held
+// package with a newer security version fails the check.
 type securityUpdates struct{}
 
 func (securityUpdates) Name() string       { return "security_updates" }
@@ -153,13 +164,14 @@ func (securityUpdates) Programs() []string { return []string{"apt-cache", "apt-g
 func (securityUpdates) Prepare(params map[string]any) (Probe, error) {
 	p := newParams(params)
 	hours := p.integer("max_list_age_hours", 48, 1, 24*365)
+	secHours := p.integer("max_security_list_age_hours", 14*24, 1, 24*365)
 	if err := p.err(); err != nil {
 		return nil, err
 	}
-	return updatesProbe{maxAge: time.Duration(hours) * time.Hour}, nil
+	return updatesProbe{maxAge: time.Duration(hours) * time.Hour, maxSecurityAge: time.Duration(secHours) * time.Hour}, nil
 }
 
-type updatesProbe struct{ maxAge time.Duration }
+type updatesProbe struct{ maxAge, maxSecurityAge time.Duration }
 
 // aptNoCache is the pair of options that keeps apt from writing its cache
 // files: an empty file name means the cache lives in memory.
@@ -194,7 +206,7 @@ func (u updatesProbe) Run(ctx context.Context, env *Env) Outcome {
 	if o := lookupPolicy(ctx, env, &sim); o != nil {
 		return *o
 	}
-	ageNote, stale, err := u.listAge(env)
+	lists, err := u.listAge(env)
 	if err != nil {
 		return *errorOutcome("%v", err)
 	}
@@ -213,6 +225,24 @@ func (u updatesProbe) Run(ctx context.Context, env *Env) Outcome {
 		base += fmt.Sprintf("; %d package(s) not upgraded (kept back by apt)", sim.notUpgraded)
 	}
 
+	var staleItems []result.Evidence
+	var staleNotes []string
+	if lists.stale {
+		staleItems = append(staleItems, staleItem("apt-lists", "package lists "+lists.note, u.maxAge))
+		staleNotes = append(staleNotes, "the lists "+lists.note)
+	}
+	if lists.securityStale {
+		staleItems = append(staleItems, staleItem("apt-security-lists", "package lists of the security suites "+lists.securityNote, u.maxSecurityAge))
+		staleNotes = append(staleNotes, "the lists of the security suites "+lists.securityNote)
+	}
+	ages := "package lists " + lists.note
+	switch {
+	case lists.securityStale:
+		ages += ", those of the security suites " + lists.securityNote
+	case lists.noSecurity:
+		ages += " (no InRelease file of a security suite, so their age was not judged)"
+	}
+
 	if len(ev) > 0 {
 		names := make([]string, 0, 5)
 		for _, e := range ev {
@@ -223,32 +253,30 @@ func (u updatesProbe) Run(ctx context.Context, env *Env) Outcome {
 			names = append(names, e.Subject)
 		}
 		warn := ""
-		var warnings []result.Evidence
-		if stale {
+		if len(staleItems) > 0 {
 			warn = " (stale: newer updates may exist)"
-			warnings = []result.Evidence{u.staleItem(ageNote)}
 		}
 		shown, hidden, set := limitEvidence(ev)
 		return Outcome{
 			Status:   result.Fail,
-			Summary:  fmt.Sprintf("%d pending security update(s): %s; %s; package lists %s%s", len(ev), strings.Join(names, ", "), base, ageNote, warn) + moreNote(hidden),
+			Summary:  fmt.Sprintf("%d pending security update(s): %s; %s; %s%s", len(ev), strings.Join(names, ", "), base, ages, warn) + moreNote(hidden),
 			Evidence: shown,
 			Set:      set,
-			Warnings: warnings,
+			Warnings: staleItems,
 		}
 	}
-	if stale {
+	if len(staleItems) > 0 {
 		return Outcome{
 			Status:   result.Warn,
-			Summary:  "no pending security updates in the package lists, but the lists " + ageNote + ", so newer updates may exist; " + base,
-			Evidence: []result.Evidence{u.staleItem(ageNote)},
+			Summary:  "no pending security updates in the package lists, but " + strings.Join(staleNotes, " and ") + ", so newer updates may exist; " + base,
+			Evidence: staleItems,
 		}
 	}
-	return Outcome{Status: result.Pass, Summary: "no pending security updates; " + base + "; package lists " + ageNote}
+	return Outcome{Status: result.Pass, Summary: "no pending security updates; " + base + "; " + ages}
 }
 
-func (u updatesProbe) staleItem(ageNote string) result.Evidence {
-	return result.Evidence{Subject: "apt-lists", Detail: fmt.Sprintf("package lists %s; limit is %s", ageNote, hoursText(u.maxAge))}
+func staleItem(subject, what string, limit time.Duration) result.Evidence {
+	return result.Evidence{Subject: subject, Detail: fmt.Sprintf("%s; limit is %s", what, hoursText(limit))}
 }
 
 func orNone(s string) string {
@@ -258,38 +286,63 @@ func orNone(s string) string {
 	return s
 }
 
+// listAges is what listAge found. The notes read behind "package lists".
+type listAges struct {
+	note          string
+	stale         bool
+	securityNote  string
+	securityStale bool
+	noSecurity    bool // there are lists, but none of a security suite
+}
+
+// securityList reports whether file is the InRelease of a security suite
+// ("-security", "-infra-security" and "-apps-security" all end alike). apt
+// names it <uri>_dists_<suite>_InRelease.
+func securityList(file string) bool {
+	return strings.HasSuffix(file, "-security_InRelease")
+}
+
 // listAge reads the age of the package lists. stale is true when the lists
 // are older than the limit, when their age cannot be told, or when their
-// modification time lies in the future.
-func (u updatesProbe) listAge(env *Env) (note string, stale bool, err error) {
+// modification time lies in the future; securityStale when the newest list of
+// a security suite is older than its limit.
+func (u updatesProbe) listAge(env *Env) (listAges, error) {
 	files, gerr := env.glob(aptListsGlob)
 	if gerr != nil {
-		return "", false, fmt.Errorf("listing the apt package lists failed: %s", gerr.Error())
+		return listAges{}, fmt.Errorf("listing the apt package lists failed: %s", gerr.Error())
 	}
-	var newest time.Time
+	var newest, security time.Time
 	for _, f := range files {
 		t, merr := env.modTime(f)
 		if merr != nil {
 			if errors.Is(merr, errNoCapability) {
-				return "", false, merr
+				return listAges{}, merr
 			}
 			continue
 		}
 		if t.After(newest) {
 			newest = t
 		}
+		if securityList(f) && t.After(security) {
+			security = t
+		}
 	}
 	if newest.IsZero() {
-		return "have no InRelease file, so their age is unknown", true, nil
+		return listAges{note: "have no InRelease file, so their age is unknown", stale: true}, nil
 	}
-	age := env.now().Sub(newest)
-	switch {
+	l := listAges{noSecurity: security.IsZero()}
+	if !security.IsZero() {
+		if age := env.now().Sub(security); age > u.maxSecurityAge {
+			l.securityNote, l.securityStale = "are "+durationText(age)+" old", true
+		}
+	}
+	switch age := env.now().Sub(newest); {
 	case age < 0:
-		return "have a modification time in the future (clock skew?)", true, nil
-	case age > u.maxAge:
-		return "are " + durationText(age) + " old", true, nil
+		l.note, l.stale = "have a modification time in the future (clock skew?)", true
+	default:
+		l.note, l.stale = "are "+durationText(age)+" old", age > u.maxAge
 	}
-	return "are " + durationText(age) + " old", false, nil
+	return l, nil
 }
 
 func hoursText(d time.Duration) string { return fmt.Sprintf("%d hours", int(d/time.Hour)) }

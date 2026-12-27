@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-27T13:01:11Z
+timestamp: 2026-12-27T13:51:18Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -244,7 +244,7 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:511#"judged by its existence"`,
+  (`docs/install.md:513#"judged by its existence"`,
   `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are

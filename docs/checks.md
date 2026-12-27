@@ -19,8 +19,8 @@ deviation: nothing failed, but something needs a look.
 | `listeners` | `ss -Hltn` and `ss -Hlun`, compared with `listeners.allow`; `ss -Hltnp` and `ss -Hlunp` only to name the processes | `allow_loopback` (default true), `protos` (list, default tcp and udp) |
 | `reboot_required` | `/var/run/reboot-required` and `.pkgs`, and `needrestart -b -k -r l` when installed | none |
 | `firewall_default` | `nft -j list ruleset`, `iptables -V` and `-S INPUT`, `ip6tables -V` and `-S INPUT`; `ufw status verbose` for the explanation | none |
-| `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48) |
-| `docker_exposure` | `/etc/docker/daemon.json`, the running dockerd's command line, `docker ps` and `docker inspect` | none |
+| `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48), `max_security_list_age_hours` (default 336) |
+| `docker_exposure` | `/etc/docker/daemon.json`, the command lines of the host's running dockerd processes (found through the pid file and `/proc`), `docker ps` and `docker inspect` | none |
 | `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
 | `failed_units` | `systemctl --system list-units --all --state=failed --no-pager --output=json`, the units of the system manager that are in the state `failed` | none |
 | `authorized_keys` | `sshd -T` (the shared run), [the command line of the running listener](#the-command-line-of-the-running-sshd), `/etc/passwd`, and the users' authorized keys files | none (`authorized_keys.expected` is a top-level section) |
@@ -153,7 +153,21 @@ and `-apps-security` too) is newer than the installed one, even if the version t
 `-updates` and has superseded the security fix; the order of versions is apt's
 own, the check compares no version strings. One evidence item per package. It
 also reports how old the package lists are and warns when they are older than
-`max_list_age_hours` or missing, because then it cannot see newer updates.
+`max_list_age_hours` or missing, because then it cannot see newer updates. The
+age is that of the newest `InRelease` file, and apt gives that file the time the
+server published it, not the time of the download, so a list can be days old on
+a host that was just updated. One repository that publishes often (a third party
+one, `-updates`) keeps that age young although the security suites are no longer
+refreshed, so the newest `InRelease` of the security suites (a suite name ending
+in `-security`) is judged on its own: older than `max_security_list_age_hours`
+(default 336, two weeks) is a `warn` with the item `apt-security-lists`. Without
+a list of a security suite (only a note; for example a mirror that carries the
+fixes in another suite, or a repository without `InRelease`) the age of the
+security lists is not judged. Limit: a security suite that publishes nothing for
+longer than the limit (an end of life release) warns although the host is
+current; raise `max_security_list_age_hours` (at most 8760) or switch the check
+off with `enabled: false` (which also stops the check for pending updates). An
+exception does not help, it never changes a `warn`.
 Packages that apt does not upgrade (held with `apt-mark hold`, or blocked by a
 dependency that cannot be met; apt names them under "kept back") are counted
 in the summary and looked up the same way: a held package with a newer security
@@ -178,9 +192,21 @@ is privileged, shares the host's PID or network namespace, or has a Docker
 socket mounted; the subject is the container name. A listener that systemd
 opens for `-H fd://` is seen by the `listeners` check. The process behind the pid
 file must be owned by root and be a `dockerd` before its command line (and a
-`--config-file` in it) is used; otherwise the result is `error`. A running
-dockerd without the `docker` program is an `error` too (the containers cannot
-be examined). At most 500 running containers are examined. Without the `docker`
+`--config-file` in it) is used; otherwise the result is `error`. The host's
+other dockerd processes are found through `/proc`, so a daemon without a pid
+file or a second one is examined too, and each one's `--config-file` (or
+`daemon.json`) is read: processes named `dockerd` that root owns, that run a
+program named `dockerd`, and that have the pid namespace, the network namespace
+and the root directory of process 1, so a dockerd inside a container does not
+count. Such a process whose owner, program, namespaces or command line cannot be
+read makes the result `error` (keepwatch run without root); one that is exiting
+is left out. When a daemon could not be examined, `daemon.json` is read as well,
+whatever `--config-file` the others name. `docker ps` runs
+before the search, so a daemon that socket activation starts for it is found.
+When `docker ps` answers or a pid file exists and no daemon was found (podman
+with `podman-docker`, a remote context, rootless Docker, a stale pid file, the
+snap, which has its own root directory) the pass says that no daemon command line was examined. A running dockerd without
+the `docker` program is an `error` too (the containers cannot be examined). At most 500 running containers are examined. Without the `docker`
 program it is skipped, unless a daemon configuration exists. Limit: an
 exception matches the container name, so it also covers any new reason the same
 container gets later (for example a privileged container that was only
@@ -331,7 +357,10 @@ points into `archive/`) only when every directory the path goes through (the one
 that hold a link as well as the ones it leads into), every link and the resolved
 file are owned by root and not writable by group or others; otherwise that file
 is an `error` with the reason. A link in a directory that a user can write to is
-refused although it names a root-owned certificate. A listed path that does not exist is an `error`;
+refused although it names a root-owned certificate. A match of a glob that is a
+symbolic link without a target (the certificate it named is gone) is an `error`
+that names the path, next to the findings of the other certificates; a match
+that is gone altogether is left out. A listed path that does not exist is an `error`;
 with no file found at all the check is `skipped`.
 
 `file_age` (catalog check `backups.freshness`) reports how old the newest file is

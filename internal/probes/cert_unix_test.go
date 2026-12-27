@@ -88,3 +88,30 @@ func TestCertExpiryRefusesALinkInAWritableDirectory(t *testing.T) {
 	p = certProbe(t, map[string]any{"paths": []any{archive}, "globs": []any{}})
 	wantStatus(t, execAt(p, fake.New(nil), trustedFS(t, b), t0), result.Pass)
 }
+
+// A match that is a link without a target (the certificate it named was
+// removed) is not passed over, and the other certificates are still judged.
+func TestCertExpiryReportsAMatchWithoutATarget(t *testing.T) {
+	b := certTree(t)
+	archive := filepath.Join(b, "archive/example/fullchain1.pem")
+	if err := os.WriteFile(archive, []byte(pemCert(t, "example.test", t0.Add(days(5)))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(b, "live/gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(gone, "fullchain.pem")
+	link(t, filepath.Join(b, "archive/example/removed.pem"), dangling)
+	p := certProbe(t, map[string]any{"globs": []any{filepath.Join(b, "live/*/fullchain.pem")}})
+
+	o := execAt(p, fake.New(nil), trustedFS(t, b), t0)
+	wantStatus(t, o, result.Error)
+	wantSummary(t, o, dangling+" is a symbolic link without a target")
+	if !eq(subjects(o), []string{filepath.Join(b, "live/example/fullchain.pem")}) {
+		t.Fatalf("evidence %+v", o.Evidence)
+	}
+}

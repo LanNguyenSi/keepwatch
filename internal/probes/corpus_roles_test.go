@@ -121,6 +121,12 @@ func corpusRoles() []corpusRole {
 			fsys := resolvingFS{FakeFS: certFS(map[string]string{certPath("link"): ex}), to: "/opt/archive/" + f + ".pem"}
 			return certList(t, "link", fsys)
 		}},
+		{name: "cert match without a target", kind: "cert_expiry", status: result.Error, noCtl: true, run: func(t *testing.T, f string) probes.Outcome {
+			fsys := certFS(map[string]string{})
+			fsys.Times = map[string]time.Time{certPath(f): t0}
+			fsys.Links = map[string]string{certPath(f): "/opt/gone.pem"}
+			return execCert(certProbe(t, map[string]any{"paths": []any{}, "globs": []any{"/opt/certs/*.pem"}}), fsys)
+		}},
 		{name: "cert listed path that does not exist", kind: "cert_expiry", status: result.Error, noCtl: true, run: func(t *testing.T, f string) probes.Outcome {
 			return certList(t, f, certFS(map[string]string{}))
 		}},
@@ -227,6 +233,15 @@ func corpusRoles() []corpusRole {
 			fsys := dockerHost("", cmd("-H", "tcp://127.0.0.1:2375"))
 			fsys.Errs = map[string]error{"/proc/4242/cmdline": errors.New("denied " + f)}
 			return dockerFS(t, fsys)
+		}},
+		{name: "docker host process that cannot be examined", kind: "docker_exposure", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			fsys := probestest.FakeFS{}
+			dockerProc(&fsys, "500")
+			fsys.Errs = map[string]error{"/proc/500/exe": errors.New("denied " + f)}
+			return dockerFS(t, fsys)
+		}},
+		{name: "docker processes that cannot be listed", kind: "docker_exposure", status: result.Error, run: func(t *testing.T, f string) probes.Outcome {
+			return dockerFS(t, probestest.FakeFS{GlobErr: errors.New("boom " + f)})
 		}},
 		{name: "docker ps that fails with a message", kind: "docker_exposure", status: result.Error, noWS: true, run: func(t *testing.T, f string) probes.Outcome {
 			r := newRunner().AddResult(dockerPs, execx.Result{ExitCode: 2, Stderr: []byte(f)})
