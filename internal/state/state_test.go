@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
@@ -1049,5 +1050,91 @@ func TestWantOwnerNamesTheAcceptedUIDs(t *testing.T) {
 		if got := wantOwner(running); got != want {
 			t.Errorf("wantOwner(%d) = %q, want %q", running, got, want)
 		}
+	}
+}
+
+// The warn items of a result that asks to keep them are a second list of the
+// check. Recorded and empty differs from not recorded, also after a round trip
+// through the file.
+func TestFromResultsKeepsWarningsOnRequest(t *testing.T) {
+	res := func(keep bool, warns []result.Evidence, set *result.EvidenceSet) result.Result {
+		return result.Result{CheckID: "a.b", Kind: "k", Status: result.Fail, Severity: result.Low,
+			Evidence: []result.Evidence{{Subject: "f"}}, Warnings: warns, WarningsSet: set, KeepWarnings: keep}
+	}
+	cut := capped(130)
+	long := items(maxItems + 1)
+	for _, tc := range []struct {
+		name         string
+		in           result.Result
+		recorded     bool
+		listed, keys int
+		first        string // the stored subject of the first warn item, when it is checked
+	}{
+		{"not asked for", res(false, items(2), nil), false, 0, 0, ""},
+		{"none found", res(true, nil, nil), true, 0, 0, ""},
+		{"some", res(true, items(2), nil), true, 2, 0, "item-000"},
+		{"a secret in a subject", res(true, []result.Evidence{{Subject: "alice:.ssh/password=made-up-test-value"}}, nil), true, 1, 0, "alice:.ssh/password=[REDACTED]"},
+		{"cut by the probe", res(true, cut.Evidence, cut.Set), true, 99, 130, ""},
+		{"cut here", res(true, long, nil), true, displayItems, maxItems + 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := FromResults([]result.Result{tc.in}, t0, redact.Default().Clean)
+			if err := CheckConsistency(st); err != nil {
+				t.Fatal(err)
+			}
+			got, err := roundTrip(t, st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := &got.Checks[0]
+			if len(c.Items) != 1 || c.Capped() {
+				t.Fatalf("the failing list changed: %+v", c)
+			}
+			w := c.WarningList()
+			if (w != nil) != tc.recorded {
+				t.Fatalf("recorded: %+v", c.Warnings)
+			}
+			if w != nil && (len(w.Items) != tc.listed || w.Total != tc.keys || len(w.Keys) != tc.keys) {
+				t.Fatalf("%d listed, total %d, %d keys, want %d, %d", len(w.Items), w.Total, len(w.Keys), tc.listed, tc.keys)
+			}
+			if tc.first != "" && w.Items[0].Subject != tc.first {
+				t.Fatalf("stored subject %q, want %q", w.Items[0].Subject, tc.first)
+			}
+		})
+	}
+}
+
+// The warn list of a state is validated like the list of the check, by the
+// reader of the file and by the check of a run's own state.
+func TestInvalidWarningListIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mut  func(w *ItemList)
+		file string // what the reader of the file says
+		run  string // what CheckConsistency says, empty when it does not apply
+	}{
+		{"a digest of other keys", func(w *ItemList) { w.Digest = result.SubjectKey("other") },
+			"checks[0].warnings: the digest does not match the keys", `check "a.b" warnings: the digest does not match the keys`},
+		{"more items listed than the total", func(w *ItemList) {
+			w.Total, w.Keys = 1, w.Keys[:1]
+			w.Digest = result.DigestOfKeys(w.Keys)
+			w.Items = []Item{{Key: w.Keys[0]}, {Key: w.Keys[0]}}
+		}, "checks[0].warnings.items[1]: invalid or duplicate key", `check "a.b" warnings: 2 items listed for a total of 1`},
+		{"an item without a key", func(w *ItemList) { *w = ItemList{Items: []Item{{Key: "x"}}} },
+			"checks[0].warnings.items[0]: invalid or duplicate key", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			set := capped(130)
+			r := result.Result{CheckID: "a.b", Kind: "k", Status: result.Fail, Severity: result.Low,
+				Warnings: set.Evidence, WarningsSet: set.Set, KeepWarnings: true}
+			st := FromResults([]result.Result{r}, t0, nil)
+			tc.mut(st.Checks[0].Warnings)
+			if _, err := roundTrip(t, st); err == nil || !strings.Contains(err.Error(), tc.file) {
+				t.Errorf("parse: %v, want %q", err, tc.file)
+			}
+			if err := CheckConsistency(st); (err == nil) != (tc.run == "") || (err != nil && !strings.Contains(err.Error(), tc.run)) {
+				t.Errorf("CheckConsistency: %v, want %q", err, tc.run)
+			}
+		})
 	}
 }

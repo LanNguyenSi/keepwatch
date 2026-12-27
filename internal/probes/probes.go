@@ -66,7 +66,9 @@ type Outcome struct {
 	Status   result.Status
 	Summary  string
 	Evidence []result.Evidence
-	// Warnings are the warning items found next to failing ones (Status fail).
+	// Warnings are the warning items found next to findings that are in
+	// Evidence: those of a fail, and for authorized_keys also those of a partial
+	// error.
 	Warnings []result.Evidence
 	// Set is the complete set of the list in Evidence, and WarningsSet that of
 	// Warnings; each is nil unless that list was cut (see limitEvidence). The
@@ -74,6 +76,11 @@ type Outcome struct {
 	// replace the evidence.
 	Set         *result.EvidenceSet
 	WarningsSet *result.EvidenceSet
+	// KeepWarnings asks for Warnings to be compared from run to run: a new
+	// warn item next to a failure or in a partial error is then a change of
+	// its own (see result.Result.KeepWarnings). A probe sets it only when
+	// Warnings holds all the warn items it found.
+	KeepWarnings bool
 }
 
 // Env is everything a probe may use besides its parameters.

@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
 	"github.com/LanNguyenSi/keepwatch/internal/probes"
 	"github.com/LanNguyenSi/keepwatch/internal/probes/probestest"
+	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
 // listenerHost is a host with n listening sockets on the ports from base up,
@@ -231,5 +233,183 @@ checks:
 	c := f.loadState().Find("t.disk")
 	if c == nil || c.Status != "warn" || c.Total != 130 || len(c.Keys) != 130 || len(c.Items) != 99 {
 		t.Fatalf("saved check %+v", c)
+	}
+}
+
+// keysHost is a host with the authorized_keys check: alice holds an expected
+// key, an unexpected one (the failing item) and as many lines that are not
+// keys (the warn items, one per line number from 3 on) as a step asks for.
+type keysHost struct {
+	*fixture
+	files           map[string]string
+	bad, good       string // the fingerprints of the unexpected and the expected key
+	badLine, okLine string
+}
+
+func newKeysHost(t *testing.T, exceptUnexpected bool) *keysHost {
+	t.Helper()
+	cat, err := catalog.Parse([]byte(`
+checks:
+  - id: t.keys
+    title: Keys
+    kind: authorized_keys
+    severity: high
+    rationale: r
+    fix_hint: f
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile("../probes/testdata/ubuntu2404/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	h := &keysHost{
+		okLine:  read("sshkey_rsa.pub"),
+		badLine: read("sshkey_ed25519.pub"),
+		good:    strings.Fields(read("sshkey_rsa_fp.stdout"))[1],
+		bad:     strings.Fields(read("sshkey_ed25519_fp.stdout"))[1],
+	}
+	cfg := "authorized_keys:\n  expected:\n    alice: [\"" + h.good + "\"]\n"
+	if exceptUnexpected {
+		cfg += "exceptions:\n  - check: t.keys\n    match: alice:" + h.bad + "\n    reason: ok\n    expires: 2099-12-31\n"
+	}
+	h.fixture = newFixture(t, fake.New(nil), cfg)
+	h.files = map[string]string{}
+	h.env.catalog = cat
+	h.env.fs = probestest.FakeFS{
+		Files: map[string]string{"/etc/passwd": "alice:x:1000:1000::/home/alice:/bin/bash\n"},
+		Homes: h.files,
+	}
+	return h
+}
+
+// run checks the host with n warn lines; with sshd false "sshd -T" fails and
+// the check is in a partial error.
+func (h *keysHost) run(n int, sshd bool) (int, []string) {
+	h.t.Helper()
+	content := h.okLine + "\n" + h.badLine + "\n"
+	for i := 0; i < n; i++ {
+		content += "junk\n"
+	}
+	h.files[probestest.HomeKey("/home/alice", ".ssh/authorized_keys")] = content
+	out := res("authorizedkeysfile .ssh/authorized_keys\nauthorizedkeyscommand none\ntrustedusercakeys none\n", 0)
+	if !sshd {
+		out = res("", 255)
+	}
+	h.env.runner = fake.New(nil).AddResult(sshdArgv, out)
+	h.clock = h.clock.Add(time.Hour)
+	code, stdout, _ := h.check("--format", "json")
+	var v struct {
+		Changes []changeJSON `json:"changes"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &v); err != nil {
+		h.t.Fatalf("report: %v\n%s", err, stdout)
+	}
+	var got []string
+	for _, c := range v.Changes {
+		s := c.Kind
+		if c.Subject != "" {
+			s += " " + c.Subject
+		}
+		if c.Alert {
+			s += " ALERT"
+		}
+		got = append(got, s)
+	}
+	return code, got
+}
+
+const (
+	warnLine3 = "alice:.ssh/authorized_keys:3"
+	warnLine4 = "alice:.ssh/authorized_keys:4"
+)
+
+// A new warn item of the authorized_keys check is a change of its own while
+// the check keeps failing, or keeps being in a partial error.
+func TestCheckReportsANewWarningOfAuthorizedKeys(t *testing.T) {
+	type step struct {
+		name    string
+		warns   int
+		sshd    bool
+		status  result.Status
+		exit    int
+		changes []string
+	}
+	newOne := []string{"subject_new " + warnLine4 + " ALERT"}
+	for _, sc := range []struct {
+		name     string
+		excepted bool
+		steps    []step
+	}{
+		{name: "fail and partial error", steps: []step{
+			{"baseline", 1, true, result.Fail, 1, nil},
+			{"the same warnings", 1, true, result.Fail, 1, nil},
+			{"a warning more", 2, true, result.Fail, 1, newOne},
+			{"the warning stays", 2, true, result.Fail, 1, nil},
+			{"the warning goes", 1, true, result.Fail, 1, []string{"subject_gone " + warnLine4}},
+			{"sshd -T fails", 1, false, result.Error, 1, []string{"status_change ALERT"}},
+			{"a warning more in error", 2, false, result.Error, 1, newOne},
+			{"it stays in error", 2, false, result.Error, 1, nil},
+			{"a partial picture shows nothing gone", 1, false, result.Error, 1, nil},
+		}},
+		// The warn list is cut: the marker is no item, and all are compared.
+		{name: "more warnings than are listed", steps: []step{
+			{"baseline", 130, true, result.Fail, 1, nil},
+			{"a warning more", 131, true, result.Fail, 1, []string{"subject_new alice:.ssh/authorized_keys:133 ALERT"}},
+		}},
+		// The warnings are the evidence then, and are compared once.
+		{name: "every failing item excepted", excepted: true, steps: []step{
+			{"baseline", 1, true, result.Warn, 1, nil},
+			{"a warning more", 2, true, result.Warn, 1, newOne},
+		}},
+	} {
+		t.Run(sc.name, func(t *testing.T) {
+			h := newKeysHost(t, sc.excepted)
+			for _, s := range sc.steps {
+				exit, changes := h.run(s.warns, s.sshd)
+				if got := h.loadState().Find("t.keys").Status; got != s.status || exit != s.exit {
+					t.Fatalf("%s: status %s, exit %d, want %s, %d", s.name, got, exit, s.status, s.exit)
+				}
+				if fmt.Sprint(changes) != fmt.Sprint(s.changes) {
+					t.Fatalf("%s: changes %v, want %v", s.name, changes, s.changes)
+				}
+			}
+		})
+	}
+}
+
+// A state file of the version before the warn items of a failing check were
+// stored is read as it is: the first run compares no warn items, the next ones
+// do.
+func TestCheckReadsAStateFileWithoutStoredWarnings(t *testing.T) {
+	h := newKeysHost(t, false)
+	// The second item is no longer there: its subject_gone shows that the
+	// stored file was compared with and not dropped for a new baseline.
+	key, goneKey := result.SubjectKey("alice:"+h.bad), result.SubjectKey("alice:old")
+	stored := `{
+ "schema_version": 4,
+ "run_at": "2026-11-10T11:00:00Z",
+ "checks": [
+  {"id": "t.keys", "kind": "authorized_keys", "status": "fail", "severity": "high",
+   "items": [{"key": "` + key + `", "subject": "alice:` + h.bad + `"}, {"key": "` + goneKey + `", "subject": "alice:old"}]}
+ ]
+}
+`
+	if err := os.Mkdir(h.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.statePath(), []byte(stored), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, changes := h.run(1, true)
+	if fmt.Sprint(changes) != "[subject_gone alice:old]" || h.loadState().Find("t.keys").Warnings == nil {
+		t.Fatalf("first run after the update: %v, state %+v", changes, h.loadState().Find("t.keys"))
+	}
+	if _, changes := h.run(2, true); fmt.Sprint(changes) != fmt.Sprint([]string{"subject_new " + warnLine4 + " ALERT"}) {
+		t.Fatalf("second run: %v", changes)
 	}
 }

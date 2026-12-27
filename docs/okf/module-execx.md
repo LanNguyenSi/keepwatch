@@ -3,7 +3,7 @@ type: module
 title: execx, the only seam that starts a program
 description: The execution layer's contract as its callers must know it - fixed program table, its own pipe copies, the two incomplete-output signals, the process-group kill that no os/exec default gives, and the streaming sibling of Run for long-lived programs.
 tags: [execx, probes, sandbox]
-timestamp: 2026-12-20T15:23:06Z
+timestamp: 2026-12-27T14:46:41Z
 sources:
   - internal/execx/execx.go
   - internal/execx/real.go

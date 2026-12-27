@@ -74,7 +74,8 @@ type DeliveryNote struct {
 // The decision is made from the comparison itself, never from the exit code
 // of the run (which says that something fails now, not that something
 // changed). A check in error contributes its change of status and nothing per
-// evidence item. The line of a check that turns to fail (a new_failure, or a
+// evidence item, except what the comparison reports for new warn items (see
+// package diff). The line of a check that turns to fail (a new_failure, or a
 // check_added whose status is fail) names up to three of its failing subjects
 // and counts the rest; no other change line names a subject but subject_new.
 func BuildNotice(in Input, prev *DeliveryNote, red *redact.Redactor) (Notice, bool) {

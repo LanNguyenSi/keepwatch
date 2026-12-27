@@ -85,14 +85,32 @@ A change is marked as an alert (worth a notification) when a check starts to
 fail or to be in `error`, when a new check is failing or in `error`, when a
 failing check has a new item (named, or counted as `hidden_new`) or a changed list that is too long to compare (`set_changed`), when a failing check or one
 in `error` gets a higher severity, and when an `authorized_keys` check starts to
-warn, is new and warns, or has a new warn item.
+warn, is new and warns, or has a new warn item. That last one holds also while the
+check keeps failing or keeps being in `error` (see below).
 Everything else (fixed, gone items, a status change to `skipped`, `excepted` or
 a `warn` of another check) is reported without the alert mark.
 
-Two rules keep the comparison honest:
+Three rules keep the comparison honest:
 
 - An `error` is a partial picture: the check could not see everything. Its
   evidence is never compared item by item; the change of status is reported once.
+  The one exception are the warn items of `authorized_keys` (next point): while the
+  check stays in `error`, a new one is reported, and none is reported as gone.
+  This leaves one gap: after an `error` that could not examine the keys, the next
+  run in `error` has no list to compare with, so a warn item that came up in
+  between is never reported as new while the check stays in `error`.
+- The warn items of a failing `authorized_keys` check (an expected key that is
+  missing, a line or file that could not be read, an `AuthorizedKeysCommand`, see
+  [checks.md](checks.md)) are not in its evidence, but the state keeps them as a
+  second list, compared with the rules of the next point: while the check stays
+  `fail`, a new warn item is `subject_new` (or counted in `hidden_new`), an alert,
+  and a removed one `subject_gone`, no alert. An item that moves between the
+  failing and the warn items is gone from one list and new in the other. When the
+  status changes, the change of status is reported as for any check. A run that did
+  not record the list (a state file of an older version, or an `error` in which the
+  keys could not be examined at all) is compared without it: the first run after an
+  update reports nothing about warn items that were already there. The status, the
+  exit code and the exceptions of the check do not depend on any of this.
 - A check that has more than 100 items lists the first 99 sorted by subject and a
   marker "(N more not shown)"; an item a check keeps listed (see
   [checks.md](checks.md), `trustedusercakeys`) takes the place of the last of
@@ -142,11 +160,17 @@ run, the record of a failed delivery (see [Notifications](#notifications)) and, 
 redacted subject, and whether an exception covers it). For a check whose list was
 cut it also holds the total, the sorted key list (up to 10,000 keys) and the
 digest described above; the stored keys must be sorted, unique, hash-sized, match
-the digest and include every stored item, otherwise the file is not used. It holds
+the digest and include every stored item, otherwise the file is not used. A
+failing or partly seen `authorized_keys` check also has `warnings`: its warn items
+with their own total, keys and digest, under the same rules; an empty list says
+there were none, a missing field that they were not recorded. A keepwatch that does
+not know the field does not use a file that holds it: after a downgrade it starts
+with a new baseline. It holds
 no evidence detail text and no summaries, and nothing from a subject that is not
 already in it as displayed. A key set costs 72 bytes per key in the file; the
 largest state keepwatch can write (every check capped and full, with the longest
-subjects, except two that list at most 50 and 500 items) is 16.4 MB; the limit below is 24 MiB.
+subjects, except two that list at most 50 and 500 items, and the warn list of
+`authorized_keys` full as well) is 17.3 MB; the limit below is 24 MiB.
 
 keepwatch runs as root and the state decides what the operator is told, so it is
 checked:
@@ -241,7 +265,9 @@ fails now, not that something changed.
 
 At most one message per run, so a timer that runs every few hours sends at most that
 many messages a day, however many things change. A check in `error` is one change of
-status; the evidence of an `error` is never listed item by item. If the delivery
+status; the evidence of an `error` is never listed item by item. `authorized_keys`
+adds one thing: while it stays in `error`, a new warn item is a further alert (see
+[The comparison with the last run](#the-comparison-with-the-last-run)). If the delivery
 of a baseline notice fails, the first state is stored with a `delivery` record of kind
 `baseline`; the next run with `--notify` sends the open findings of that run again as a
 "first report" (not the changes since a snapshot, because nothing was ever delivered),
@@ -488,7 +514,8 @@ stored incidents, once per run:
   check's own incidents, those of its items and the pending-updates incident of a
   `security_updates` check.
 - When the check still fails or warns, the incident of an item is closed once the item
-  is no longer in the check's complete list. An item an exception covers still counts
+  is no longer in the check's complete list, nor in the list of its recorded warn
+  items (`authorized_keys`). An item an exception covers still counts
   as there. A list too long for keepwatch to keep all its keys proves nothing, and an
   item whose display text was not unique (two items that show alike) has no item of
   its own: its incident closes only when the check passes.

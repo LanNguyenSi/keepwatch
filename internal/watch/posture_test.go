@@ -991,6 +991,12 @@ func pchk(id string, st result.Status, subjects ...string) state.Check {
 	return c
 }
 
+// pwarn records subjects as the warn items of c.
+func pwarn(c state.Check, subjects ...string) state.Check {
+	c.Warnings = &state.ItemList{Items: pchk(c.ID, c.Status, subjects...).Items}
+	return c
+}
+
 // postureIncident returns the one posture incident of the store.
 func postureIncident(t *testing.T, h *harness) incident.Incident {
 	t.Helper()
@@ -1029,6 +1035,12 @@ func TestPostureFixClosesIncidents(t *testing.T) {
 		}, wantClose: posture.GonePass},
 		{name: "the item is gone", runs: [4][]state.Check{
 			{pchk("c", result.Fail, "x")}, {pchk("c", result.Fail, "x", "y")}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Fail, "x", "y")},
+		}, wantClose: posture.GoneItem},
+		{name: "a new warn item of a failing check stays while it is there", runs: [4][]state.Check{
+			{pwarn(pchk("c", result.Fail, "x"))}, {pwarn(pchk("c", result.Fail, "x"), "w")}, {pwarn(pchk("c", result.Fail, "x"), "w")},
+		}},
+		{name: "the warn item of a failing check is gone", runs: [4][]state.Check{
+			{pwarn(pchk("c", result.Fail, "x"))}, {pwarn(pchk("c", result.Fail, "x"), "w")}, {pwarn(pchk("c", result.Fail, "x"))}, {pwarn(pchk("c", result.Fail, "x"), "w")},
 		}, wantClose: posture.GoneItem},
 		{name: "fixed while the daemon was down", restart: true, runs: [4][]state.Check{
 			{pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")}, {pchk("c", result.Pass)}, {pchk("c", result.Fail, "x")},

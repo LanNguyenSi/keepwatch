@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-27T13:51:18Z
+timestamp: 2026-12-27T14:46:41Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -40,7 +40,7 @@ adjacent ones stop short.
   else takes it: `check`, `report --weekly`, the timer services and their files
   (`state.json`, `history.json`) are not coordinated with each other or with
   the daemon (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`,
-  `docs/running.md:388-389#"not coordinated"`). A `check` that moves
+  `docs/running.md:414-415#"not coordinated"`). A `check` that moves
   `state.json` while the daemon polls it is legal, and the daemon's posture
   source only tries a load that raced a save once more. The one place the code
   narrows the window is the weekly delivery failure record: the state is read
@@ -66,7 +66,7 @@ adjacent ones stop short.
 - **`check` alone trusts fewer ancestors than `install` and `doctor`.** A
   manual run judges `state_dir` itself, not its ancestors; the two commands
   that plan the scheduled root runs do walk them
-  (`docs/running.md:156-157#"not examined by"`). A hostile ancestor makes the
+  (`docs/running.md:180-181#"not examined by"`). A hostile ancestor makes the
   manual and the scheduled answer differ, on purpose.
 - **A probe's text is as long as the output it came from.** No probe cuts
   host text, so a summary or a detail can hold up to the stream limit of the

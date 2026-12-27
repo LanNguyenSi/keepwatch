@@ -6,7 +6,9 @@
 // identified by the SHA-256 of its raw subject (what the diff compares) and a
 // cleaned, redacted subject for display. For a check whose list the probe cut
 // it also holds the complete set of the item keys (see Check.Keys), so that two
-// runs are compared as sets and not by what happened to be listed. It
+// runs are compared as sets and not by what happened to be listed. A failing
+// or partly seen authorized_keys check also has its warn items, as a second
+// list of the same form (Check.Warnings). It
 // deliberately holds no evidence detail text and no summary: that text comes
 // from host output and is only needed for the report of the run that produced
 // it.
@@ -73,9 +75,11 @@ const FileName = "state.json"
 // most 720,000 bytes. Only the kinds that cap their evidence can have a set. Were
 // all but two checks of the base catalog capped and full, each with 99 display
 // items of the longest escaped subject, and file_age (at most 50 items) and
-// docker_health (at most 500) full, the state would be 16.4 MB with 21 checks in the
-// catalog. One more check that can be full adds 0.85 MB, so 24 MiB holds 31
-// checks; a test builds that worst case and checks it against this constant.
+// docker_health (at most 500) full, and the warn list of authorized_keys
+// (Check.Warnings) as full as its failing list, the state would be 17.3 MB with 21
+// checks in the catalog. One more check that can be full adds 0.85 MB, so 24 MiB
+// holds 30 checks and that warn list; a test builds that worst case and checks it
+// against this constant.
 //
 // The watch service holds two states at a time, the one of the last run and
 // the one it loads. Two different states of 24.7 MB gave a peak of 104 MB
@@ -167,6 +171,34 @@ type Check struct {
 	Total  int      `json:"total,omitempty"`
 	Keys   []string `json:"keys,omitempty"`
 	Digest string   `json:"digest,omitempty"`
+	// Warnings are the warn items found next to the findings of a check that
+	// fails or is in a partial error, for a probe that asks for them to be
+	// compared (result.Result.KeepWarnings: authorized_keys). nil says that
+	// the run did not record them, so there is nothing to compare with; an
+	// empty list says that there were none. A file written by a keepwatch
+	// that does not know the field reads as nil, and such a keepwatch does
+	// not read a file that holds it (an unknown field, see parse).
+	Warnings *ItemList `json:"warnings,omitempty"`
+}
+
+// ItemList is a second list of items of a check. Items, Total, Keys and Digest
+// mean what they mean in Check.
+type ItemList struct {
+	Items  []Item   `json:"items"`
+	Total  int      `json:"total,omitempty"`
+	Keys   []string `json:"keys,omitempty"`
+	Digest string   `json:"digest,omitempty"`
+}
+
+// WarningList returns the warn items of Warnings in the form of a check, so
+// that Capped, SetTotal, SetKeys and SetDigest apply to them, or nil when the
+// run did not record them. The result shares its slices with c.
+func (c *Check) WarningList() *Check {
+	w := c.Warnings
+	if w == nil {
+		return nil
+	}
+	return &Check{ID: c.ID, Kind: c.Kind, Status: c.Status, Severity: c.Severity, Items: w.Items, Total: w.Total, Keys: w.Keys, Digest: w.Digest}
 }
 
 // Item is one evidence item.
@@ -243,35 +275,22 @@ var statusRank = map[result.Status]int{
 // Results that share a check id (the engine reports one exception_expired
 // result per expired exception) are merged into one check: the most severe
 // status, the highest severity and the union of the items. If any of them is
-// capped, the merged check carries the union of their sets.
+// capped, the merged check carries the union of their sets. The warnings of a
+// result that asks to keep them are merged the same way, into Check.Warnings.
 func FromResults(rs []result.Result, now time.Time, clean func(string) string) *State {
 	if clean == nil {
 		clean = func(s string) string { return s }
 	}
-	// part is what one result contributes to a check.
-	type part struct {
-		items []result.Evidence
-		set   *result.EvidenceSet // nil when the result was not capped
-	}
 	st := &State{SchemaVersion: SchemaVersion, RunAt: now.UTC().Truncate(time.Second)}
 	index := map[string]int{}
-	var parts [][]part // per check
+	var parts, warnParts [][]part // per check
 	for _, r := range rs {
-		items, set := r.Listed(), r.Set
-		if set == nil && len(items) > maxItems {
-			// A probe that did not cut its list: cut it here, so that the
-			// state stays valid and the whole list is still compared.
-			set = result.NewEvidenceSet(items)
-			items = append([]result.Evidence(nil), items...)
-			sort.SliceStable(items, func(i, j int) bool { return items[i].Subject < items[j].Subject })
-			items = items[:displayItems]
-		}
 		i, dup := index[r.CheckID]
 		if !dup {
 			i = len(st.Checks)
 			index[r.CheckID] = i
 			st.Checks = append(st.Checks, Check{ID: r.CheckID, Kind: r.Kind, Status: r.Status, Severity: r.Severity, Items: []Item{}})
-			parts = append(parts, nil)
+			parts, warnParts = append(parts, nil), append(warnParts, nil)
 		} else {
 			c := &st.Checks[i]
 			if statusRank[r.Status] > statusRank[c.Status] {
@@ -281,32 +300,70 @@ func FromResults(rs []result.Result, now time.Time, clean func(string) string) *
 				c.Severity = r.Severity
 			}
 		}
-		parts[i] = append(parts[i], part{items, set})
 		c := &st.Checks[i]
-		for _, ev := range items {
-			addItem(c, ev, clean)
+		p := newPart(r.Listed(), r.Set)
+		parts[i] = append(parts[i], p)
+		for _, ev := range p.items {
+			c.Items = addItem(c.Items, ev, clean)
 		}
-	}
-	for i, ps := range parts {
-		var sets []*result.EvidenceSet
-		capped := false
-		for _, p := range ps {
-			capped = capped || p.set != nil
-		}
-		if !capped {
+		if !r.KeepWarnings {
 			continue
 		}
-		for _, p := range ps {
-			if p.set == nil {
-				p.set = result.NewEvidenceSet(p.items)
-			}
-			sets = append(sets, p.set)
+		if c.Warnings == nil {
+			c.Warnings = &ItemList{Items: []Item{}}
 		}
-		set := unionSets(sets)
+		w := newPart(r.ListedWarnings(), r.WarningsSet)
+		warnParts[i] = append(warnParts[i], w)
+		for _, ev := range w.items {
+			c.Warnings.Items = addItem(c.Warnings.Items, ev, clean)
+		}
+	}
+	for i := range st.Checks {
 		c := &st.Checks[i]
-		c.Total, c.Keys, c.Digest = set.Total, set.Keys, set.Digest
+		if set := setOfParts(parts[i]); set != nil {
+			c.Total, c.Keys, c.Digest = set.Total, set.Keys, set.Digest
+		}
+		if set := setOfParts(warnParts[i]); set != nil {
+			c.Warnings.Total, c.Warnings.Keys, c.Warnings.Digest = set.Total, set.Keys, set.Digest
+		}
 	}
 	return st
+}
+
+// part is what one result contributes to a list of a check.
+type part struct {
+	items []result.Evidence
+	set   *result.EvidenceSet // nil when the list was not cut
+}
+
+// newPart returns the part of a list and its set, which is nil when the probe
+// did not cut the list.
+func newPart(items []result.Evidence, set *result.EvidenceSet) part {
+	if set == nil && len(items) > maxItems {
+		// A probe that did not cut its list: cut it here, so that the
+		// state stays valid and the whole list is still compared.
+		set = result.NewEvidenceSet(items)
+		items = append([]result.Evidence(nil), items...)
+		sort.SliceStable(items, func(i, j int) bool { return items[i].Subject < items[j].Subject })
+		items = items[:displayItems]
+	}
+	return part{items, set}
+}
+
+// setOfParts returns the set of the union of the parts' lists, or nil when
+// none of them was cut.
+func setOfParts(ps []part) *result.EvidenceSet {
+	if !slices.ContainsFunc(ps, func(p part) bool { return p.set != nil }) {
+		return nil
+	}
+	sets := make([]*result.EvidenceSet, len(ps))
+	for i, p := range ps {
+		if p.set == nil {
+			p.set = result.NewEvidenceSet(p.items)
+		}
+		sets[i] = p.set
+	}
+	return unionSets(sets)
 }
 
 // unionSets returns the set of the union of the lists that sets describe. When
@@ -350,17 +407,17 @@ func rankOfSeverity(s result.Severity) int {
 	return -1
 }
 
-// addItem adds an evidence item, or folds it into the item with the same key:
-// the item counts as excepted only if every occurrence is.
-func addItem(c *Check, ev result.Evidence, clean func(string) string) {
+// addItem adds an evidence item to a list, or folds it into the item with the
+// same key: the item counts as excepted only if every occurrence is.
+func addItem(items []Item, ev result.Evidence, clean func(string) string) []Item {
 	key := result.SubjectKey(ev.Subject)
-	for i := range c.Items {
-		if c.Items[i].Key == key {
-			c.Items[i].Excepted = c.Items[i].Excepted && ev.Excepted
-			return
+	for i := range items {
+		if items[i].Key == key {
+			items[i].Excepted = items[i].Excepted && ev.Excepted
+			return items
 		}
 	}
-	c.Items = append(c.Items, Item{Key: key, Subject: truncate(clean(ev.Subject), displayRunes), Excepted: ev.Excepted})
+	return append(items, Item{Key: key, Subject: truncate(clean(ev.Subject), displayRunes), Excepted: ev.Excepted})
 }
 
 func truncate(s string, runes int) string {
@@ -452,24 +509,34 @@ func validate(s *State) error {
 		if _, err := result.ParseSeverity(string(c.Severity)); err != nil {
 			return problemf("%s: %v", where, err)
 		}
-		if len(c.Items) > maxItems {
-			return problemf("%s: %d items, at most %d are accepted", where, len(c.Items), maxItems)
-		}
-		keys := map[string]bool{}
-		for j, it := range c.Items {
-			if !keyRe.MatchString(it.Key) || keys[it.Key] {
-				return problemf("%s.items[%d]: invalid or duplicate key", where, j)
-			}
-			keys[it.Key] = true
-			if len(it.Subject) > maxSubjectLen {
-				return problemf("%s.items[%d]: invalid subject", where, j)
-			}
-		}
-		if err := validateSet(c, where); err != nil {
+		if err := validateList(c, where); err != nil {
 			return err
+		}
+		if w := c.WarningList(); w != nil {
+			if err := validateList(w, where+".warnings"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// validateList checks the listed items of a list and its key set.
+func validateList(c *Check, where string) error {
+	if len(c.Items) > maxItems {
+		return problemf("%s: %d items, at most %d are accepted", where, len(c.Items), maxItems)
+	}
+	keys := map[string]bool{}
+	for j, it := range c.Items {
+		if !keyRe.MatchString(it.Key) || keys[it.Key] {
+			return problemf("%s.items[%d]: invalid or duplicate key", where, j)
+		}
+		keys[it.Key] = true
+		if len(it.Subject) > maxSubjectLen {
+			return problemf("%s.items[%d]: invalid subject", where, j)
+		}
+	}
+	return validateSet(c, where)
 }
 
 // validateSet checks the key set of a check. A check has none, or all of
@@ -520,18 +587,31 @@ func validateSet(c *Check, where string) error {
 // subject lengths, at least one check) are not applied, so a legitimate run
 // can never fail it. Per check it applies validateSet (keys hash-sized, sorted
 // and unique, the total, the digest, every listed item in the set) and requires
-// that no more items are listed than the set holds. The error names the check
-// and the rule, never a subject.
+// that no more items are listed than the set holds, for the check's own list
+// and for its warnings. The error names the check and the rule, never a
+// subject.
 func CheckConsistency(s *State) error {
 	for i := range s.Checks {
 		c := &s.Checks[i]
 		where := "check " + strconv.Quote(c.ID)
-		if err := validateSet(c, where); err != nil {
+		if err := checkList(c, where); err != nil {
 			return err
 		}
-		if c.Capped() && len(c.Items) > c.Total {
-			return problemf("%s: %d items listed for a total of %d", where, len(c.Items), c.Total)
+		if w := c.WarningList(); w != nil {
+			if err := checkList(w, where+" warnings"); err != nil {
+				return err
+			}
 		}
+	}
+	return nil
+}
+
+func checkList(c *Check, where string) error {
+	if err := validateSet(c, where); err != nil {
+		return err
+	}
+	if c.Capped() && len(c.Items) > c.Total {
+		return problemf("%s: %d items listed for a total of %d", where, len(c.Items), c.Total)
 	}
 	return nil
 }

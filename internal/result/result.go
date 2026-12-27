@@ -103,12 +103,28 @@ type Result struct {
 	// warnings, the set of the warnings replaces this one. It is not part of
 	// any output.
 	Set *EvidenceSet `json:"-"`
+	// Warnings are the warn items found next to the findings of a fail or of
+	// a partial error, which are not in Evidence, and WarningsSet is their
+	// complete set, as Set is that of Evidence. KeepWarnings is true when the
+	// probe asks for them to be kept for the comparison with the next run:
+	// Warnings then holds all warn items the run found, and an empty list
+	// says that it found none, which differs from not having collected them.
+	// None of the three is part of any output.
+	Warnings     []Evidence   `json:"-"`
+	WarningsSet  *EvidenceSet `json:"-"`
+	KeepWarnings bool         `json:"-"`
 }
 
 // Listed returns the evidence items without the marker of a cut list.
-func (r Result) Listed() []Evidence {
-	if r.Set != nil && len(r.Evidence) > 0 {
-		return r.Evidence[:len(r.Evidence)-1]
+func (r Result) Listed() []Evidence { return listed(r.Evidence, r.Set) }
+
+// ListedWarnings returns the warn items without the marker of a cut list.
+func (r Result) ListedWarnings() []Evidence { return listed(r.Warnings, r.WarningsSet) }
+
+// listed drops the marker of a list that set says was cut.
+func listed(items []Evidence, set *EvidenceSet) []Evidence {
+	if set != nil && len(items) > 0 {
+		return items[:len(items)-1]
 	}
-	return r.Evidence
+	return items
 }

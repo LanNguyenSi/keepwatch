@@ -631,15 +631,21 @@ func TestPendingUpdatesLeaveOtherSignalsAlone(t *testing.T) {
 func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 	ex := func(it state.Item) state.Item { it.Excepted = true; return it }
 	x, y := item("raw-x", "x"), item("raw-y", "y")
+	w := item("raw-w", "w")
+	// warned records items as the warn items of c.
+	warned := func(c state.Check, items ...state.Item) state.Check {
+		c.Warnings = &state.ItemList{Items: append([]state.Item{}, items...)}
+		return c
+	}
 	tokA, tokB := item("tok-A", "[r]"), item("tok-B", "[r]")
 	run0 := st(t0,
-		chk("c", result.Fail, result.High, x),
+		warned(chk("c", result.Fail, result.High, x)),
 		chk("d", result.Pass, result.High),
 		upd("u", result.Pass, result.High),
 		chk("a", result.Fail, result.High, tokA),
 	)
 	run1 := st(t0.Add(time.Hour),
-		chk("c", result.Fail, result.High, x, y),
+		warned(chk("c", result.Fail, result.High, x, y), w),
 		chk("d", result.Fail, result.High, x),
 		upd("u", result.Fail, result.High, pkgs(0, 2)...),
 		chk("a", result.Fail, result.High, tokA, tokB),
@@ -655,6 +661,8 @@ func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 		switch g.Fingerprint {
 		case event.FingerprintOf(RuleID, "c", "subject_new", "key:"+y.Key):
 			scopes["item"] = g.Scope
+		case event.FingerprintOf(RuleID, "c", "subject_new", "key:"+w.Key):
+			scopes["warn item"] = g.Scope
 		case event.FingerprintOf(RuleID, "d", "new_failure", ""):
 			scopes["check"] = g.Scope
 		case pendingFP("u"):
@@ -663,7 +671,7 @@ func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 			scopes["fallback"] = g.Scope
 		}
 	}
-	if len(scopes) != 4 {
+	if len(scopes) != 5 {
 		t.Fatalf("signals %+v", first.Signals)
 	}
 	sortedKeys := func(items ...state.Item) []string {
@@ -682,6 +690,8 @@ func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 	}
 	tooLong := chk("c", result.Fail, result.High, x)
 	tooLong.Total, tooLong.Digest = result.MaxKeys+1, "digest"
+	warnTooLong := warned(chk("c", result.Fail, result.High, x))
+	warnTooLong.Warnings.Total, warnTooLong.Warnings.Digest = result.MaxKeys+1, "digest"
 	later := t0.Add(2 * time.Hour)
 	for _, tc := range []struct {
 		name     string
@@ -702,6 +712,12 @@ func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 		{name: "item: the check is skipped", scope: "item", check: ptr(chk("c", result.Skipped, result.High))},
 		{name: "item: the check is excepted", scope: "item", check: ptr(chk("c", result.Excepted, result.High))},
 		{name: "item: the check is missing", scope: "item"},
+		{name: "warn item: still a warning of the failing check", scope: "warn item", check: ptr(warned(chk("c", result.Fail, result.High, x), w))},
+		{name: "warn item: gone", scope: "warn item", check: ptr(warned(chk("c", result.Fail, result.High, x))), want: GoneItem},
+		{name: "warn item: the check warns and lists it", scope: "warn item", check: ptr(chk("c", result.Warn, result.High, w))},
+		{name: "warn item: warn list too long for its keys", scope: "warn item", check: &warnTooLong},
+		{name: "item: failing list too long next to a recorded warn list", scope: "item", check: ptr(warned(tooLong, w))},
+		{name: "item: kept while the warn list does not hold it", scope: "item", check: ptr(warned(chk("c", result.Fail, result.High, x, y), w))},
 		{name: "check: passes", scope: "check", check: ptr(chk("d", result.Pass, result.High)), want: GonePass},
 		{name: "check: still fails without its item", scope: "check", check: ptr(chk("d", result.Fail, result.High))},
 		{name: "check: warns", scope: "check", check: ptr(chk("d", result.Warn, result.High))},
