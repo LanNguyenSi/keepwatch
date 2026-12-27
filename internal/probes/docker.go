@@ -73,8 +73,8 @@ var dockerPidFiles = []string{"/run/docker.pid", "/var/run/docker.pid"}
 // namespace, the network namespace and the root directory of process 1 (see
 // onHost), so that a dockerd inside a container is not taken for one of the
 // host. A candidate whose owner, program, namespaces or command line cannot be
-// read is error; one that is gone by now, or exiting (ESRCH), is left out. The process of the pid
-// file is not examined a second time. "docker ps" runs before the search, so a
+// read is error; one that is gone by now, or exiting (ESRCH), is left out. The
+// process of the pid file is not examined a second time. "docker ps" runs before the search, so a
 // daemon that socket activation starts for it is found. When "docker ps"
 // answers or a pid file exists and no daemon was found (podman, a remote
 // context, a stale pid file, a daemon in another namespace or root directory,
@@ -200,18 +200,21 @@ type dockerd struct {
 // running daemons, and the default when none was found or when a daemon was
 // not examined (it may use the default).
 func (d *dockerRun) configFiles(unexamined bool) []string {
-	var files []string
+	var named []string
 	for _, dm := range d.daemons {
-		f := dm.configFile
+		named = append(named, dm.configFile)
+	}
+	if unexamined || len(d.daemons) == 0 {
+		named = append(named, "")
+	}
+	var files []string
+	for _, f := range named {
 		if f == "" {
 			f = dockerDaemonJSON
 		}
 		if !slices.Contains(files, f) {
 			files = append(files, f)
 		}
-	}
-	if (unexamined || len(d.daemons) == 0) && !slices.Contains(files, dockerDaemonJSON) {
-		files = append(files, dockerDaemonJSON)
 	}
 	return files
 }
