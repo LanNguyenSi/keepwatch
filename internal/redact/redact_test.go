@@ -745,7 +745,7 @@ var wholeValues = []struct {
 
 	// A flag or a name that is taken as a value asks for the value behind it.
 	{"token flag behind a password flag", "mysql\x00--password\x00--token\x00k3y\x00db", `mysql\x00--password\x00[REDACTED]\x00[REDACTED]\x00db`},
-	{"passphrase flag behind a flag without value", "pg_dump\x00--no-password\x00--passphrase\x00k3y\x00db", `pg_dump\x00--no-password\x00[REDACTED]\x00[REDACTED]\x00db`},
+	{"passphrase flag behind a flag without value", "pg_dump\x00--no-password\x00--passphrase\x00k3y x\x00db", `pg_dump\x00--no-password\x00[REDACTED]\x00[REDACTED]\x00db`},
 	{"three flags", "--password\x00--passphrase\x00--passwd\x00k3y x\x00db", `--password\x00[REDACTED]\x00[REDACTED]\x00[REDACTED]\x00db`},
 	{"quoted flag as a flag value", `--token "--password" k3y x`, "--token [REDACTED] [REDACTED] x"},
 	{"flag glued behind a quoted value", `--password "A"--password "B"`, "--password [REDACTED] [REDACTED]"},
