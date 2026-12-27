@@ -105,7 +105,7 @@ adjacent ones stop short.
   each would cost false positives in text that is no secret:
   - a token with a short or common prefix (AWS key id, `sk-`, ntfy `tk_`,
     Google, Stripe, JWT) glued to a letter, digit or underscore in front of it
-    (the start rule is `internal/redact/redact.go:175#"const tokenStart"`; GitHub,
+    (the start rule is `internal/redact/redact.go:174#"const tokenStart"`; GitHub,
     GitLab and Slack tokens, and the scheme of a URL, are found after any
     character, and every built-in shape is found behind a CSI (color) sequence;
     other escape sequences are not recognised: `ESC ( B`, `ESC c`, the 8-bit CSI
@@ -119,7 +119,7 @@ adjacent ones stop short.
     not looked for; the `user:password` form can also redact ordinary text such
     as `https://example.com mailto:admin@example.com`, which is accepted and
     pinned in the tests (the URL rule is
-    `internal/redact/redact.go:188#"scheme://user:password@host and scheme://token@host"`);
+    `internal/redact/redact.go:187#"scheme://user:password@host and scheme://token@host"`);
   - the keyword rules for `pass`, `pwd`, `NAME_KEY` and flags take the
     character in front of the keyword into their match, so a second value that
     starts right where a quoted first one ended (`pass="A"pass="B"`,
@@ -141,7 +141,7 @@ adjacent ones stop short.
   - a keyword or a flag that a rule takes as the value of the one before it is
     not looked at again by that rule: `pwd: pwd: secret` keeps the last word
     (the values of different rules are matched together, see
-    `internal/redact/redact.go:229#"var valueRules"`);
+    `internal/redact/redact.go:228#"var valueRules"`);
   - an `Authorization` or `Cookie` header with no value on its line takes text
     of the following lines with it (more is redacted, not less);
   - a secret with no shape of its own, as before.
