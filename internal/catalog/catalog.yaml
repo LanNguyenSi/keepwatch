@@ -127,8 +127,9 @@ checks:
     kind: security_updates
     params:
       max_list_age_hours: 48
+      max_security_list_age_hours: 336
     severity: high
-    rationale: A pending security update is a known hole with a published fix. The check simulates an upgrade against the package lists the host has and names the packages from a security pocket; it warns when the lists are old, because then it cannot see newer updates.
+    rationale: A pending security update is a known hole with a published fix. The check simulates an upgrade against the package lists the host has and names the packages from a security pocket; it warns when the lists, or those of the security suites, are old, because then it cannot see newer updates.
     fix_hint: Run "apt update && apt upgrade" (or "apt dist-upgrade") and make sure unattended-upgrades is enabled so the lists are refreshed and security updates are applied.
 
   - id: docker.exposure

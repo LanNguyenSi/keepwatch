@@ -27,7 +27,7 @@ const (
 //
 // Which process: every process with the command name sshd that root owns, that
 // runs a program named sshd (the name and the owner do not say which program
-// runs; see runsSSHD) and that shares the pid namespace, the network namespace
+// runs; see runsProgram) and that shares the pid namespace, the network namespace
 // and the root directory with process 1, so that the daemon of a container is
 // not taken for the one of the host. The mount namespace is not compared: a
 // hardened ssh.service has its own. Every such listener counts, not only the
@@ -58,18 +58,13 @@ const (
 // title of it that is cut before the end of that mark is not read. A daemon
 // whose sshd is a link to a program with another file name is not found.
 func sshdCommandLine(env *Env) (item result.Evidence, clause string, ok bool) {
-	comms, err := env.glob("/proc/[0-9]*/comm")
+	procs, err := processesNamed(env, "sshd")
 	if err != nil {
 		return result.Evidence{}, "", false
 	}
 	var o, f bool
-	for _, c := range comms {
+	for _, proc := range procs {
 		// A process that cannot be read, or is gone by now, is left out.
-		name, err := env.FS.ReadFile(c, 64)
-		if err != nil || string(name) != "sshd\n" {
-			continue
-		}
-		proc := path.Dir(c)
 		if uid, err := env.owner(proc); err != nil || uid != 0 {
 			continue
 		}
@@ -78,7 +73,12 @@ func sshdCommandLine(env *Env) (item result.Evidence, clause string, ok bool) {
 			continue
 		}
 		po, pf := listenerOptions(string(raw))
-		if (po || pf) && runsSSHD(env, proc) && onHost(env, proc) {
+		if !po && !pf {
+			continue
+		}
+		runs, rerr := runsProgram(env, proc, "sshd")
+		here, herr := onHost(env, proc)
+		if rerr == nil && herr == nil && runs && here {
 			o, f = o || po, f || pf
 		}
 	}
@@ -150,27 +150,44 @@ func listenerOptions(cmdline string) (o, f bool) {
 	return o, f
 }
 
-// runsSSHD reports whether the program of the process at proc (/proc/<pid>) is
-// named sshd. The kernel adds " (deleted)" to the link of a program that was
+// processesNamed returns the /proc/<pid> directory of every process whose
+// command name is name. A process whose name cannot be read, or that is gone by
+// now, is left out: without the name it cannot be told apart from any other.
+func processesNamed(env *Env, name string) ([]string, error) {
+	comms, err := env.glob("/proc/[0-9]*/comm")
+	if err != nil {
+		return nil, err
+	}
+	var procs []string
+	for _, c := range comms {
+		if got, err := env.FS.ReadFile(c, 64); err == nil && string(got) == name+"\n" {
+			procs = append(procs, path.Dir(c))
+		}
+	}
+	return procs, nil
+}
+
+// runsProgram reports whether the program of the process at proc (/proc/<pid>)
+// is named name. The kernel adds " (deleted)" to the link of a program that was
 // replaced or removed since it started, as a package update does to the running
-// daemon. It is false when the link cannot be read.
-func runsSSHD(env *Env, proc string) bool {
+// daemon.
+func runsProgram(env *Env, proc, name string) (bool, error) {
 	program, err := env.readLink(proc + "/exe")
 	if err != nil {
-		return false
+		return false, err
 	}
-	return path.Base(strings.TrimSuffix(program, " (deleted)")) == "sshd"
+	return path.Base(strings.TrimSuffix(program, " (deleted)")) == name, nil
 }
 
 // onHost reports whether the process at proc (/proc/<pid>) lives where
-// process 1 does. It is false when that cannot be told.
-func onHost(env *Env, proc string) bool {
+// process 1 does: the same pid and network namespace and root directory.
+func onHost(env *Env, proc string) (bool, error) {
 	for _, what := range []string{"/ns/pid", "/ns/net", "/root"} {
 		if same, err := env.sameFile(proc+what, "/proc/1"+what); err != nil || !same {
-			return false
+			return false, err
 		}
 	}
-	return true
+	return true, nil
 }
 
 // withSSHDCommandLine adds the finding of sshdCommandLine to the outcome of a

@@ -156,6 +156,16 @@ func TestSecurityUpdatesCaptured(t *testing.T) {
 func TestSecurityUpdatesListAge(t *testing.T) {
 	current := aptRunner("Reading package lists...\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n")
 	pending := aptRunner(aptOut(1, 0, "Inst libc6 [1] (2 Ubuntu:24.04/noble-security [arm64])\n"))
+	// suites is a file system with one InRelease per suite, each of its age.
+	suites := func(ages map[string]time.Duration) probestest.FakeFS {
+		times := map[string]time.Time{}
+		for suite, age := range ages {
+			times["/var/lib/apt/lists/archive.example_dists_"+suite+"_InRelease"] = t0.Add(-age)
+		}
+		return probestest.FakeFS{Times: times}
+	}
+	const twoWeeks = 336 * time.Hour
+	secOnly := []string{"apt-security-lists"}
 	cases := []struct {
 		name   string
 		params map[string]any
@@ -163,17 +173,27 @@ func TestSecurityUpdatesListAge(t *testing.T) {
 		run    *fake.FakeRunner
 		want   result.Status
 		sub    string
+		items  []string // of a warn, default apt-lists
 	}{
-		{"fresh", nil, lists(time.Hour), current, result.Pass, "1 hours old"},
-		{"exactly the limit", nil, lists(48 * time.Hour), current, result.Pass, "48 hours old"},
-		{"one second over the limit", nil, lists(48*time.Hour + time.Second), current, result.Warn, "48 hours old"},
-		{"days are shown beyond three", nil, lists(100 * time.Hour), current, result.Warn, "4 days old"},
-		{"custom limit", map[string]any{"max_list_age_hours": 2}, lists(3 * time.Hour), current, result.Warn, "3 hours old"},
-		{"custom limit, within", map[string]any{"max_list_age_hours": 2}, lists(2 * time.Hour), current, result.Pass, ""},
-		{"no InRelease file", nil, probestest.FakeFS{}, current, result.Warn, "age is unknown"},
-		{"timestamp in the future", nil, lists(-time.Hour), current, result.Warn, "future"},
-		{"stale lists do not hide a pending update", nil, lists(500 * time.Hour), pending, result.Fail, "stale"},
-		{"a pending update with fresh lists", nil, lists(time.Hour), pending, result.Fail, "1 hours old"},
+		{"fresh", nil, lists(time.Hour), current, result.Pass, "1 hours old", nil},
+		{"exactly the limit", nil, lists(48 * time.Hour), current, result.Pass, "48 hours old", nil},
+		{"one second over the limit", nil, lists(48*time.Hour + time.Second), current, result.Warn, "48 hours old", nil},
+		{"days are shown beyond three", nil, lists(100 * time.Hour), current, result.Warn, "4 days old", nil},
+		{"custom limit", map[string]any{"max_list_age_hours": 2}, lists(3 * time.Hour), current, result.Warn, "3 hours old", nil},
+		{"custom limit, within", map[string]any{"max_list_age_hours": 2}, lists(2 * time.Hour), current, result.Pass, "", nil},
+		{"no InRelease file", nil, probestest.FakeFS{}, current, result.Warn, "age is unknown", nil},
+		{"timestamp in the future", nil, lists(-time.Hour), current, result.Warn, "future", nil},
+		{"stale lists do not hide a pending update", nil, lists(500 * time.Hour), pending, result.Fail, "stale", nil},
+		{"a pending update with fresh lists", nil, lists(time.Hour), pending, result.Fail, "1 hours old", nil},
+		{"security lists at the limit", nil, suites(map[string]time.Duration{"x": time.Hour, "x-security": twoWeeks}), current, result.Pass, "1 hours old", nil},
+		{"security lists over the limit", nil, suites(map[string]time.Duration{"x": time.Hour, "x-security": twoWeeks + time.Second}), current, result.Warn, "security suites are 14 days old", secOnly},
+		{"apps security suite over the limit", nil, suites(map[string]time.Duration{"x": time.Hour, "x-apps-security": 400 * time.Hour}), current, result.Warn, "16 days old", secOnly},
+		{"the newest security suite counts", nil, suites(map[string]time.Duration{"x": time.Hour, "x-security": time.Hour, "x-infra-security": 1000 * time.Hour}), current, result.Pass, "", nil},
+		{"another suite may be old", nil, suites(map[string]time.Duration{"x": 1000 * time.Hour, "x-security": time.Hour}), current, result.Pass, "", nil},
+		{"custom security limit", map[string]any{"max_security_list_age_hours": 24}, suites(map[string]time.Duration{"x": time.Hour, "x-security": 25 * time.Hour}), current, result.Warn, "25 hours old", secOnly},
+		{"no security suite", nil, suites(map[string]time.Duration{"x": time.Hour}), current, result.Pass, "no InRelease file of a security suite", nil},
+		{"both rules", nil, suites(map[string]time.Duration{"x": 500 * time.Hour, "x-security": 500 * time.Hour}), current, result.Warn, "security suites are 20 days old", []string{"apt-lists", "apt-security-lists"}},
+		{"old security lists do not hide a pending update", nil, suites(map[string]time.Duration{"x": time.Hour, "x-security": 500 * time.Hour}), pending, result.Fail, "stale", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -183,7 +203,11 @@ func TestSecurityUpdatesListAge(t *testing.T) {
 				wantSummary(t, o, c.sub)
 			}
 			if c.want == result.Warn {
-				if len(o.Evidence) != 1 || o.Evidence[0].Subject != "apt-lists" {
+				items := c.items
+				if items == nil {
+					items = []string{"apt-lists"}
+				}
+				if !eq(subjects(o), items) {
 					t.Fatalf("evidence %+v", o.Evidence)
 				}
 			}
@@ -367,6 +391,9 @@ func TestSecurityUpdatesParams(t *testing.T) {
 		"bool":      {"max_list_age_hours": true},
 		"unknown":   {"max_age": 1},
 		"list":      {"max_list_age_hours": []any{1}},
+
+		"security zero":      {"max_security_list_age_hours": 0},
+		"security too large": {"max_security_list_age_hours": 24*365 + 1},
 	} {
 		t.Run(name, func(t *testing.T) { prepareErr(t, "security_updates", params) })
 	}
@@ -494,7 +521,7 @@ func TestSecurityUpdatesSupersededSecurityFix(t *testing.T) {
 	t.Run("stale lists are a warning next to the failure", func(t *testing.T) {
 		o := execAt(updatesProbe(t, nil), policyRunner(sim, policyText("pkg-a", "3.0@noble-updates", "2.0@noble-security", "*1.0@dpkg")), lists(500*time.Hour), t0)
 		wantStatus(t, o, result.Fail)
-		if len(o.Warnings) != 1 || o.Warnings[0].Subject != "apt-lists" {
+		if len(o.Warnings) != 2 || o.Warnings[0].Subject != "apt-lists" || o.Warnings[1].Subject != "apt-security-lists" {
 			t.Fatalf("warnings %+v", o.Warnings)
 		}
 		o = execAt(updatesProbe(t, nil), policyRunner(sim, policyText("pkg-a", "3.0@noble-updates", "2.0@noble-security", "*1.0@dpkg")), lists(time.Hour), t0)

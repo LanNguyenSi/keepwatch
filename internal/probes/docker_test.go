@@ -1,7 +1,9 @@
 package probes_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -350,6 +352,7 @@ func TestDockerCommandLine(t *testing.T) {
 		o := exec(dockerProbe(t), none, fsys)
 		wantStatus(t, o, result.Pass)
 		wantSummary(t, o, "stale")
+		wantSummary(t, o, "no dockerd process of the host was found")
 	})
 	t.Run("the second pid file is used when the first is missing", func(t *testing.T) {
 		fsys := probestest.FakeFS{Files: map[string]string{"/var/run/docker.pid": "4242", "/proc/4242/cmdline": cmd("-H", "tcp://0.0.0.0:1"), "/proc/4242/comm": "dockerd\n"}}
@@ -777,4 +780,95 @@ func TestDockerCommandLineShorthandGroups(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dockerProc adds a dockerd process of the host with the arguments args.
+func dockerProc(fsys *probestest.FakeFS, pid string, args ...string) {
+	if fsys.Files == nil {
+		fsys.Files = map[string]string{}
+	}
+	if fsys.Links == nil {
+		fsys.Links = map[string]string{}
+	}
+	fsys.Files["/proc/"+pid+"/comm"] = "dockerd\n"
+	fsys.Files["/proc/"+pid+"/cmdline"] = strings.Join(append([]string{"/usr/bin/dockerd"}, args...), "\x00") + "\x00"
+	fsys.Links["/proc/"+pid+"/exe"] = "/usr/bin/dockerd"
+}
+
+// startingRunner is a runner whose first command starts the daemon.
+type startingRunner struct {
+	execx.Runner
+	start func()
+}
+
+func (s startingRunner) Run(ctx context.Context, argv []string, opts execx.Opts) (execx.Result, error) {
+	s.start()
+	return s.Runner.Run(ctx, argv, opts)
+}
+
+func TestDockerProcessSearch(t *testing.T) {
+	const noDaemon = "no dockerd process of the host was found"
+	none := newRunner().AddResult(dockerPs, inline("", 0))
+	denied := fs.ErrPermission
+	cases := []struct {
+		name string
+		mod  func(h *probestest.FakeFS)
+		want result.Status
+		sub  string
+	}{
+		{"a daemon without a pid file", func(h *probestest.FakeFS) {}, result.Fail, "dockerd tcp://0.0.0.0:2375"},
+		{"its program was replaced since the start", func(h *probestest.FakeFS) { h.Links["/proc/500/exe"] = "/usr/bin/dockerd (deleted)" }, result.Fail, ""},
+		{"only another mount namespace", func(h *probestest.FakeFS) { h.Identity["/proc/500/ns/mnt"] = "x" }, result.Fail, ""},
+		{"another command name", func(h *probestest.FakeFS) { h.Files["/proc/500/comm"] = "dockerd-x\n" }, result.Pass, noDaemon},
+		{"owned by a user", func(h *probestest.FakeFS) { h.Owners["/proc/500"] = 1000 }, result.Pass, noDaemon},
+		{"another program", func(h *probestest.FakeFS) { h.Links["/proc/500/exe"] = "/usr/bin/other" }, result.Pass, noDaemon},
+		{"another pid namespace", func(h *probestest.FakeFS) { h.Identity["/proc/500/ns/pid"] = "container" }, result.Pass, noDaemon},
+		{"another network namespace", func(h *probestest.FakeFS) { h.Identity["/proc/500/ns/net"] = "container" }, result.Pass, noDaemon},
+		{"another root directory", func(h *probestest.FakeFS) { h.Identity["/proc/500/root"] = "container" }, result.Pass, noDaemon},
+		{"the owner cannot be read", func(h *probestest.FakeFS) { h.Errs["/proc/500"] = denied }, result.Error, "cannot examine the dockerd process 500"},
+		{"the program cannot be read", func(h *probestest.FakeFS) { h.Errs["/proc/500/exe"] = denied }, result.Error, "cannot examine the dockerd process 500"},
+		{"a namespace cannot be read", func(h *probestest.FakeFS) { h.Errs["/proc/500/ns/net"] = denied }, result.Error, "cannot examine the dockerd process 500"},
+		{"the command line cannot be read", func(h *probestest.FakeFS) { h.Errs["/proc/500/cmdline"] = denied }, result.Error, "cannot examine the dockerd process 500"},
+		{"gone before its program was read", func(h *probestest.FakeFS) { delete(h.Links, "/proc/500/exe") }, result.Pass, noDaemon},
+		{"gone before its command line was read", func(h *probestest.FakeFS) { h.Errs["/proc/500/cmdline"] = fs.ErrNotExist }, result.Pass, noDaemon},
+		{"the processes cannot be listed", func(h *probestest.FakeFS) { h.GlobErr = errors.New("boom") }, result.Error, "cannot list the processes"},
+		{"a stale pid file next to it", func(h *probestest.FakeFS) { h.Files["/run/docker.pid"] = "4242" }, result.Fail, "stale"},
+		{"two daemons with the same host", func(h *probestest.FakeFS) { dockerProc(h, "501", "-H", "tcp://0.0.0.0:2375") }, result.Fail, "1 docker exposure finding(s)"},
+		{"a second daemon with a config file of its own", func(h *probestest.FakeFS) {
+			dockerProc(h, "501", "--config-file=/etc/second.json")
+			h.Files["/etc/second.json"] = `{"hosts": ["tcp://203.0.113.1:2"]}`
+			h.Files["/etc/docker/daemon.json"] = `{"hosts": ["tcp://198.51.100.1:1"]}`
+		}, result.Fail, "3 docker exposure finding(s): daemon.json tcp://198.51.100.1:1, daemon.json tcp://203.0.113.1:2, dockerd tcp://0.0.0.0:2375"},
+		{"also named by the pid file, its program unreadable", func(h *probestest.FakeFS) {
+			h.Files["/run/docker.pid"] = "500"
+			h.Errs["/proc/500/exe"] = denied
+		}, result.Fail, "1 docker exposure finding(s)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := probestest.FakeFS{Owners: map[string]uint32{}, Identity: map[string]string{}, Errs: map[string]error{}}
+			dockerProc(&h, "500", "-H", "tcp://0.0.0.0:2375")
+			c.mod(&h)
+			o := exec(dockerProbe(t), none, h)
+			wantStatus(t, o, c.want)
+			if c.sub != "" && !strings.Contains(allText(o), c.sub) {
+				t.Fatalf("%q lacks %q", allText(o), c.sub)
+			}
+			if c.want == result.Fail && strings.Contains(o.Summary, noDaemon) {
+				t.Fatalf("summary %q", o.Summary)
+			}
+		})
+	}
+	t.Run("a daemon found without the docker command is an error", func(t *testing.T) {
+		h := probestest.FakeFS{}
+		dockerProc(&h, "500")
+		o := exec(dockerProbe(t), newRunner().AddError(dockerPs, execx.ErrNotFound), h)
+		wantStatus(t, o, result.Error)
+		wantSummary(t, o, "dockerd is running but the docker command is not installed")
+	})
+	t.Run("a daemon that docker ps starts is examined", func(t *testing.T) {
+		h := probestest.FakeFS{Files: map[string]string{}, Links: map[string]string{}}
+		r := startingRunner{Runner: none, start: func() { dockerProc(&h, "500", "-H", "tcp://0.0.0.0:2375") }}
+		wantStatus(t, dockerProbe(t).Run(context.Background(), &probes.Env{Runner: r, FS: h}), result.Fail)
+	})
 }

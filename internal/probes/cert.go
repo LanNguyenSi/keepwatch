@@ -57,6 +57,9 @@ const (
 // A glob that matches something that is not a certificate file (a directory)
 // makes that match an error, so patterns should name certificate files.
 //
+// A match of a glob that is a symbolic link without a target is an error for
+// that path; a match that is gone itself is left out.
+//
 // The first CERTIFICATE block of a file is examined (for a chain such as
 // fullchain.pem that is the leaf). Remaining validity is NotAfter minus now:
 // below fail_days days is a fail, below warn_days a warn, subject = the path as
@@ -149,7 +152,13 @@ func (c certProbe) Run(ctx context.Context, env *Env) Outcome {
 			case errors.Is(err, errNoCapability):
 				return *errorOutcome("%v", err)
 			case errors.Is(err, fs.ErrNotExist) && !listed[f]:
-				continue // vanished between the glob and the read
+				// A match that is still a symbolic link leads nowhere (a
+				// renewal that removed the target); one that is gone itself
+				// vanished between the glob and the read.
+				if _, lerr := env.readLink(f); lerr != nil {
+					continue
+				}
+				causes = append(causes, fmt.Sprintf("%s is a symbolic link without a target", f))
 			case errors.Is(err, fs.ErrNotExist):
 				causes = append(causes, fmt.Sprintf("%s does not exist", f))
 			case errors.Is(err, ErrTooLarge):

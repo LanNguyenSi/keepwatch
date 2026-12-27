@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,13 +37,13 @@ var dockerPidFiles = []string{"/run/docker.pid", "/var/run/docker.pid"}
 // The daemon. Two sources are read, and a TCP listener in either one fails the
 // check:
 //
-//	the daemon configuration   /etc/docker/daemon.json (or the file named by
-//	                           --config-file on the running daemon): every
-//	                           entry of "hosts" that is "tcp://..." or has no
-//	                           scheme at all (dockerd treats "0.0.0.0:2375" as
-//	                           TCP)
-//	the running daemon         the pid from /run/docker.pid or
-//	                           /var/run/docker.pid, then /proc/<pid>/cmdline,
+//	the daemon configuration   /etc/docker/daemon.json, or the file named by
+//	                           --config-file on a running daemon (each daemon
+//	                           found names its own, or the default)
+//	the running daemons        the command line /proc/<pid>/cmdline of the
+//	                           pid from /run/docker.pid or
+//	                           /var/run/docker.pid and of every other dockerd
+//	                           process of the host,
 //	                           read the way pflag reads it: every -H, -Hvalue,
 //	                           -H=value, --host value and --host=value that is
 //	                           TCP in that sense, also inside a group of
@@ -54,12 +55,28 @@ var dockerPidFiles = []string{"/run/docker.pid", "/var/run/docker.pid"}
 //	                           value, D v h do not. A group with a letter
 //	                           that is not known and an H anywhere is error.
 //
+// Of "hosts" every entry counts that is "tcp://..." or has no scheme at all
+// (dockerd treats "0.0.0.0:2375" as TCP).
+//
 // The process behind the pid file must be owned by root (uid 0), its name
 // (/proc/<pid>/comm) must be dockerd and the first word of its command line
 // must be dockerd, before anything from its command line is used: the pid
 // may have been given to another process since, and the --config-file of a
 // stranger's process would otherwise be read as root. Anything else is error.
 // No such process (a stale pid file) is a note.
+//
+// The other daemons are found in /proc, so that a daemon without a pid file,
+// or a second one, is examined too: processes named dockerd that root owns,
+// that run a program named dockerd (see runsProgram) and that share the pid
+// namespace, the network namespace and the root directory of process 1 (see
+// onHost), so that a dockerd inside a container is not taken for one of the
+// host. A candidate whose owner, program, namespaces or command line cannot be
+// read is error; one that is gone by now is left out. The process of the pid
+// file is not examined a second time. "docker ps" runs before the search, so a
+// daemon that socket activation starts for it is found. When "docker ps"
+// answers and no daemon was found (podman, a remote context, a daemon in
+// another namespace or root directory, such as the snap), the pass says so in
+// a note.
 //
 // The detail names whether TLS is on ("tls" or "tlsverify" in the file, or the
 // flags): a TCP listener with client verification is still a finding, only a
@@ -92,7 +109,7 @@ var dockerPidFiles = []string{"/run/docker.pid", "/var/run/docker.pid"}
 // cannot be reached ("Cannot connect to the Docker daemon", status 1), is
 // error. When docker is not installed the containers are not examined; if
 // there is no daemon.json and no pid file either, the check is skipped; if
-// the pid file names a running dockerd the result is error (the containers
+// a running dockerd was found the result is error (the containers
 // cannot be examined). A file
 // that cannot be read, or an error of one source, makes the status error but
 // keeps the findings already confirmed in the evidence.
@@ -113,21 +130,30 @@ type dockerProbe struct{}
 
 func (dockerProbe) Run(ctx context.Context, env *Env) Outcome {
 	d := &dockerRun{env: env}
-	// The running daemon first: it may name a different config file.
-	cfgPath := dockerDaemonJSON
-	cmdTLS := d.readCmdline()
-	if d.configFile != "" {
-		cfgPath = d.configFile
-	}
-	cfgTLS, cfgSeen := d.readConfig(cfgPath)
-	d.tcpFindings(cmdTLS, cfgTLS)
-
+	// docker ps first: it can start a socket-activated daemon, which the
+	// process search then finds.
 	installed := d.containers(ctx)
-	if !installed && d.daemonRunning {
+	// The running daemons before the configuration: each may name its own
+	// config file.
+	d.readProcesses(d.readPidFile())
+	var cfg []tcpHost
+	cfgSeen := false
+	for _, f := range d.configFiles() {
+		hosts, seen := d.readConfig(f)
+		cfg = append(cfg, hosts...)
+		cfgSeen = cfgSeen || seen
+	}
+	d.tcpFindings(cfg)
+
+	daemonRunning := len(d.daemons) > 0
+	if !installed && daemonRunning {
 		d.causes = append(d.causes, "dockerd is running but the docker command is not installed: the containers cannot be examined")
 	}
 	if !installed && !cfgSeen && !d.pidSeen && len(d.causes) == 0 {
 		return Outcome{Status: result.Skipped, Summary: `program "docker" is not installed and the daemon left no configuration, check skipped`}
+	}
+	if d.haveDocker && !daemonRunning {
+		d.notes = append(d.notes, "no dockerd process of the host was found, so no daemon command line was examined")
 	}
 
 	ev, hidden, set := limitEvidence(d.ev)
@@ -153,12 +179,35 @@ type dockerRun struct {
 	ev         []result.Evidence
 	causes     []string
 	notes      []string
-	configFile string // --config-file of the running daemon
+	daemons    []dockerd // the running daemons whose command line was read
 	pidSeen    bool
 	examined   int
 	haveDocker bool
-	// daemonRunning: a root-owned dockerd is running, found through the pid file
-	daemonRunning bool
+}
+
+// dockerd is what the command line of one running daemon says.
+type dockerd struct {
+	hosts      []tcpHost
+	configFile string // --config-file, "" for the default
+}
+
+// configFiles lists the configuration files to read, each once: those of the
+// running daemons, or the default when none was found.
+func (d *dockerRun) configFiles() []string {
+	var files []string
+	for _, dm := range d.daemons {
+		f := dm.configFile
+		if f == "" {
+			f = dockerDaemonJSON
+		}
+		if !slices.Contains(files, f) {
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		return []string{dockerDaemonJSON}
+	}
+	return files
 }
 
 func (d *dockerRun) names() string {
@@ -231,7 +280,9 @@ func (d *dockerRun) addTCP(h tcpHost) {
 	})
 }
 
-func (d *dockerRun) readCmdline() []tcpHost {
+// readPidFile examines the daemon that a pid file names. It returns that
+// /proc/<pid> directory, "" when no pid file names one.
+func (d *dockerRun) readPidFile() string {
 	for _, pf := range dockerPidFiles {
 		b, err := d.env.FS.ReadFile(pf, 64)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -240,12 +291,12 @@ func (d *dockerRun) readCmdline() []tcpHost {
 		d.pidSeen = true
 		if err != nil {
 			d.causes = append(d.causes, fmt.Sprintf("cannot read %s: %s", pf, err.Error()))
-			return nil
+			return ""
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil || pid < 1 || strconv.Itoa(pid) != strings.TrimSpace(string(b)) {
 			d.causes = append(d.causes, fmt.Sprintf("%s does not hold a process id", pf))
-			return nil
+			return ""
 		}
 		proc := "/proc/" + strconv.Itoa(pid)
 		// The pid file can be stale, and the pid can have been given to another
@@ -254,57 +305,107 @@ func (d *dockerRun) readCmdline() []tcpHost {
 		uid, err := d.env.owner(proc)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			d.notes = append(d.notes, "the docker pid file is stale (no such process), the running daemon was not examined")
-			return nil
+			d.notes = append(d.notes, "the docker pid file is stale (no such process)")
+			return proc
 		case errors.Is(err, errNoCapability):
 			d.causes = append(d.causes, err.Error())
-			return nil
+			return proc
 		case err != nil:
 			d.causes = append(d.causes, fmt.Sprintf("cannot examine process %d: %s", pid, err.Error()))
-			return nil
+			return proc
 		case uid != 0:
-			d.causes = append(d.causes, fmt.Sprintf("the docker pid file names process %d, which is owned by uid %d and not by root: the pid file is stale, the running daemon was not examined", pid, uid))
-			return nil
+			d.causes = append(d.causes, fmt.Sprintf("the docker pid file names process %d, which is owned by uid %d and not by root: the pid file is stale", pid, uid))
+			return proc
 		}
 		comm, err := d.env.FS.ReadFile(proc+"/comm", 64)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			d.notes = append(d.notes, "the docker pid file is stale (no such process), the running daemon was not examined")
-			return nil
+			d.notes = append(d.notes, "the docker pid file is stale (no such process)")
+			return proc
 		case err != nil:
 			d.causes = append(d.causes, fmt.Sprintf("cannot read the name of process %d: %s", pid, err.Error()))
-			return nil
+			return proc
 		case strings.TrimSpace(string(comm)) != "dockerd":
-			d.causes = append(d.causes, fmt.Sprintf("the docker pid file names process %d, which is \"%s\" and not dockerd: the pid file is stale, the running daemon was not examined", pid, strings.TrimSpace(string(comm))))
-			return nil
+			d.causes = append(d.causes, fmt.Sprintf("the docker pid file names process %d, which is \"%s\" and not dockerd: the pid file is stale", pid, strings.TrimSpace(string(comm))))
+			return proc
 		}
 		raw, err := d.env.FS.ReadFile(proc+"/cmdline", maxCmdline)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			d.notes = append(d.notes, "the docker pid file is stale (no such process), the running daemon was not examined")
-			return nil
+			d.notes = append(d.notes, "the docker pid file is stale (no such process)")
+			return proc
 		case err != nil:
 			d.causes = append(d.causes, fmt.Sprintf("cannot read the command line of process %d: %s", pid, err.Error()))
-			return nil
+			return proc
 		}
-		args := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+		args := cmdlineArgs(raw)
 		if path.Base(args[0]) != "dockerd" {
-			d.causes = append(d.causes, fmt.Sprintf("the docker pid file names process %d, whose command is not dockerd: the pid file is stale, the running daemon was not examined", pid))
-			return nil
+			d.causes = append(d.causes, fmt.Sprintf("the docker pid file names process %d, whose command is not dockerd: the pid file is stale", pid))
+			return proc
 		}
-		hosts, cfg, tls, err := parseDockerdArgs(args[1:])
-		if err != nil {
-			d.causes = append(d.causes, "dockerd command line: "+err.Error())
-			return nil
-		}
-		d.configFile = cfg
-		d.daemonRunning = true
-		for i := range hosts {
-			hosts[i].tls = tls
-		}
-		return hosts
+		d.addDaemon(args)
+		return proc
 	}
-	return nil
+	return ""
+}
+
+func cmdlineArgs(raw []byte) []string {
+	return strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+}
+
+// addDaemon records the daemon with the command line args.
+func (d *dockerRun) addDaemon(args []string) {
+	hosts, cfg, tls, err := parseDockerdArgs(args[1:])
+	if err != nil {
+		d.causes = append(d.causes, "dockerd command line: "+err.Error())
+		return
+	}
+	for i := range hosts {
+		hosts[i].tls = tls
+	}
+	d.daemons = append(d.daemons, dockerd{hosts: hosts, configFile: cfg})
+}
+
+// readProcesses examines the dockerd processes of the host, except the one at
+// skip, which the pid file named.
+func (d *dockerRun) readProcesses(skip string) {
+	procs, err := processesNamed(d.env, "dockerd")
+	if err != nil {
+		d.causes = append(d.causes, "cannot list the processes: "+err.Error())
+		return
+	}
+	for _, proc := range procs {
+		if proc == skip {
+			continue
+		}
+		args, err := d.hostDaemonArgs(proc)
+		switch {
+		case errors.Is(err, fs.ErrNotExist): // gone by now
+		case err != nil:
+			d.causes = append(d.causes, fmt.Sprintf("cannot examine the dockerd process %s: %s", path.Base(proc), err.Error()))
+		case args != nil:
+			d.addDaemon(args)
+		}
+	}
+}
+
+// hostDaemonArgs returns the command line of the process at proc when it is a
+// dockerd of the host, nil when it is not one.
+func (d *dockerRun) hostDaemonArgs(proc string) ([]string, error) {
+	if uid, err := d.env.owner(proc); err != nil || uid != 0 {
+		return nil, err
+	}
+	if runs, err := runsProgram(d.env, proc, "dockerd"); err != nil || !runs {
+		return nil, err
+	}
+	if here, err := onHost(d.env, proc); err != nil || !here {
+		return nil, err
+	}
+	raw, err := d.env.FS.ReadFile(proc+"/cmdline", maxCmdline)
+	if err != nil {
+		return nil, err
+	}
+	return cmdlineArgs(raw), nil
 }
 
 // dockerd's single-letter flags (dockerd --help on docker.io 29.1): the ones
@@ -473,12 +574,20 @@ func parseDaemonJSON(b []byte) ([]tcpHost, error) {
 	return out, nil
 }
 
-// tcpFindings turns the TCP hosts of both sources into evidence. A host both
-// sources name is reported once per source: they are different subjects an
-// exception can name.
-func (d *dockerRun) tcpFindings(cmd, cfg []tcpHost) {
-	for _, h := range append(append([]tcpHost(nil), cmd...), cfg...) {
-		d.addTCP(h)
+// tcpFindings turns the TCP hosts of the daemons and of the configuration
+// files into evidence, one item per subject. A host both sources name is
+// reported once per source: they are different subjects an exception can name.
+func (d *dockerRun) tcpFindings(cfg []tcpHost) {
+	var all []tcpHost
+	for _, dm := range d.daemons {
+		all = append(all, dm.hosts...)
+	}
+	seen := map[string]bool{}
+	for _, h := range append(all, cfg...) {
+		if k := h.source + " " + h.host; !seen[k] {
+			seen[k] = true
+			d.addTCP(h)
+		}
 	}
 }
 
