@@ -90,12 +90,15 @@ check keeps failing or keeps being in `error` (see below).
 Everything else (fixed, gone items, a status change to `skipped`, `excepted` or
 a `warn` of another check) is reported without the alert mark.
 
-Two rules keep the comparison honest:
+Three rules keep the comparison honest:
 
 - An `error` is a partial picture: the check could not see everything. Its
   evidence is never compared item by item; the change of status is reported once.
   The one exception are the warn items of `authorized_keys` (next point): while the
   check stays in `error`, a new one is reported, and none is reported as gone.
+  This leaves one gap: after an `error` that could not examine the keys, the next
+  run in `error` has no list to compare with, so a warn item that came up in
+  between is never reported as new while the check stays in `error`.
 - The warn items of a failing `authorized_keys` check (an expected key that is
   missing, a line or file that could not be read, an `AuthorizedKeysCommand`, see
   [checks.md](checks.md)) are not in its evidence, but the state keeps them as a
@@ -262,7 +265,9 @@ fails now, not that something changed.
 
 At most one message per run, so a timer that runs every few hours sends at most that
 many messages a day, however many things change. A check in `error` is one change of
-status; the evidence of an `error` is never listed item by item. If the delivery
+status; the evidence of an `error` is never listed item by item. `authorized_keys`
+adds one thing: while it stays in `error`, a new warn item is a further alert (see
+[The comparison with the last run](#the-comparison-with-the-last-run)). If the delivery
 of a baseline notice fails, the first state is stored with a `delivery` record of kind
 `baseline`; the next run with `--notify` sends the open findings of that run again as a
 "first report" (not the changes since a snapshot, because nothing was ever delivered),

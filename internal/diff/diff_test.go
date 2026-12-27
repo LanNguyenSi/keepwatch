@@ -148,6 +148,11 @@ func TestCompute(t *testing.T) {
 	flood := func(st result.Status, extra ...string) state.Check {
 		return warned(ak(st), bigN("keys", st, append(many("w", 150), extra...)...))
 	}
+	// huge is a check whose list is too long for its keys to be kept.
+	huge := func(st result.Status, n int) state.Check {
+		return kind(bigN("keys", st, many("h", n)...), AuthorizedKeysKind)
+	}
+	over := result.MaxKeys + 1
 	tests := []struct {
 		name         string
 		prev, cur    *state.State
@@ -155,6 +160,14 @@ func TestCompute(t *testing.T) {
 		stillFailing []string
 		stillWarning []string
 	}{
+		{name: "warn items: a changed list too long to compare in a check that stays in error",
+			prev: run(warned(ak(result.Error), huge(result.Error, over))), cur: run(warned(ak(result.Error), huge(result.Error, over+1))),
+			want: []string{"set_changed keys 10001>10002 ALERT"}},
+		{name: "warn items: the failing and the warn list both too long and changed",
+			prev:         run(warned(huge(result.Fail, over), huge(result.Fail, over+2))),
+			cur:          run(warned(huge(result.Fail, over+1), huge(result.Fail, over+3))),
+			want:         []string{"set_changed keys 10001>10002 ALERT", "set_changed keys 10003>10004 ALERT"},
+			stillFailing: []string{"keys"}},
 		{name: "warn items: a new one of a failing check alerts",
 			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, x, "w", "v")), want: []string{"subject_new keys v ALERT"}, stillFailing: []string{"keys"}},
 		{name: "warn items: kept",

@@ -66,7 +66,9 @@ type Outcome struct {
 	Status   result.Status
 	Summary  string
 	Evidence []result.Evidence
-	// Warnings are the warning items found next to failing ones (Status fail).
+	// Warnings are the warning items found next to findings that are in
+	// Evidence: those of a fail, and for authorized_keys also those of a partial
+	// error.
 	Warnings []result.Evidence
 	// Set is the complete set of the list in Evidence, and WarningsSet that of
 	// Warnings; each is nil unless that list was cut (see limitEvidence). The

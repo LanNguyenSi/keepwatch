@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
@@ -1067,15 +1068,17 @@ func TestFromResultsKeepsWarningsOnRequest(t *testing.T) {
 		in           result.Result
 		recorded     bool
 		listed, keys int
+		first        string // the stored subject of the first warn item, when it is checked
 	}{
-		{"not asked for", res(false, items(2), nil), false, 0, 0},
-		{"none found", res(true, nil, nil), true, 0, 0},
-		{"some", res(true, items(2), nil), true, 2, 0},
-		{"cut by the probe", res(true, cut.Evidence, cut.Set), true, 99, 130},
-		{"cut here", res(true, long, nil), true, displayItems, maxItems + 1},
+		{"not asked for", res(false, items(2), nil), false, 0, 0, ""},
+		{"none found", res(true, nil, nil), true, 0, 0, ""},
+		{"some", res(true, items(2), nil), true, 2, 0, "item-000"},
+		{"a secret in a subject", res(true, []result.Evidence{{Subject: "alice:.ssh/password=made-up-test-value"}}, nil), true, 1, 0, "alice:.ssh/password=[REDACTED]"},
+		{"cut by the probe", res(true, cut.Evidence, cut.Set), true, 99, 130, ""},
+		{"cut here", res(true, long, nil), true, displayItems, maxItems + 1, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st := FromResults([]result.Result{tc.in}, t0, nil)
+			st := FromResults([]result.Result{tc.in}, t0, redact.Default().Clean)
 			if err := CheckConsistency(st); err != nil {
 				t.Fatal(err)
 			}
@@ -1093,6 +1096,9 @@ func TestFromResultsKeepsWarningsOnRequest(t *testing.T) {
 			}
 			if w != nil && (len(w.Items) != tc.listed || w.Total != tc.keys || len(w.Keys) != tc.keys) {
 				t.Fatalf("%d listed, total %d, %d keys, want %d, %d", len(w.Items), w.Total, len(w.Keys), tc.listed, tc.keys)
+			}
+			if tc.first != "" && w.Items[0].Subject != tc.first {
+				t.Fatalf("stored subject %q, want %q", w.Items[0].Subject, tc.first)
 			}
 		})
 	}

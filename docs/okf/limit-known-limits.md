@@ -40,7 +40,7 @@ adjacent ones stop short.
   else takes it: `check`, `report --weekly`, the timer services and their files
   (`state.json`, `history.json`) are not coordinated with each other or with
   the daemon (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`,
-  `docs/running.md:409-410#"not coordinated"`). A `check` that moves
+  `docs/running.md:414-415#"not coordinated"`). A `check` that moves
   `state.json` while the daemon polls it is legal, and the daemon's posture
   source only tries a load that raced a save once more. The one place the code
   narrows the window is the weekly delivery failure record: the state is read
@@ -66,7 +66,7 @@ adjacent ones stop short.
 - **`check` alone trusts fewer ancestors than `install` and `doctor`.** A
   manual run judges `state_dir` itself, not its ancestors; the two commands
   that plan the scheduled root runs do walk them
-  (`docs/running.md:177-178#"not examined by"`). A hostile ancestor makes the
+  (`docs/running.md:180-181#"not examined by"`). A hostile ancestor makes the
   manual and the scheduled answer differ, on purpose.
 - **A probe's text is as long as the output it came from.** No probe cuts
   host text, so a summary or a detail can hold up to the stream limit of the

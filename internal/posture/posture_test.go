@@ -716,6 +716,7 @@ func TestRunGoneClosesWhatTheRunProves(t *testing.T) {
 		{name: "warn item: gone", scope: "warn item", check: ptr(warned(chk("c", result.Fail, result.High, x))), want: GoneItem},
 		{name: "warn item: the check warns and lists it", scope: "warn item", check: ptr(chk("c", result.Warn, result.High, w))},
 		{name: "warn item: warn list too long for its keys", scope: "warn item", check: &warnTooLong},
+		{name: "item: failing list too long next to a recorded warn list", scope: "item", check: ptr(warned(tooLong, w))},
 		{name: "item: kept while the warn list does not hold it", scope: "item", check: ptr(warned(chk("c", result.Fail, result.High, x, y), w))},
 		{name: "check: passes", scope: "check", check: ptr(chk("d", result.Pass, result.High)), want: GonePass},
 		{name: "check: still fails without its item", scope: "check", check: ptr(chk("d", result.Fail, result.High))},
