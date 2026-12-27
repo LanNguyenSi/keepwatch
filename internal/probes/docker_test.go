@@ -161,6 +161,9 @@ func TestDockerNotInstalled(t *testing.T) {
 		o := exec(dockerProbe(t), missing, dockerHost(`{"hosts": ["unix:///var/run/docker.sock"]}`, ""))
 		wantStatus(t, o, result.Pass)
 		wantSummary(t, o, "docker is not installed, containers not examined")
+		if strings.Contains(o.Summary, "no dockerd process") {
+			t.Fatalf("a note about daemons without a docker command: %q", o.Summary)
+		}
 	})
 	t.Run("a daemon.json with a tcp host and no docker cli", func(t *testing.T) {
 		o := exec(dockerProbe(t), missing, dockerHost(`{"hosts": ["tcp://0.0.0.0:2375"]}`, ""))
@@ -865,6 +868,17 @@ func TestDockerProcessSearch(t *testing.T) {
 		o := exec(dockerProbe(t), newRunner().AddError(dockerPs, execx.ErrNotFound), h)
 		wantStatus(t, o, result.Error)
 		wantSummary(t, o, "dockerd is running but the docker command is not installed")
+	})
+	t.Run("a config file two daemons share is read once", func(t *testing.T) {
+		h := probestest.FakeFS{}
+		dockerProc(&h, "500")
+		dockerProc(&h, "501")
+		h.Files["/etc/docker/daemon.json"] = "{"
+		o := exec(dockerProbe(t), none, h)
+		wantStatus(t, o, result.Error)
+		if n := strings.Count(o.Summary, "/etc/docker/daemon.json"); n != 1 {
+			t.Fatalf("named %d times: %q", n, o.Summary)
+		}
 	})
 	t.Run("a daemon that docker ps starts is examined", func(t *testing.T) {
 		h := probestest.FakeFS{Files: map[string]string{}, Links: map[string]string{}}
