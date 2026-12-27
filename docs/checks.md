@@ -280,7 +280,10 @@ that does not have exactly seven fields is a `warn` and its user is not
 examined. The files come from `AuthorizedKeysFile` in `sshd -T`. A key that is
 not expected is a `fail` (subject `user:SHA256:...`); an expected key that is
 missing, a file that could not be read or has lines that are not keys, and an
-`AuthorizedKeysCommand` (whose keys cannot be checked) are `warn`. A
+`AuthorizedKeysCommand` (whose keys cannot be checked) are `warn`. While the check
+fails the warn items are not listed (the summary counts them and names up to
+five), and a new one is still a change that alerts, also while the check stays in
+`error` (see [running.md](running.md#the-comparison-with-the-last-run)). A
 `TrustedUserCAKeys` other than `none` (in any letter case) is a `fail` (subject
 `trustedusercakeys`): a login with a user certificate of that CA needs no
 entry in any authorized keys file, so its keys are never compared; the item

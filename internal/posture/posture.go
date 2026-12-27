@@ -22,6 +22,7 @@ package posture
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,9 +113,10 @@ type Run struct {
 //
 //   - the check of sc passes: everything of the check is gone, its item
 //     incidents, its hidden_new and its pending_updates incident included;
-//   - the check fails or warns, sc names an item, and the check's complete
-//     key set (state.Check.SetKeys) does not hold the item: the item is gone.
-//     The key set holds the excepted items too, so an excepted item counts as
+//   - the check fails or warns, sc names an item, and neither the check's
+//     complete key set (state.Check.SetKeys) nor that of its recorded warn
+//     items (state.Check.WarningList) holds the item: the item is gone. The
+//     key set holds the excepted items too, so an excepted item counts as
 //     still there; a list too long for its keys to be stored proves nothing.
 //
 // Everything else proves nothing: an empty scope (an incident from before
@@ -152,9 +154,9 @@ func (r *Run) Gone(sc event.Scope) (string, bool) {
 	return GoneItem, true
 }
 
-// itemsOf returns the item scopes of all the keys of c, and false when its
-// key set is not complete. They are computed once per check and run, when an
-// incident asks for them.
+// itemsOf returns the item scopes of all the keys of c, those of its warn
+// items included, and false when one of its key sets is not complete. They are
+// computed once per check and run, when an incident asks for them.
 func (r *Run) itemsOf(check event.Fingerprint, c *state.Check) (map[event.Fingerprint]bool, bool) {
 	if m, ok := r.items[check]; ok {
 		return m, m != nil
@@ -163,6 +165,11 @@ func (r *Run) itemsOf(check event.Fingerprint, c *state.Check) (map[event.Finger
 		r.items = map[event.Fingerprint]map[event.Fingerprint]bool{}
 	}
 	keys, ok := c.SetKeys()
+	if w := c.WarningList(); ok && w != nil {
+		var warnKeys []string
+		warnKeys, ok = w.SetKeys()
+		keys = slices.Concat(keys, warnKeys)
+	}
 	if !ok {
 		r.items[check] = nil
 		return nil, false
@@ -396,7 +403,11 @@ func uniqueKey(ch diff.Change, prev, cur *state.State) (string, bool) {
 		if c == nil {
 			continue
 		}
-		for _, it := range c.Items {
+		items := c.Items
+		if w := c.WarningList(); w != nil {
+			items = slices.Concat(items, w.Items)
+		}
+		for _, it := range items {
 			if it.Subject != ch.Subject {
 				continue
 			}

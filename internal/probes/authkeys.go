@@ -120,8 +120,11 @@ const (
 // failing result is a failing item. The warnings of a failing result are
 // carried separately as well (Outcome.Warnings): an exception that covers
 // every unexpected key leaves the check as a warn with those warnings, not as
-// excepted. A user who makes their own file unreadable or unusable gets a
-// warning, never a pass.
+// excepted. They are also compared from run to run (Outcome.KeepWarnings), so
+// a new one is reported while the check fails; the partial error outcome
+// carries them for the same reason. An error that could not examine the keys
+// at all carries none. A user who makes their own file unreadable or unusable
+// gets a warning, never a pass.
 type authorizedKeys struct{}
 
 func (authorizedKeys) Name() string       { return "authorized_keys" }
@@ -299,11 +302,13 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 	for _, e := range cmdWarn {
 		keepWarns = append(keepWarns, e.Subject)
 	}
+	shownWarns, hiddenWarns, warnSet := limitEvidence(warns, keepWarns...)
 
 	switch {
 	case len(causes) > 0:
 		o := partialError(causes, fails)
 		o.Evidence, o.Set = shownFails, failSet
+		o.Warnings, o.WarningsSet, o.KeepWarnings = shownWarns, warnSet, true
 		return o
 	case len(fails) > 0:
 		var parts []string
@@ -324,15 +329,13 @@ func (keysProbe) Run(ctx context.Context, env *Env) Outcome {
 		if len(warns) > 0 {
 			s += fmt.Sprintf("; also %d warning(s): %s", len(warns), subjectList(sortedEvidence(warns), 5))
 		}
-		shownWarns, _, warnSet := limitEvidence(warns, keepWarns...)
-		return Outcome{Status: result.Fail, Summary: s + moreNote(hiddenFails), Evidence: shownFails, Set: failSet, Warnings: shownWarns, WarningsSet: warnSet}
+		return Outcome{Status: result.Fail, Summary: s + moreNote(hiddenFails), Evidence: shownFails, Set: failSet, Warnings: shownWarns, WarningsSet: warnSet, KeepWarnings: true}
 	case len(warns) > 0:
-		shown, hidden, set := limitEvidence(warns, keepWarns...)
 		return Outcome{
 			Status:   result.Warn,
-			Summary:  fmt.Sprintf("no unexpected authorized keys, but %d thing(s) need a look: %s", len(warns), subjectList(shown, 5)) + moreNote(hidden),
-			Evidence: shown,
-			Set:      set,
+			Summary:  fmt.Sprintf("no unexpected authorized keys, but %d thing(s) need a look: %s", len(warns), subjectList(shownWarns, 5)) + moreNote(hiddenWarns),
+			Evidence: shownWarns,
+			Set:      warnSet,
 		}
 	}
 	return Outcome{Status: result.Pass, Summary: fmt.Sprintf("all %d authorized key(s) of %d user(s) are expected", total, len(accounts))}

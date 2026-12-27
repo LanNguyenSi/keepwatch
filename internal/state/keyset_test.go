@@ -159,9 +159,10 @@ func TestOlderSchemasAreABaselineWithAWarning(t *testing.T) {
 }
 
 // MaxFileSize must hold the largest state keepwatch can write: every check of
-// the base catalog capped and full, with the longest display subjects, filled up
-// to 31 such checks, ten more than the catalog had when the limit was set, so
-// that a new check does not need a new limit.
+// the base catalog capped and full, with the longest display subjects, and the
+// warn list of the authorized_keys check as full as its failing list. That is
+// filled up to 31 full lists, nine checks more than the catalog holds, so that
+// a new check does not need a new limit.
 func TestMaxFileSizeHoldsTheWorstCaseState(t *testing.T) {
 	cat, err := catalog.Base()
 	if err != nil {
@@ -180,9 +181,10 @@ func TestMaxFileSizeHoldsTheWorstCaseState(t *testing.T) {
 	for _, e := range cat.Entries() {
 		entries = append(entries, entry{e.ID, e.Kind})
 	}
-	for i := 0; len(entries) < 31; i++ {
+	for i := 0; len(entries) < 30; i++ { // and one warn list
 		entries = append(entries, entry{fmt.Sprintf("future.check_%d", i), "future"})
 	}
+	warnLists := 0
 	for _, e := range entries {
 		c := Check{ID: e.ID, Kind: e.Kind, Status: result.Fail, Severity: result.High, Items: []Item{}}
 		keys := result.MaxKeys
@@ -198,13 +200,20 @@ func TestMaxFileSizeHoldsTheWorstCaseState(t *testing.T) {
 		for i := 0; i < min(displayItems, keys); i++ {
 			c.Items = append(c.Items, Item{Key: set.Keys[i], Subject: longSubject, Excepted: true})
 		}
+		if e.Kind == "authorized_keys" {
+			c.Warnings = &ItemList{Items: c.Items, Total: c.Total, Keys: c.Keys, Digest: c.Digest}
+			warnLists++
+		}
 		st.Checks = append(st.Checks, c)
+	}
+	if warnLists != 1 {
+		t.Fatalf("%d checks with a warn list, the worst case counts one", warnLists)
 	}
 	b, err := Marshal(st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("worst case: %d checks, %d bytes (limit %d)", len(st.Checks), len(b), MaxFileSize)
+	t.Logf("worst case: %d checks and %d warn list, %d bytes (limit %d)", len(st.Checks), warnLists, len(b), MaxFileSize)
 	if len(b) >= MaxFileSize {
 		t.Fatalf("%d bytes do not fit in MaxFileSize %d", len(b), MaxFileSize)
 	}

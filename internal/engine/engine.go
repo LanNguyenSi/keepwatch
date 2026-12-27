@@ -190,6 +190,7 @@ func (p *Plan) Run(ctx context.Context) []result.Result {
 		r := result.Result{CheckID: pc.entry.ID, Kind: pc.entry.Kind, Severity: pc.severity, Evidence: []result.Evidence{}}
 		var warnings []result.Evidence
 		var warningsSet *result.EvidenceSet
+		var keepWarnings bool
 		switch {
 		case !pc.enabled:
 			r.Status, r.Summary = result.Skipped, "disabled in the configuration"
@@ -202,13 +203,18 @@ func (p *Plan) Run(ctx context.Context) []result.Result {
 				r.Evidence = o.Evidence
 			}
 			r.Set = o.Set
-			warnings, warningsSet = o.Warnings, o.WarningsSet
+			warnings, warningsSet, keepWarnings = o.Warnings, o.WarningsSet, o.KeepWarnings
 		}
 		before := r.Status
 		applyExceptions(&r, active, warnings)
 		if before == result.Fail && r.Status == result.Warn {
 			// The warnings replaced the evidence, and so did their set.
 			r.Set = warningsSet
+		}
+		if r.Status == result.Fail || r.Status == result.Error {
+			// In any other status the warnings are the evidence, or there
+			// are none.
+			r.Warnings, r.WarningsSet, r.KeepWarnings = warnings, warningsSet, keepWarnings
 		}
 		out = append(out, r)
 	}

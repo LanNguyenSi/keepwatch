@@ -23,6 +23,12 @@ func chk(id string, st result.Status, items ...string) state.Check {
 	return c
 }
 
+// warned records the items of w as the warn items of c.
+func warned(c, w state.Check) state.Check {
+	c.Warnings = &state.ItemList{Items: w.Items, Total: w.Total, Keys: w.Keys, Digest: w.Digest}
+	return c
+}
+
 func kind(c state.Check, k string) state.Check { c.Kind = k; return c }
 func sev(c state.Check, s result.Severity) state.Check {
 	c.Severity = s
@@ -133,6 +139,15 @@ func TestCompute(t *testing.T) {
 	ak := func(st result.Status, items ...string) state.Check {
 		return kind(chk("keys", st, items...), AuthorizedKeysKind)
 	}
+	// aw is an authorized_keys check with the recorded warn items.
+	aw := func(st result.Status, items []string, warns ...string) state.Check {
+		return warned(ak(st, items...), chk("keys", st, warns...))
+	}
+	x := []string{"x"}
+	// flood is an authorized_keys check whose warn list is cut.
+	flood := func(st result.Status, extra ...string) state.Check {
+		return warned(ak(st), bigN("keys", st, append(many("w", 150), extra...)...))
+	}
 	tests := []struct {
 		name         string
 		prev, cur    *state.State
@@ -140,6 +155,32 @@ func TestCompute(t *testing.T) {
 		stillFailing []string
 		stillWarning []string
 	}{
+		{name: "warn items: a new one of a failing check alerts",
+			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, x, "w", "v")), want: []string{"subject_new keys v ALERT"}, stillFailing: []string{"keys"}},
+		{name: "warn items: kept",
+			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, x, "w")), stillFailing: []string{"keys"}},
+		{name: "warn items: a removed one does not alert",
+			prev: run(aw(result.Fail, x, "w", "v")), cur: run(aw(result.Fail, x, "w")), want: []string{"subject_gone keys v"}, stillFailing: []string{"keys"}},
+		{name: "warn items: none recorded before, nothing to compare",
+			prev: run(ak(result.Fail, "x")), cur: run(aw(result.Fail, x, "w")), stillFailing: []string{"keys"}},
+		{name: "warn items: none recorded now, nothing to compare",
+			prev: run(aw(result.Fail, x, "w")), cur: run(ak(result.Fail, "x")), stillFailing: []string{"keys"}},
+		{name: "warn items: recorded as none before, so it is new",
+			prev: run(aw(result.Fail, x)), cur: run(aw(result.Fail, x, "w")), want: []string{"subject_new keys w ALERT"}, stillFailing: []string{"keys"}},
+		{name: "warn items: sorted with the failing ones",
+			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, []string{"x", "y"}, "w", "a")),
+			want: []string{"subject_new keys a ALERT", "subject_new keys y ALERT"}, stillFailing: []string{"keys"}},
+		{name: "warn items: the hidden ones are counted with the failing ones",
+			prev: run(warned(bigN("keys", result.Fail, many("p", 150)...), bigN("keys", result.Fail, many("w", 150)...))),
+			cur:  run(warned(bigN("keys", result.Fail, append(many("p", 150), "zz1")...), bigN("keys", result.Fail, append(many("w", 150), "zz2")...))),
+			want: []string{"hidden_new keys 2 ALERT"}, stillFailing: []string{"keys"}},
+		{name: "warn items: a new one in a check that stays in error, the items are not compared",
+			prev: run(aw(result.Error, []string{"x"}, "w")), cur: run(aw(result.Error, []string{"y"}, "v")), want: []string{"subject_new keys v ALERT"}},
+		{name: "warn items: a hidden new one in error", prev: run(flood(result.Error)), cur: run(flood(result.Error, "zz")), want: []string{"hidden_new keys 1 ALERT"}},
+		{name: "warn items: a hidden gone one in error is not reported", prev: run(flood(result.Error, "zz")), cur: run(flood(result.Error))},
+		{name: "warn items: not compared across a status change",
+			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Error, x, "v")), want: []string{"status_change keys fail>error ALERT"}},
+
 		{name: "nothing changed", prev: run(chk("a", result.Pass), chk("b", result.Skipped)), cur: run(chk("a", result.Pass), chk("b", result.Skipped))},
 		{name: "pass to fail", prev: run(chk("a", result.Pass)), cur: run(chk("a", result.Fail, "x")), want: []string{"new_failure a pass>fail ALERT"}},
 		{name: "skipped to fail", prev: run(chk("a", result.Skipped)), cur: run(chk("a", result.Fail, "x")), want: []string{"new_failure a skipped>fail ALERT"}},

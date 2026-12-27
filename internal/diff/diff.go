@@ -12,12 +12,22 @@
 //   - for a check that is fail or warn in both runs: the items that are new
 //     (subject_new, hidden_new) or gone (subject_gone, hidden_gone), and, for
 //     a list too long to compare item by item, set_changed;
+//   - for a check that is fail or error in both runs and whose warn items both
+//     runs recorded (state.Check.Warnings): the same for those warn items; in
+//     error only the new ones, as a partial picture does not show what is gone;
 //   - the checks that keep failing, or keep warning, unchanged
 //     (Report.StillFailing, Report.StillWarning).
 //
 // An error result is a partial picture: the probe could not see everything,
-// so the evidence it kept is not compared. A check that is or was in error
-// yields its status change once and never a per-item change.
+// so the evidence it kept is not compared. A check whose status changes from
+// or to error yields that change once and never a per-item change. A check
+// that stays in error yields changes only for new warn items it recorded: a
+// warn item that was seen is there, whatever else was not seen.
+//
+// The warn items of a failing check are a list of their own next to the failing
+// set, compared with the same rules. A run that did not record them (a state
+// file from before they were kept) is compared without them, which differs
+// from a run that recorded that there were none.
 //
 // Items are compared as sets, never through what happened to be listed. The
 // failing set of a check is the set of the keys of all its items (the SHA-256
@@ -57,6 +67,7 @@
 package diff
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/LanNguyenSi/keepwatch/internal/result"
@@ -125,7 +136,8 @@ type Change struct {
 	// failing item (named or counted) or a changed set too long to compare
 	// item by item; a higher
 	// severity of a check that is failing or in error; and, for an
-	// authorized_keys check, a warn that is new or has new items.
+	// authorized_keys check, a warn that is new or has new items, also a new
+	// warn item while the check keeps failing or keeps being in error.
 	Alert bool
 }
 
@@ -204,6 +216,8 @@ func Compute(prev, cur *state.State) Report {
 			rep.StillFailing = append(rep.StillFailing, ref)
 		case result.Warn:
 			rep.StillWarning = append(rep.StillWarning, ref)
+		case result.Error:
+			// Only the warn items, see itemChanges.
 		default:
 			continue
 		}
@@ -292,15 +306,57 @@ func sideOf(c *state.Check) side {
 	return s
 }
 
-// itemChanges compares the items of a check that has the same status, fail
-// or warn, in both runs.
+// delta is what the comparison of the lists of one check found.
+type delta struct {
+	named                 []Change
+	hiddenNew, hiddenGone int
+	sets                  []Change // set_changed, one per list
+}
+
+// itemChanges compares the lists of a check that has the same status, fail,
+// warn or error, in both runs: its items (not in error, see the package
+// documentation) and, when both runs recorded them, its warn items.
 func itemChanges(p, c *state.Check) []Change {
 	base := Change{CheckID: c.ID, CheckKind: c.Kind, Severity: c.Severity, From: p.Status, To: c.Status}
 	alert := alertWorthy(c.Kind, c.Status)
-	ps, cs := sideOf(p), sideOf(c)
 
-	var named []Change
-	hiddenNew, hiddenGone := 0, 0
+	var d delta
+	if c.Status != result.Error {
+		d.compare(base, alert, p, c)
+	}
+	if pw, cw := p.WarningList(), c.WarningList(); pw != nil && cw != nil {
+		d.compare(base, alert, pw, cw)
+	}
+	if c.Status == result.Error {
+		// What a partial picture does not show need not be gone.
+		d.named = slices.DeleteFunc(d.named, func(ch Change) bool { return ch.Kind == SubjectGone })
+		d.hiddenGone = 0
+	}
+
+	named := d.named
+	sort.SliceStable(named, func(i, j int) bool {
+		if named[i].Kind != named[j].Kind {
+			return named[i].Kind == SubjectNew
+		}
+		return named[i].Subject < named[j].Subject
+	})
+	out := named
+	if d.hiddenNew > 0 {
+		ch := base
+		ch.Kind, ch.HiddenNew, ch.Alert = HiddenNew, d.hiddenNew, alert
+		out = append(out, ch)
+	}
+	if d.hiddenGone > 0 {
+		ch := base
+		ch.Kind, ch.HiddenGone = HiddenGone, d.hiddenGone
+		out = append(out, ch)
+	}
+	return append(out, d.sets...)
+}
+
+// compare adds the differences between the list of p and the list of c.
+func (d *delta) compare(base Change, alert bool, p, c *state.Check) {
+	ps, cs := sideOf(p), sideOf(c)
 	// consider decides what a key's presence in the two lists means. An
 	// excepted item is in its list but not in the failing set: an item that
 	// becomes excepted has left the failing set, one that stops being
@@ -317,10 +373,10 @@ func itemChanges(p, c *state.Check) []Change {
 			} else if it, ok := ps.display[key]; ok {
 				ch.Subject = it.Subject
 			} else {
-				hiddenNew++
+				d.hiddenNew++
 				return
 			}
-			named = append(named, ch)
+			d.named = append(d.named, ch)
 		case failPrev && !failCur:
 			ch := base
 			ch.Kind = SubjectGone
@@ -329,14 +385,13 @@ func itemChanges(p, c *state.Check) []Change {
 			} else if it, ok := cs.display[key]; ok {
 				ch.Subject = it.Subject
 			} else {
-				hiddenGone++
+				d.hiddenGone++
 				return
 			}
-			named = append(named, ch)
+			d.named = append(d.named, ch)
 		}
 	}
 
-	setChanged := false
 	switch {
 	case ps.complete && cs.complete:
 		i, j := 0, 0
@@ -361,32 +416,10 @@ func itemChanges(p, c *state.Check) []Change {
 			consider(k, true, true)
 		}
 	default:
-		setChanged = true
-	}
-
-	sort.SliceStable(named, func(i, j int) bool {
-		if named[i].Kind != named[j].Kind {
-			return named[i].Kind == SubjectNew
-		}
-		return named[i].Subject < named[j].Subject
-	})
-	out := named
-	if hiddenNew > 0 {
-		ch := base
-		ch.Kind, ch.HiddenNew, ch.Alert = HiddenNew, hiddenNew, alert
-		out = append(out, ch)
-	}
-	if hiddenGone > 0 {
-		ch := base
-		ch.Kind, ch.HiddenGone = HiddenGone, hiddenGone
-		out = append(out, ch)
-	}
-	if setChanged {
 		ch := base
 		ch.Kind, ch.OldTotal, ch.NewTotal, ch.Alert = SetChanged, ps.total, cs.total, alert
-		out = append(out, ch)
+		d.sets = append(d.sets, ch)
 	}
-	return out
 }
 
 // sortedKeys returns the keys of both maps, sorted and without duplicates.
