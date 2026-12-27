@@ -8,6 +8,18 @@ report.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+Three checks now report what they could not see, a new warning about the
+authorized keys alerts also while that check fails, and more secrets are
+redacted from what keepwatch shows. A host that looked healthy can fail or warn
+after the upgrade: with a broken certificate link, with a Docker daemon that
+listens on TCP and that the pid file does not name, or with security package
+lists older than 14 days. Replace the binary and restart
+`keepwatch-watch.service` where it runs. The unit files did not change, the
+configuration gained the optional `max_security_list_age_hours`, and the state
+file gained the field `warnings`, which older versions do not know.
+
 ### Security
 
 - A new warn item of `ssh.authorized_keys` (an expected key that is missing, a key file or line that could not be read, an `AuthorizedKeysCommand`) now alerts also while the check fails or stays in `error`; before, the comparison of two runs did not see it, so it caused no change, notification or watch incident. The state file holds these items in a new field, `warnings`; its schema version did not change. The first run after the update reads the old file as before and reports nothing about warn items that are already there. After a downgrade an older keepwatch that finds the field takes a new baseline. Replace the binary and restart `keepwatch-watch.service` where it runs: `install` restarts it only when it rewrites the unit file, which a new binary at the same path does not. Until the restart the old daemon cannot use a state file that holds the field (written while `ssh.authorized_keys` fails or is in a partial error): it opens and closes no posture incident from it and records an `input_error` in the audit log. What came up meanwhile does not become an incident after the restart; `check --notify` still reports it.
@@ -443,7 +455,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.4.1...v0.5.0
