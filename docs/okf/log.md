@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-27T13:01:11Z, the redaction rules in redact.go and the Redaction section of docs/running.md changed: the claims on Clean (redact, escape, redact, cut), on where it is applied and on the limits were re-read against the code. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
+
 ## 2026-12-26
 
 - 2026-12-26T09:04:45Z, with the v0.7.0 release: `docs/install.md` changed only in the version of the example archive, which none of the docs states. Only timestamps changed. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
