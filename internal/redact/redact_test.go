@@ -767,8 +767,11 @@ var wholeValues = []struct {
 	{"name without an opening quote behind a comma", `password=a,xb":k3y x`, "password=[REDACTED] x"},
 	{"color sequence before a chained flag", "--password\x00\x1b[31m--token\x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
 	{"color sequence before a chained pwd", "pwd: \x1b[31mpwd: k3y x", "pwd: [REDACTED] [REDACTED] x"},
-	{"chained flag behind white space at its end", "--password\x00--token \x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
+	{"chained flag behind white space at its end", "--password\x00--token  \x00k3y x", `--password\x00[REDACTED]\x00[REDACTED]`},
 	{"NAME-key with a hyphen", "DB-key=k3y x", "DB-key=[REDACTED] x"},
+	{"NAME_KEY with a digit", "S3_KEY=k3y x", "S3_KEY=[REDACTED] x"},
+	{"flag with a digit in its words", "--s3-secret k3y x", "--s3-secret [REDACTED] x"},
+	{"apikey flag without a hyphen", "--apikey k3y x", "--apikey [REDACTED] x"},
 	{"name behind a brace", "credentials: {password: k3y, user: bob}", "credentials: [REDACTED] [REDACTED] user: bob}"},
 	{"name behind a JSON brace", `"credentials": {"password": "k3y"}`, `"credentials": [REDACTED] [REDACTED]}`},
 	{"chain of names", "token: secret: api_key: k3y x", "token: [REDACTED] [REDACTED] [REDACTED] x"},
@@ -1026,6 +1029,12 @@ func TestMoreShapesLeftOutOnPurpose(t *testing.T) {
 		// a quoted value of a keyword ends at its closing quote
 		"text glued behind a quoted value": {`password="ab"cd`, `password=[REDACTED]cd`},
 		"compact JSON behind a value":      {`password=a,"b":k3y`, `password=[REDACTED],"b":k3y`},
+		"exec-form array":                  {`["mysql","--password","k3y"]`, `["mysql","--password","k3y"]`},
+		// more is taken than the secret
+		"word behind empty names": {"PASSWORD= TOKEN= USER=bob x", "PASSWORD= [REDACTED] [REDACTED] x"},
+		// a quoted header argument with unescaped quotes of the same kind inside
+		"semicolon between quoted parameters": {`"Authorization: Digest username="bob";response="k3y""`, `"Authorization: [REDACTED]"k3y""`},
+		"dotted name of a quoted parameter":   {`"Authorization: Digest app.id="q", response="k3y""`, `"Authorization: [REDACTED]"q", response="k3y""`},
 		// the taken name is replaced, so nothing asks for what follows the NUL
 		"NUL behind a name taken as a value": {"pwd: password=\x00k3y", "pwd: [REDACTED]\x00k3y"},
 	} {
