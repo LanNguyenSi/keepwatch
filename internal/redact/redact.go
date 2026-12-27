@@ -310,7 +310,7 @@ var valueRules = []valueRule{
 // nameEndRe is what may stand behind a name at the end of a value: nothing, the
 // separator, or the separator and the start of a quoted value that the unquoted
 // value around it ended in (token: password="two words").
-const nameEndRe = `["']?(?:[=:](?:["'][^"']*)?)?$`
+const nameEndRe = `["']?(?:[=:](?:"[^"]*|'[^']*)?)?$`
 
 // keywordRe lists the words a name ends in when its value is a secret.
 const keywordRe = `password|passwd|passphrase|secret|(?:secret|auth|signing|encryption|master)[_-]?key|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?`

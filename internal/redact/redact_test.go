@@ -756,6 +756,9 @@ var wholeValues = []struct {
 	{"quoted value behind a NAME_KEY taken as a value", `A_KEY=B_KEY="a k3y" x`, "A_KEY=[REDACTED] x"},
 	{"a word that ends in pass is no name", "password=bypass: k3y", "password=[REDACTED] k3y"},
 	{"a word that ends in a flag name is no flag", "--password\x00x-token\x00k3y", `--password\x00[REDACTED]\x00k3y`},
+	{"apostrophe in a quoted value behind a taken name", `token: password="it's k3y" x`, "token: [REDACTED] x"},
+	{"quote in a quoted value behind a taken name", `token: password='a"b k3y' x`, "token: [REDACTED] x"},
+	{"quoted value behind a name behind a quote", `password=a"password="it's k3y" x`, "password=[REDACTED] x"},
 	{"name behind a brace", "credentials: {password: k3y, user: bob}", "credentials: [REDACTED] [REDACTED] user: bob}"},
 	{"name behind a JSON brace", `"credentials": {"password": "k3y"}`, `"credentials": [REDACTED] [REDACTED]}`},
 	{"chain of names", "token: secret: api_key: k3y x", "token: [REDACTED] [REDACTED] [REDACTED] x"},
@@ -792,6 +795,7 @@ var wholeValues = []struct {
 	{"digest behind an unquoted first parameter", `-H "Authorization: Digest algorithm=MD5,response="k3y"" u`, `-H "Authorization: [REDACTED]" u`},
 	{"tab between parameters", "-H \"Authorization: Digest a=\"b\",\tresponse=\"k3y\"\" u", `-H "Authorization: [REDACTED]" u`},
 	{"digest, token on the next line", "Authorization: Digest\nk3y\nHost: x", `Authorization: [REDACTED]\nHost: x`},
+	{"escaped quotes in a quoted argument", `-H "Authorization: Token \"a\" k3y" u`, `-H "Authorization: [REDACTED]" u`},
 	{"token scheme, token on the next line", "Authorization: Token\nk3y\nHost: x", `Authorization: [REDACTED]\nHost: x`},
 	{"carriage return behind the header name", "Authorization:\rk3y\nHost: x", `Authorization:[REDACTED]\nHost: x`},
 	{"NUL behind the header name", "Authorization:\x00k3y\nHost: x", `Authorization:[REDACTED]\nHost: x`},
@@ -861,10 +865,14 @@ func TestCleanIsAFixedPointAtEveryCut(t *testing.T) {
 // compared with the time for the text, as for the extra patterns below.
 func TestKeywordsInsideAValueRunInLinearTime(t *testing.T) {
 	r := Default()
-	for _, c := range []struct{ name, head, unit, want string }{
-		{"keywords inside a value", "password=", "a,pwd:", "password=[REDACTED]"},
-		{"chain of names", "", "pwd: ", "pwd: "},
-		{"chain of flags", "", "--password\x00", "--password\x00"},
+	for _, c := range []struct {
+		name, head, unit, want string
+		n                      int
+	}{
+		// Scanning each value again only shows against a long text.
+		{"keywords inside a value", "password=", "a,pwd:", "password=[REDACTED]", 4000},
+		{"chain of names", "", "pwd: ", "pwd: ", 1000},
+		{"chain of flags", "", "--password\x00", "--password\x00", 1000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			best := func(n int) time.Duration {
@@ -883,7 +891,7 @@ func TestKeywordsInsideAValueRunInLinearTime(t *testing.T) {
 				}
 				return min
 			}
-			const n = 1000
+			n := c.n
 			small, large := best(n), best(4*n)
 			if small < time.Millisecond {
 				small = time.Millisecond
