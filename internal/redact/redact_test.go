@@ -680,6 +680,7 @@ var wholeValues = []struct {
 	{"json header with escaped quotes", `"Authorization": "Digest u=\"bob\"", "u": 1`, `"Authorization": [REDACTED], "u": 1`},
 	{"token on the line behind the scheme word", "Authorization: Basic\n dXNl\nHost: x", `Authorization: [REDACTED]\nHost: x`},
 	{"token on the line behind a quoted scheme word", `"Authorization: Bearer` + "\nabc\" x", `"Authorization: [REDACTED]" x`},
+	{"nothing in the quotes of a header argument", `-H "Authorization: " k3y`, `-H "Authorization: [REDACTED]`},
 	{"header value in a quote never closed", `Authorization: "abc def`, `Authorization: [REDACTED]`},
 	{"text glued behind a quoted header value", `Authorization: "ab"cd`, `Authorization: [REDACTED]`},
 	{"text glued behind a replacement in a header", "Authorization: [REDACTED]abc", `Authorization: [REDACTED]`},
@@ -706,6 +707,10 @@ var wholeValues = []struct {
 	{"value that starts with a comma", "password=,TAIL next", "password=[REDACTED] next"},
 	{"empty value", "password=&user=bob", "password=&user=bob"},
 	{"value up to a NUL", "password=a,b\x00c", `password=[REDACTED]\x00c`},
+	{"value up to a tab", "password=a,b\tc", `password=[REDACTED]\tc`},
+	{"value up to a carriage return", "password=a,b\rc", `password=[REDACTED]\rc`},
+	{"value up to a form feed", "password=a,b\fc", `password=[REDACTED]\x0cc`},
+	{"dots behind a comma in a value", "password=ab,TAIL...", "password=[REDACTED]"},
 
 	// A keyword or flag inside an unquoted value is still found.
 	{"colon keyword inside a value", "token=a,pwd: hunter2 next", "token=[REDACTED] [REDACTED] next"},

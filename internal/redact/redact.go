@@ -121,12 +121,11 @@ const valueRe = quotedRe + `|\[REDACTED\]|[^\s\x00"',;&][^\s\x00",;&]*`
 
 // lineEnd is what may stand directly behind a replacement that a header rule
 // wrote, in the escaped text of Clean: the escape of a newline, a carriage
-// return or a NUL byte, the "..." of a cut (also one that cut such an escape in
-// two), or the end of the text. A header rule takes the replacement alone when
-// one of these follows (the Authorization rules add a few delimiters), so that
+// return or a NUL byte, or the "..." of a cut (also one that cut such an escape
+// in two). A header rule takes the replacement alone when one of these follows (the Authorization rules add a few delimiters), so that
 // the second pass of Clean leaves the lines behind the header alone. Other text
 // glued to a replacement is part of the value.
-const lineEnd = `\\[nr]|\\x00|(?:\\(?:x0?)?)?\.\.\.$|$`
+const lineEnd = `\\[nr]|\\x00|(?:\\(?:x0?)?)?\.\.\.$`
 
 // The separator between the name of an Authorization header, or of a cookie
 // header, and its value: the part that stays (group of the name) and the
