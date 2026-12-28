@@ -8,6 +8,16 @@ report.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
+`uninstall --purge` refuses paths that `install` could not have written before
+it stops or removes anything, and text from the host is printed escaped by
+`install`, `uninstall` and `config check`. A purge that worked before can now
+stop with exit 2, for example with a `state_dir` that ends in a slash; the
+message names the path to write. Replace the binary and restart
+`keepwatch-watch.service` where it runs; the unit files, the configuration keys
+and the format of the state files did not change.
+
 ### Security
 
 - `uninstall --purge` now refuses, with exit 2 and before anything is stopped or removed, a `--config` or `ReadWritePaths` of an installed unit that is relative, not clean, outside the accepted characters or `/`, and a `state_dir` of the configuration that is not clean or is `/`. This includes a `state_dir` with a trailing slash, which `install` accepts; the message names the cleaned path to write. A configuration that does not load, for example one with a relative `state_dir`, is not refused: purge warns and falls back as before. `uninstall` without `--purge` still removes the units.
@@ -460,7 +470,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.5.0...v0.6.0
