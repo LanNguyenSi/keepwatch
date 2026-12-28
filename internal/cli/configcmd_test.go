@@ -85,6 +85,29 @@ func TestConfigCheckExitCodes(t *testing.T) {
 		}
 	})
 
+	t.Run("a control character in a file name is escaped", func(t *testing.T) {
+		dir := t.TempDir()
+		main := filepath.Join(dir, "k\x1bw.yaml")
+		writeFile(t, main, "state_dir: /srv/kw\n")
+		code, stdout, stderr := run("config", "check", "--config", main)
+		if want := "config ok: " + dir + `/k\x1bw.yaml (+0 conf.d files)` + "\n"; code != 0 || stdout != want {
+			t.Errorf("exit = %d stdout = %q stderr = %q, want %q", code, stdout, stderr, want)
+		}
+
+		writeFile(t, main, "badkey: 1\n")
+		writeFile(t, filepath.Join(dir, "conf.d", "a\nb.yaml"), "otherkey: 1\n")
+		code, _, stderr = run("config", "check", "--config", main)
+		lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
+		if code != 1 || len(lines) != 2 {
+			t.Fatalf("exit = %d, want 1 and one line per error: %q", code, stderr)
+		}
+		for i, want := range []string{dir + `/conf.d/a\nb.yaml:1: unknown key "otherkey"`, dir + `/k\x1bw.yaml:1: unknown key "badkey"`} {
+			if lines[i] != want {
+				t.Errorf("line %d = %q, want %q", i, lines[i], want)
+			}
+		}
+	})
+
 	t.Run("usage errors exit 2", func(t *testing.T) {
 		for _, args := range [][]string{
 			{"config", "check", "--nope"},

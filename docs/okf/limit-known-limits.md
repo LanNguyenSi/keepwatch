@@ -218,7 +218,7 @@ adjacent ones stop short.
   between were not read (`internal/watch/daemon.go:129#"journald of systemd 249"`).
 - **Install residuals around the watch service.** Every start counts toward
   the unit's start limit (`StartLimitBurst=5` in 300 seconds,
-  `internal/install/units.go:462#"Restart=on-failure with RestartSec=10s never reaches"`),
+  `internal/install/units.go:477#"Restart=on-failure with RestartSec=10s never reaches"`),
   so several `install` runs within 300 seconds that each start or restart the
   service can trip it; the next `install` clears the failed state. Replacing
   the binary in place, with the same path and so the same unit text, does not
@@ -229,7 +229,7 @@ adjacent ones stop short.
   state directory with it: the purge then falls back to the default
   configuration path and state directory, and the files of a custom one stay:
   nothing reports them, and a `--config` that names one is refused as not
-  provably keepwatch's, to be removed by hand (`internal/install/uninstall.go:255#"stateDir = o.DefaultStateDir"`).
+  provably keepwatch's, to be removed by hand (`internal/install/uninstall.go:318#"stateDir = o.DefaultStateDir"`).
 - **A fork can outlive the group kill on non-linux hosts.** The group is
   signalled once, with no second signal afterwards, so a child that forks at
   the moment of the kill can leave a member of the group behind. This has
@@ -244,7 +244,7 @@ adjacent ones stop short.
   flagged `IOIncomplete`, never silently short.
 - **Drop-ins are counted, not read.** `doctor` judges a drop-in's existence
   and location, never its content, and says so in the finding
-  (`docs/install.md:513#"judged by its existence"`,
+  (`docs/install.md:526#"judged by its existence"`,
   `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are

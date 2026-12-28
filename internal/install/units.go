@@ -20,6 +20,9 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 )
 
 // Unit file names, in the order they are written. Services come before the
@@ -166,10 +169,22 @@ func ParseWeekly(s string) (Weekly, error) {
 	return Weekly{Day: day, Hour: h, Minute: m}, nil
 }
 
-// quote shortens and escapes a value for a message.
+// quote shortens and escapes a value for a message: a character that
+// redact.Escape escapes is written its way, every other one as in a Go string.
 func quote(s string) string {
-	q := strconv.Quote(s)
-	q = q[1 : len(q)-1]
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		c := s[i : i+size]
+		if e := redact.Escape(c); e != c {
+			b.WriteString(e)
+		} else {
+			g := strconv.Quote(c)
+			b.WriteString(g[1 : len(g)-1])
+		}
+		i += size
+	}
+	q := b.String()
 	if len(q) > 60 {
 		q = q[:60] + "..."
 	}
@@ -190,7 +205,7 @@ func safePath(p string) error {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
 		case strings.IndexByte("._-+@/", c) >= 0:
 		default:
-			return fmt.Errorf("contains %q, only letters, digits and . _ - + @ / are allowed", string(c))
+			return fmt.Errorf("contains \"%s\", only letters, digits and . _ - + @ / are allowed", quote(string(c)))
 		}
 	}
 	return nil

@@ -83,7 +83,7 @@ func installExit(name string, err error, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "keepwatch %s: %v\n", name, err)
 		return ExitError
 	}
-	fmt.Fprintf(stderr, "keepwatch %s: internal error: %v\n", name, err)
+	fmt.Fprintf(stderr, "keepwatch %s: internal error: %s\n", name, redact.Escape(err.Error()))
 	return ExitInternal
 }
 
@@ -98,6 +98,9 @@ func absConfig(path string) (string, error) {
 // confInfo is what install needs from the configuration file.
 type confInfo struct {
 	stateDir string
+	// writtenStateDir is state_dir as the configuration has it, not cleaned;
+	// purge refuses one that is not clean.
+	writtenStateDir string
 	// found is false when the file does not exist (the default state
 	// directory is returned then).
 	found bool
@@ -122,7 +125,7 @@ func readConfig(h hostOps, path string) (confInfo, error) {
 	if err != nil {
 		return confInfo{found: true}, err
 	}
-	ci := confInfo{stateDir: filepath.Clean(cfg.StateDir), found: true, watch: cfg.Watch.Enabled}
+	ci := confInfo{stateDir: filepath.Clean(cfg.StateDir), writtenStateDir: cfg.StateDir, found: true, watch: cfg.Watch.Enabled}
 	if n := cfg.Notify.Ntfy; n != nil {
 		ci.notify, ci.tokenFile = true, n.TokenFile
 	}
@@ -134,11 +137,11 @@ func printConfigErr(stderr io.Writer, name string, err error) {
 	if errors.As(err, &errs) {
 		fmt.Fprintf(stderr, "keepwatch %s: the configuration is not valid, the service would fail to start:\n", name)
 		for _, ce := range errs {
-			fmt.Fprintln(stderr, "  "+ce.Error())
+			fmt.Fprintln(stderr, "  "+redact.Escape(ce.Error()))
 		}
 		return
 	}
-	fmt.Fprintf(stderr, "keepwatch %s: %v\n", name, err)
+	fmt.Fprintf(stderr, "keepwatch %s: %s\n", name, redact.Escape(err.Error()))
 }
 
 // runInstall implements `keepwatch install`; docs/install.md has the contract.
@@ -172,7 +175,7 @@ func runInstall(e env, args []string, stdout, stderr io.Writer) int {
 	h := opsFor(e).withDefaults(e, nil)
 	exe, err := h.exe()
 	if err != nil {
-		fmt.Fprintf(stderr, "keepwatch install: cannot tell where the keepwatch binary is: %v\n", err)
+		fmt.Fprintf(stderr, "keepwatch install: cannot tell where the keepwatch binary is: %s\n", redact.Escape(err.Error()))
 		return ExitInternal
 	}
 	ci, err := readConfig(h, path)
@@ -239,7 +242,7 @@ func runUninstall(e env, args []string, stdout, stderr io.Writer) int {
 		DefaultConfigPath: config.DefaultPath, DefaultStateDir: filepath.Clean(config.DefaultStateDir),
 		StateDirOf: func(p string) (string, bool, error) {
 			ci, err := readConfig(h, p)
-			return ci.stateDir, ci.found, err
+			return ci.writtenStateDir, ci.found, err
 		},
 	})
 	return installExit("uninstall", err, stderr)

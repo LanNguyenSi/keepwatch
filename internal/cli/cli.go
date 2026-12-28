@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/LanNguyenSi/keepwatch/internal/config"
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 	"github.com/LanNguyenSi/keepwatch/internal/version"
 )
 
@@ -106,7 +107,7 @@ func usage(w io.Writer) {
 // immediately.
 func parse(name string, args []string, stdout, stderr io.Writer, define func(*flag.FlagSet)) (code int, done bool) {
 	fs := flag.NewFlagSet("keepwatch "+name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(flagErrors{stderr})
 	fs.Usage = func() {} // errors are printed by flag; -h prints our own usage
 	if define != nil {
 		define(fs)
@@ -125,6 +126,23 @@ func parse(name string, args []string, stdout, stderr io.Writer, define func(*fl
 		return ExitUsage, true
 	}
 	return 0, false
+}
+
+// flagErrors is where the flag package writes its errors: one message per
+// write, which holds the argument as it was given. The control characters of
+// the message are escaped; its final line break stays.
+type flagErrors struct{ w io.Writer }
+
+func (f flagErrors) Write(p []byte) (int, error) {
+	msg, found := strings.CutSuffix(string(p), "\n")
+	msg = redact.Escape(msg)
+	if found {
+		msg += "\n"
+	}
+	if _, err := io.WriteString(f.w, msg); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 func runVersion(args []string, stdout, stderr io.Writer) int {
@@ -150,14 +168,14 @@ func runConfigCheck(args []string, stdout, stderr io.Writer) int {
 		var errs config.Errors
 		if errors.As(err, &errs) {
 			for _, e := range errs {
-				fmt.Fprintln(stderr, e.Error())
+				fmt.Fprintln(stderr, redact.Escape(e.Error()))
 			}
 		} else {
-			fmt.Fprintln(stderr, err)
+			fmt.Fprintln(stderr, redact.Escape(err.Error()))
 		}
 		return ExitError
 	}
-	fmt.Fprintf(stdout, "config ok: %s (+%d conf.d files)\n", cfg.Sources.Main, len(cfg.Sources.ConfD))
+	fmt.Fprintf(stdout, "config ok: %s (+%d conf.d files)\n", redact.Escape(cfg.Sources.Main), len(cfg.Sources.ConfD))
 	return ExitOK
 }
 
