@@ -227,7 +227,7 @@ func (f digestFmt) changeLine(at time.Time, ch history.Change, c func(string) st
 		Kind: c(ch.Kind), CheckID: c(ch.CheckID), CheckKind: c(ch.CheckKind), Severity: c(ch.Severity),
 		From: c(ch.From), To: c(ch.To), Subject: c(ch.Subject),
 		OldTotal: ch.OldTotal, NewTotal: ch.NewTotal, HiddenNew: ch.HiddenNew, HiddenGone: ch.HiddenGone,
-		FromSeverity: c(ch.FromSeverity), ToSeverity: c(ch.ToSeverity), Alert: ch.Alert,
+		FromSeverity: c(ch.FromSeverity), ToSeverity: c(ch.ToSeverity), Alert: ch.Alert, Warning: ch.Warning,
 	}
 	mark := ""
 	if vc.Alert {

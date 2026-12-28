@@ -239,6 +239,8 @@ var builtin = []rule{
 	quotedHeader(`'`),
 	// the values behind header names, bearer, keywords and flags
 	{values: valueRules},
+	// a flag and its value as two elements of a quoted array
+	{values: arrayRules},
 	// AWS access key ids
 	{re: regexp.MustCompile(tokenStart + `(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b`), repl: "${1}" + Replacement},
 	// GitHub tokens
@@ -308,6 +310,33 @@ var valueRules = []valueRule{
 		`|((?:`+passwordFlagWords+`|`+otherFlagWords+`)["']?\s+)(?:\[REDACTED\](\\t|`+lineEnd+`)|`+spacedValueRe+`))`,
 		`(?i)`+flagStartRe+flagDashRe+`(?:`+passwordFlagWords+`|`+otherFlagWords+`)["']?\s*$`,
 		false, 6, 3, 4, 5),
+}
+
+// arrayRules are matched on the text that the value rules have left, not
+// together with them: they only take more, so nothing those rules hide is
+// shown because of them, and a value that those rules took in part is taken
+// whole.
+var arrayRules = []valueRule{arrayFlag(`"`), arrayFlag(`'`)}
+
+// arrayFlag is the rule for a flag and its value as two elements of a quoted
+// array (["mysql","--password","x"], an exec-form command) whose value stands
+// in quotes q: the quote that closes the flag, a comma, with white space and
+// line breaks around it, and the quote that opens the value. The value is what
+// stands between its quotes, so quotes and commas stay; a value that is never
+// closed runs to the end of the text. As behind a NUL byte, the value of a
+// password or passphrase flag may start with "-", that of another flag may
+// not. The replacement alone is the value when the "..." of a cut follows it,
+// or the next Clean would take the cut mark with it.
+func arrayFlag(q string) valueRule {
+	char := `(?:[^` + q + `\\]|(?s:\\.))`
+	first := `(?:[^` + q + `\\-]|(?s:\\.))`
+	sep := `["']\s*,\s*` + q
+	return chained(`(?i)`+flagStartRe+flagDashRe+`(?:`+
+		`((?:`+passwordFlagWords+`|`+otherFlagWords+`)`+sep+`)\[REDACTED\](\.\.\.$)`+
+		`|((?:`+passwordFlagWords+`)`+sep+`)`+char+`+(?:\\$)?`+
+		`|((?:`+otherFlagWords+`)`+sep+`)`+first+char+`*(?:\\$)?)`,
+		`(?i)`+flagStartRe+flagDashRe+`(?:`+passwordFlagWords+`|`+otherFlagWords+`)$`,
+		false, 2, 1, 3, 4)
 }
 
 // The names of the rules for pass, NAME_KEY and flags. The pattern that
@@ -405,6 +434,25 @@ func (r valueRule) values(out []value, m []int, at int) []value {
 	return out
 }
 
+// A comma, alone or with the last element of a compact array behind it: a
+// quoted element that does not start with "-" and the closing brackets; a cut
+// of Clean may end it anywhere. More text glued behind the comma, such as
+// further elements, stays part of the value.
+var separatorValueRe = regexp.MustCompile(`^,(?:(?:"(?:[^"\\-]|(?s:\\.))(?:[^"\\]|(?s:\\.))*(?:"|\\?$)|'(?:[^'\\-]|(?s:\\.))(?:[^'\\]|(?s:\\.))*(?:'|\\?$))[\]})]*,?)?(?:\.\.\.)?$`)
+
+// separatesElements reports whether the value v is the comma of a quoted
+// array with white space in front of it ("--password" , "x"), which the rule
+// for a flag behind white space takes for the value of the flag. It is then
+// left in place, or the array rule, which runs later, would not find the
+// element behind it. head is the text in front of the value.
+func separatesElements(head, v string) bool {
+	if !separatorValueRe.MatchString(v) {
+		return false
+	}
+	head = strings.TrimRight(head, " \t\n\f\r")
+	return strings.HasSuffix(head, `"`) || strings.HasSuffix(head, "'")
+}
+
 // replaceValues replaces the values that the rules find with Replacement. A
 // keyword inside a value can begin a value that runs further than the value
 // around it, so every value found extends the replaced text.
@@ -429,13 +477,19 @@ func replaceValues(rules []valueRule, s string) string {
 		if to <= last || to == from {
 			continue
 		}
-		// What is taken can ask for the value behind it, and that one again.
+		// What is taken can ask for the value behind it, and that one again. A
+		// comma that only parts two elements of an array stays, but what it
+		// asks for is still taken.
+		keep := from >= last && separatesElements(s[:from], s[from:to])
 		for more := true; more; {
-			if from >= last {
-				sb.WriteString(s[last:from])
-				sb.WriteString(Replacement)
+			if !keep {
+				if from >= last {
+					sb.WriteString(s[last:from])
+					sb.WriteString(Replacement)
+				}
+				last = to
 			}
-			last = to
+			keep = false
 			from, to, more = behind(rules, s, from, to)
 		}
 	}

@@ -108,7 +108,8 @@ func many(prefix string, n int) []string {
 }
 
 // show renders a change on one line: kind, check, transition or subject,
-// and "ALERT" when it is alert-worthy.
+// "(warning)" for a change of the warn items and "ALERT" when it is
+// alert-worthy.
 func show(c Change) string {
 	s := string(c.Kind) + " " + c.CheckID
 	switch c.Kind {
@@ -128,6 +129,9 @@ func show(c Change) string {
 		s += " " + string(c.From) + "->"
 	default:
 		s += " " + string(c.From) + ">" + string(c.To)
+	}
+	if c.Warning {
+		s += " (warning)"
 	}
 	if c.Alert {
 		s += " ALERT"
@@ -162,34 +166,39 @@ func TestCompute(t *testing.T) {
 	}{
 		{name: "warn items: a changed list too long to compare in a check that stays in error",
 			prev: run(warned(ak(result.Error), huge(result.Error, over))), cur: run(warned(ak(result.Error), huge(result.Error, over+1))),
-			want: []string{"set_changed keys 10001>10002 ALERT"}},
+			want: []string{"set_changed keys 10001>10002 (warning) ALERT"}},
 		{name: "warn items: the failing and the warn list both too long and changed",
 			prev:         run(warned(huge(result.Fail, over), huge(result.Fail, over+2))),
 			cur:          run(warned(huge(result.Fail, over+1), huge(result.Fail, over+3))),
-			want:         []string{"set_changed keys 10001>10002 ALERT", "set_changed keys 10003>10004 ALERT"},
+			want:         []string{"set_changed keys 10001>10002 ALERT", "set_changed keys 10003>10004 (warning) ALERT"},
 			stillFailing: []string{"keys"}},
 		{name: "warn items: a new one of a failing check alerts",
-			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, x, "w", "v")), want: []string{"subject_new keys v ALERT"}, stillFailing: []string{"keys"}},
+			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, x, "w", "v")), want: []string{"subject_new keys v (warning) ALERT"}, stillFailing: []string{"keys"}},
 		{name: "warn items: kept",
 			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, x, "w")), stillFailing: []string{"keys"}},
 		{name: "warn items: a removed one does not alert",
-			prev: run(aw(result.Fail, x, "w", "v")), cur: run(aw(result.Fail, x, "w")), want: []string{"subject_gone keys v"}, stillFailing: []string{"keys"}},
+			prev: run(aw(result.Fail, x, "w", "v")), cur: run(aw(result.Fail, x, "w")), want: []string{"subject_gone keys v (warning)"}, stillFailing: []string{"keys"}},
 		{name: "warn items: none recorded before, nothing to compare",
 			prev: run(ak(result.Fail, "x")), cur: run(aw(result.Fail, x, "w")), stillFailing: []string{"keys"}},
 		{name: "warn items: none recorded now, nothing to compare",
 			prev: run(aw(result.Fail, x, "w")), cur: run(ak(result.Fail, "x")), stillFailing: []string{"keys"}},
 		{name: "warn items: recorded as none before, so it is new",
-			prev: run(aw(result.Fail, x)), cur: run(aw(result.Fail, x, "w")), want: []string{"subject_new keys w ALERT"}, stillFailing: []string{"keys"}},
+			prev: run(aw(result.Fail, x)), cur: run(aw(result.Fail, x, "w")), want: []string{"subject_new keys w (warning) ALERT"}, stillFailing: []string{"keys"}},
 		{name: "warn items: sorted with the failing ones",
 			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Fail, []string{"x", "y"}, "w", "a")),
-			want: []string{"subject_new keys a ALERT", "subject_new keys y ALERT"}, stillFailing: []string{"keys"}},
-		{name: "warn items: the hidden ones are counted with the failing ones",
+			want: []string{"subject_new keys a (warning) ALERT", "subject_new keys y ALERT"}, stillFailing: []string{"keys"}},
+		{name: "warn items: the hidden ones are counted apart from the failing ones",
 			prev: run(warned(bigN("keys", result.Fail, many("p", 150)...), bigN("keys", result.Fail, many("w", 150)...))),
 			cur:  run(warned(bigN("keys", result.Fail, append(many("p", 150), "zz1")...), bigN("keys", result.Fail, append(many("w", 150), "zz2")...))),
-			want: []string{"hidden_new keys 2 ALERT"}, stillFailing: []string{"keys"}},
+			want: []string{"hidden_new keys 1 ALERT", "hidden_new keys 1 (warning) ALERT"}, stillFailing: []string{"keys"}},
+		{name: "warn items: the hidden gone ones are counted apart too",
+			prev:         run(warned(bigN("keys", result.Fail, append(many("p", 150), "zz1")...), bigN("keys", result.Fail, append(many("w", 150), "zz2", "zz3")...))),
+			cur:          run(warned(bigN("keys", result.Fail, many("p", 150)...), bigN("keys", result.Fail, many("w", 150)...))),
+			want:         []string{"hidden_gone keys 1", "hidden_gone keys 2 (warning)"},
+			stillFailing: []string{"keys"}},
 		{name: "warn items: a new one in a check that stays in error, the items are not compared",
-			prev: run(aw(result.Error, []string{"x"}, "w")), cur: run(aw(result.Error, []string{"y"}, "v")), want: []string{"subject_new keys v ALERT"}},
-		{name: "warn items: a hidden new one in error", prev: run(flood(result.Error)), cur: run(flood(result.Error, "zz")), want: []string{"hidden_new keys 1 ALERT"}},
+			prev: run(aw(result.Error, []string{"x"}, "w")), cur: run(aw(result.Error, []string{"y"}, "v")), want: []string{"subject_new keys v (warning) ALERT"}},
+		{name: "warn items: a hidden new one in error", prev: run(flood(result.Error)), cur: run(flood(result.Error, "zz")), want: []string{"hidden_new keys 1 (warning) ALERT"}},
 		{name: "warn items: a hidden gone one in error is not reported", prev: run(flood(result.Error, "zz")), cur: run(flood(result.Error))},
 		{name: "warn items: not compared across a status change",
 			prev: run(aw(result.Fail, x, "w")), cur: run(aw(result.Error, x, "v")), want: []string{"status_change keys fail>error ALERT"}},

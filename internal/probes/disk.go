@@ -55,7 +55,8 @@ const defaultStatfsTimeout = 10 * time.Second
 // system (nfs, cifs, fuse.sshfs) that hangs would otherwise block the run, and
 // pseudo file systems have no meaningful usage. A line of mountinfo that does
 // not parse is error, whatever its type, and so is a table without a line. For
-// a mount point that appears more than once the last entry is the visible one.
+// a mount point that appears more than once the last entry is the visible one;
+// it takes its place in the order from its first line of an examined type.
 // The table is read as a stream and lines of other types are dropped, so its
 // size does not matter up to the bounds: one line of 1 MiB, 100000 mounts kept
 // and 64 MiB in total; above any of them the check is error and names the

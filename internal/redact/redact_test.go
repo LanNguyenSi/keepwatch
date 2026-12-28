@@ -269,6 +269,13 @@ var negatives = []string{
 	// Words and lists that only look like the shapes above.
 	"highghp is a word",
 	"ghpx and ghp_ and ghp_short",
+	// arrays without a secret flag in front of a value
+	`["--host","db.example"]`,
+	`["--password-file","/run/secrets/db"]`,
+	`["--password",""]`,
+	`["--token","-v"]`,
+	`['--api-key', '--verbose']`,
+	`["--password"] then "x"`,
 	"see ghp for details",
 	"xox is not a slack token",
 	"tcp://127.0.0.1:2375, udp://[::]:53",
@@ -821,6 +828,28 @@ var wholeValues = []struct {
 	{"parenthesis behind a header value", `f(authorization="k3y") next`, "f(authorization=[REDACTED]) next"},
 	{"brace behind a header value", `{"authorization":"k3y"} next`, `{"authorization":[REDACTED]} next`},
 	{"bracket behind a header value", `[authorization="k3y"] next`, "[authorization=[REDACTED]] next"},
+
+	// A flag and its value as two elements of a quoted array.
+	{"array, double quotes", `["mysql","--password","k3y"]`, `["mysql","--password","[REDACTED]"]`},
+	{"array, single quotes", `['mysql','--password','k3y']`, `['mysql','--password','[REDACTED]']`},
+	{"array, spaces between the elements", `[ "--password" ,  "k3y" ]`, `[ "--password" ,  "[REDACTED]" ]`},
+	{"array, line breaks and a comma in front", "['--token'\n\t,\n\t'k3y']", `['--token'\n\t,\n\t'[REDACTED]']`},
+	{"array, space in front of the comma only", `["--password" ,"k3y"]`, `["--password" ,"[REDACTED]"]`},
+	{"array, space in front of the comma only, more glued behind", `["--password" ,"k3y","db"] x`, `["--password" [REDACTED] x`},
+	{"array, another flag with a longer name", `["--db-password","k3y"]`, `["--db-password","[REDACTED]"]`},
+	{"array, spaces and escaped quotes in the value", `["--secret","a \"k3y\" b","x"]`, `["--secret","[REDACTED]","x"]`},
+	{"array, value of a password flag with a dash", `["--passphrase","-k3y"]`, `["--passphrase","[REDACTED]"]`},
+	{"array, value never closed", `["--password","k3y x`, `["--password","[REDACTED]`},
+	{"array, value ends in a backslash", `["--password","k3y\`, `["--password","[REDACTED]`},
+	{"array, value of another flag ends in a backslash", `["--token","k3y\`, `["--token","[REDACTED]`},
+	{"a value behind white space that begins with a comma", `--password ,"k3y" x`, `--password [REDACTED] x`},
+	{"array, comma already taken by the quoted value in front", `"pwd:"'--password' ,"k3y"`, `"pwd:[REDACTED]`},
+	{"array, dash value of another flag behind a space and a comma", `["--token" ,"-k3y"]`, `["--token" [REDACTED]`},
+	{"array, a flag as the value of a flag", `["--password","--token","k3y"]`, `["--password","[REDACTED]","[REDACTED]"]`},
+	{"array, a flag as the value of a flag, spaced", `["--password" , "--token" , "k3y"]`, `["--password" , "[REDACTED]" , "[REDACTED]"]`},
+	{"array, a name in the value", `["--password","pwd=","k3y"]`, `["--password","[REDACTED]"]`},
+	{"array, a flag at the end of the value", `"--token" ,"run --password" k3y`, `"--token" ,"[REDACTED]" [REDACTED]`},
+	{"array, flag taken by a name in front", `pwd='--password' ,"k3y"`, `pwd=[REDACTED] [REDACTED]`},
 }
 
 func TestWholeValuesAreTaken(t *testing.T) {
@@ -849,6 +878,7 @@ var cutTails = []string{
 	`"Authorization: Key abc` + "\x00next", "--password\x00a b\x00next",
 	"authorization=\n\x00key abc", "Authorization:\tabc\nx", "Cookie:\x00\tsid=abc", `"Authorization:` + "\nabc\nx",
 	`"Authorization": "abc", "u": 1`, "--password hunter2 x", `-token "a b" x`,
+	`["--password","abc def","x"]`, `['--token' , 'abc']`, `["--password","-abc"]`, `["--token","--password","abc"]`,
 }
 
 func TestCleanIsAFixedPointAtEveryCut(t *testing.T) {
@@ -890,6 +920,8 @@ func TestKeywordsInsideAValueRunInLinearTime(t *testing.T) {
 		{"keywords inside a value", "password=", "a,pwd:", "password=[REDACTED]", 4000},
 		{"chain of names", "", "pwd: ", "pwd: ", 1000},
 		{"chain of flags", "", "--password\x00", "--password\x00", 1000},
+		{"chain of array flags", "", `"--password",`, `"--password","[REDACTED]"`, 1000},
+		{"commas of spaced arrays", "", `"--token" , "a",`, `"--token" , "[REDACTED]"`, 1000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			best := func(n int) time.Duration {
@@ -1029,7 +1061,8 @@ func TestMoreShapesLeftOutOnPurpose(t *testing.T) {
 		// a quoted value of a keyword ends at its closing quote
 		"text glued behind a quoted value": {`password="ab"cd`, `password=[REDACTED]cd`},
 		"compact JSON behind a value":      {`password=a,"b":k3y`, `password=[REDACTED],"b":k3y`},
-		"exec-form array":                  {`["mysql","--password","k3y"]`, `["mysql","--password","k3y"]`},
+		// the quotes of an array inside a string are escaped
+		"array inside a JSON string": {`{"cmd":"[\"--password\",\"k3y\"]"}`, `{"cmd":"[\"--password\",\"k3y\"]"}`},
 		// more is taken than the secret
 		"word behind empty names": {"PASSWORD= TOKEN= USER=bob x", "PASSWORD= [REDACTED] [REDACTED] x"},
 		// a quoted header argument with unescaped quotes of the same kind inside

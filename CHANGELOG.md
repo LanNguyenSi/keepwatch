@@ -10,7 +10,12 @@ report.
 
 ### Security
 
-- `disk_usage` reads `/proc/self/mountinfo` line by line, so the size of the mount table no longer decides whether it works: a table above 8 MiB, which was an `error` before, is now judged, and lines of file system types that are not examined are dropped while reading. A line above 1 MiB, more than 100000 mounts of the examined types or a table above 64 MiB is an `error` that names the bound.
+- `disk_usage` reads `/proc/self/mountinfo` line by line, so the size of the mount table no longer decides whether it works: a table above 8 MiB, which was an `error` before, is now judged, and lines of file system types that are not examined are dropped while reading. A line above 1 MiB, more than 100000 mounts of the examined types or a table above 64 MiB is an `error` that names the bound. A mount point now takes its place in the order from its first line of an examined type, so where mount points of one device are equally short, the one named for the device can change once after the upgrade.
+- The redaction hides the value of a secret flag that is the next element of a quoted array, as in an exec-form command (`["mysql","--password","secret"]`, also with single quotes and with white space or line breaks between the elements); the quotes and commas stay. As behind a NUL byte, the value of a password or passphrase flag may start with `-`. An array inside a string, with escaped quotes, is still shown.
+
+### Changed
+
+- A change of the warnings of a check that is `fail` or `error` (`authorized_keys`) is written as one: `new warning`, `warning gone`, a count of new or gone warnings or `the warnings changed`, in the report, the notification and the weekly report; JSON has `"warning": true`. The counts of changes that are not listed are separate for items and warnings. The state file did not change, and a history file of an earlier version loads as it is; its changes are shown as before. `history.json` gains the field `warning` with the first such change. An older keepwatch does not read a history that holds it: it warns, its weekly report says that the history is incomplete, and its next write replaces the file with its own run only.
 
 ## [0.9.0] - 2026-12-28
 

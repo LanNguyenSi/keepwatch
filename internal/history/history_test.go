@@ -124,6 +124,31 @@ func TestUnusableHistoryIsAProblemAndIsReplaced(t *testing.T) {
 	}
 }
 
+// A file written before changes carried the warning mark loads as it is, and
+// an append does not add the field to its changes.
+func TestAFileWithoutTheWarningFieldLoads(t *testing.T) {
+	s, dir := newStore(t)
+	p := filepath.Join(dir, FileName)
+	old := `{"schema_version":1,"runs":[{"run_at":"2026-11-01T06:00:00Z","changes":[` +
+		`{"kind":"subject_new","check_id":"a.b","check_kind":"k","severity":"high","from":"fail","to":"fail","subject":"s","alert":true}]}]}`
+	if err := os.WriteFile(p, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if problem, err := s.Append(run(1, 1)); err != nil || problem != "" {
+		t.Fatalf("%q %v", problem, err)
+	}
+	lr, err := s.Load()
+	if err != nil || lr.Problem != "" || len(lr.File.Runs) != 2 {
+		t.Fatalf("%+v %v", lr, err)
+	}
+	if c := lr.File.Runs[0].Changes[0]; c.Warning || c.Subject != "s" || !c.Alert {
+		t.Errorf("change %+v", c)
+	}
+	if b, err := os.ReadFile(p); err != nil || strings.Contains(string(b), `"warning"`) {
+		t.Errorf("%v\n%s", err, b)
+	}
+}
+
 func manyRuns(n int) string {
 	var sb strings.Builder
 	sb.WriteString(`{"schema_version":1,"runs":[`)
@@ -289,7 +314,7 @@ func TestFromReportCleansAndCaps(t *testing.T) {
 		rep.Changes = append(rep.Changes, diff.Change{
 			Kind: diff.SubjectNew, CheckID: "a.b", CheckKind: "k", Severity: result.High, From: result.Fail, To: result.Fail,
 			Subject: "password=hunter2 " + long, Alert: true, HiddenNew: 2, OldTotal: 3, NewTotal: 4,
-			FromSeverity: result.Low, ToSeverity: result.High,
+			FromSeverity: result.Low, ToSeverity: result.High, Warning: true,
 		})
 	}
 	clean := func(s string) string { return strings.ReplaceAll(s, "hunter2", "[REDACTED]") }
@@ -304,7 +329,7 @@ func TestFromReportCleansAndCaps(t *testing.T) {
 	if strings.Contains(c.Subject, "hunter2") || !strings.Contains(c.Subject, "[REDACTED]") || len(c.Subject) != len("password=[REDACTED] ")+MaxStringRunes-len("password=[REDACTED] ")+3 {
 		t.Errorf("subject %q", c.Subject)
 	}
-	if !c.Alert || c.HiddenNew != 2 || c.OldTotal != 3 || c.NewTotal != 4 || c.FromSeverity != "low" || c.ToSeverity != "high" || c.Kind != "subject_new" || c.From != "fail" {
+	if !c.Alert || c.HiddenNew != 2 || c.OldTotal != 3 || c.NewTotal != 4 || c.FromSeverity != "low" || c.ToSeverity != "high" || c.Kind != "subject_new" || c.From != "fail" || !c.Warning {
 		t.Errorf("change %+v", c)
 	}
 	base := FromReport(t0, diff.Report{Baseline: true}, nil)
