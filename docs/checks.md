@@ -353,6 +353,18 @@ device is still judged once, keyed on the kept mount point, and the detail names
 the mount that answered (`... (ext4, read via /other/point)`). Only when every
 mount of the device fails is it an `error`.
 
+The mounts come from `/proc/self/mountinfo`, read line by line. Lines of types
+that are not examined are dropped while reading, so their number does not decide
+whether the check works. A line that is not a mountinfo line is an `error`,
+whatever its type, and so is a table without a line. For a mount point that
+appears more than once the last line counts, also when its type is not examined.
+The check is an `error` that names the bound above any of these:
+
+- one line: 1 MiB (1048576 bytes), its newline not counted
+- mounts kept: 100000 mount points with a mount of an examined type, also one
+  that a later line hides
+- the whole table: 64 MiB (67108864 bytes)
+
 `cert_expiry` reads certificate files (`paths`, and files matching `globs`;
 setting `paths` does not remove the default glob, `globs: []` does) and examines
 the first certificate in each. Symbolic links are followed (certbot's `live/`

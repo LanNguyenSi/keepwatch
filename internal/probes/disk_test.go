@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
@@ -332,6 +338,8 @@ func TestDiskUsageMountinfoIsParsedStrictly(t *testing.T) {
 		"escape too large":       "1 2 3:4 / /m\\777 rw - ext4 /dev/x rw\n",
 		"escape at the end":      "1 2 3:4 / /m\\04 rw - ext4 /dev/x rw\n",
 		"lone backslash":         "1 2 3:4 / /m\\ rw - ext4 /dev/x rw\n",
+
+		"bad escape on a line of a type that is not examined": mi(1, "/", "ext4") + "1 2 3:4 / /m\\9 rw - tmpfs x rw\n",
 	}
 	for name, content := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -365,10 +373,130 @@ func TestDiskUsageMountinfoIsParsedStrictly(t *testing.T) {
 		}
 	})
 	t.Run("read errors", func(t *testing.T) {
-		for _, fsys := range []probes.FS{probestest.MemFS{}, probestest.ErrFS{Err: errors.New("boom")}, probestest.MemFS{"/proc/self/mountinfo": strings.Repeat("x", 9<<20)}} {
-			wantStatus(t, execDisk(diskProbe(t, nil), fsys, st()), result.Error)
+		for _, c := range []struct {
+			name string
+			fsys probes.FS
+			sub  string
+		}{
+			{"missing", probestest.MemFS{}, "cannot read /proc/self/mountinfo: "},
+			{"cannot be opened", probestest.ErrFS{Err: errors.New("boom")}, "boom"},
+			// what was read before must not be judged as if it were the table
+			{"fails after a line", streamFS{io.MultiReader(strings.NewReader(mi(1, "/", "ext4")), iotest.ErrReader(errors.New("boom")))}, "reading it failed: boom"},
+			// ReadFile alone would answer, but without the bounds of the stream
+			{"no stream", struct{ probes.FS }{mountFS(mi(1, "/", "ext4"))}, "does not offer this operation"},
+		} {
+			o := execDisk(diskProbe(t, nil), c.fsys, st())
+			if o.Status != result.Error || !strings.Contains(o.Summary, c.sub) {
+				t.Errorf("%s: %s %q", c.name, o.Status, o.Summary)
+			}
 		}
 	})
+}
+
+// streamFS serves r as every file that is opened.
+type streamFS struct{ r io.Reader }
+
+func (f streamFS) ReadFile(string, int64) ([]byte, error) { return nil, errors.New("not used") }
+func (f streamFS) Open(string) (io.ReadCloser, error)     { return io.NopCloser(f.r), nil }
+
+// Lines of types that are not examined do not count against the check, however
+// many there are: above 8 MiB of them, and more of them than mounts are kept.
+func TestDiskUsageLargeTableOfOtherTypes(t *testing.T) {
+	root, data := mi(1, "/", "ext4"), mi(2, "/data", "xfs")
+	var noise strings.Builder
+	for i := 0; i < 75_000; i++ {
+		noise.WriteString(mi(i+3, fmt.Sprintf("/run/n%06d", i), "tmpfs"))
+	}
+	var other strings.Builder
+	for i := 0; i < 75_000; i++ {
+		other.WriteString(mi(i+75_003, fmt.Sprintf("/var/n%06d", i), "overlay"))
+	}
+	if n := noise.Len() + other.Len(); n <= 9<<20 {
+		t.Fatalf("the table is only %d bytes", n)
+	}
+	run := func(lines ...string) (probes.Outcome, []string) {
+		st := &statfsMap{by: map[string]probes.Statfs{"/": usage(1, 1), "/data": usage(85, 1)}}
+		return execDisk(diskProbe(t, nil), mountFS(lines...), st), st.called
+	}
+	o, called := run(noise.String(), root, other.String(), data)
+	plain, plainCalled := run(root, data)
+	wantStatus(t, plain, result.Warn)
+	if !reflect.DeepEqual(o, plain) || !eq(called, plainCalled) {
+		t.Fatalf("%s %q, statfs %q; without the other lines %q, statfs %q", o.Status, o.Summary, called, plain.Summary, plainCalled)
+	}
+}
+
+// paddedLine is a mountinfo line of n bytes, the newline not counted.
+func paddedLine(point, fstype string, n int) string {
+	head := fmt.Sprintf("1 2 8:1 / %s rw - %s /dev/x rw,o=", point, fstype)
+	return head + strings.Repeat("a", n-len(head))
+}
+
+// Each bound of the mount table holds at its value and is an error above it,
+// with a message that names it.
+func TestDiskUsageMountTableBounds(t *testing.T) {
+	const line, mounts, total = 1 << 20, 100_000, 64 << 20
+	var full strings.Builder // exactly as many mounts as are kept, of one device
+	for i := 0; i < mounts; i++ {
+		fmt.Fprintf(&full, "%d 2 8:1 / /m%d rw - ext4 /dev/x rw\n", i+1, i)
+	}
+	// 64 lines of 1 MiB each, newline included: exactly the bound on the table
+	big := paddedLine("/m0", "ext4", line-1) + "\n" + strings.Repeat(paddedLine("/t", "tmpfs", line-1)+"\n", total/line-1)
+
+	cases := []struct {
+		name, table, want string // want "" passes, else part of the error
+	}{
+		{"a line at the bound", paddedLine("/m0", "ext4", line) + "\n", ""},
+		{"a line at the bound that ends the table", paddedLine("/m0", "ext4", line), ""},
+		{"a line above the bound", paddedLine("/m0", "ext4", line+1) + "\n", "line 1 is longer than 1048576 bytes, the bound on one line"},
+		{"a line above the bound of a type not examined", mi(1, "/m0", "ext4") + paddedLine("/t", "tmpfs", line+1) + "\n", "line 2 is longer than 1048576 bytes, the bound on one line"},
+		{"mounts at the bound", full.String(), ""},
+		{"a later line of a kept mount point is no further mount", full.String() + mi(1, "/m0", "ext4"), ""},
+		{"mounts above the bound", full.String() + mi(1, "/one-more", "ext4"), "more than 100000 mounts of the checked types, the bound on the mounts kept"},
+		{"the table at the bound", big, ""},
+		{"the table above the bound", big + "\n", "more than 67108864 bytes, the bound on the whole table"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			st := &statfsMap{by: map[string]probes.Statfs{"/m0": usage(1, 1)}}
+			o := execDisk(diskProbe(t, nil), probestest.MemFS{"/proc/self/mountinfo": c.table}, st)
+			if c.want == "" {
+				wantStatus(t, o, result.Pass)
+				return
+			}
+			wantStatus(t, o, result.Error)
+			wantSummary(t, o, "/proc/self/mountinfo: "+c.want)
+		})
+	}
+}
+
+// The stream of the host file system refuses what ReadFile refuses.
+func TestOSFSOpen(t *testing.T) {
+	dir := t.TempDir()
+	file, link := filepath.Join(dir, "f"), filepath.Join(dir, "link")
+	if err := os.WriteFile(file, []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	f, err := probes.OSFS{}.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if b, err := io.ReadAll(f); err != nil || string(b) != "content" {
+		t.Fatalf("%q %v", b, err)
+	}
+	for name, path := range map[string]string{"a symbolic link": link, "a directory": dir, "a device": "/dev/null"} {
+		if f, err := (probes.OSFS{}).Open(path); err == nil {
+			f.Close()
+			t.Errorf("%s was opened", name)
+		}
+	}
+	if _, err := (probes.OSFS{}).Open(filepath.Join(dir, "nope")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: %v", err)
+	}
 }
 
 func TestDiskUsageEvidenceIsLimited(t *testing.T) {

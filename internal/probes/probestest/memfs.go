@@ -3,6 +3,7 @@ package probestest
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"slices"
@@ -17,7 +18,10 @@ import (
 // to nothing is missing. It applies the size cap the way the real FS does.
 type MemFS map[string]string
 
-var _ probes.FS = MemFS(nil)
+var (
+	_ probes.FS     = MemFS(nil)
+	_ probes.Opener = MemFS(nil)
+)
 
 // ReadFile implements probes.FS.
 func (m MemFS) ReadFile(path string, max int64) ([]byte, error) {
@@ -31,10 +35,30 @@ func (m MemFS) ReadFile(path string, max int64) ([]byte, error) {
 	return []byte(s), nil
 }
 
+// Open implements probes.Opener; a stream has no size cap.
+func (m MemFS) Open(path string) (io.ReadCloser, error) {
+	s, ok := m[path]
+	if !ok {
+		return nil, notExist(path)
+	}
+	return stream(s), nil
+}
+
+func stream(s string) io.ReadCloser { return io.NopCloser(strings.NewReader(s)) }
+
 // ErrFS is a probes.FS whose every read fails with Err.
 type ErrFS struct{ Err error }
 
-var _ probes.FS = ErrFS{}
+var (
+	_ probes.FS     = ErrFS{}
+	_ probes.Opener = ErrFS{}
+)
+
+// Open implements probes.Opener.
+func (e ErrFS) Open(path string) (io.ReadCloser, error) {
+	_, err := e.ReadFile(path, 0)
+	return nil, err
+}
 
 // ReadFile implements probes.FS.
 func (e ErrFS) ReadFile(path string, _ int64) ([]byte, error) {
@@ -42,11 +66,11 @@ func (e ErrFS) ReadFile(path string, _ int64) ([]byte, error) {
 }
 
 // FakeFS is an in-memory probes.FS that also offers the optional operations
-// of OSFS (Glob, ModTime, ReadTrusted, ReadHomeFile, SameFile, ReadLink). All of
-// them are looked up in plain maps; none reads the host.
+// of OSFS (Glob, ModTime, ReadTrusted, ReadHomeFile, SameFile, ReadLink, Open).
+// All of them are looked up in plain maps; none reads the host.
 type FakeFS struct {
-	// Files maps an absolute path to its content; ReadFile, ReadTrusted and
-	// Glob use it.
+	// Files maps an absolute path to its content; ReadFile, ReadTrusted, Open
+	// and Glob use it.
 	Files map[string]string
 	// Times maps a path to its modification time; ModTime and Glob use it.
 	Times map[string]time.Time
@@ -84,6 +108,7 @@ var (
 	_ probes.OwnerReader   = FakeFS{}
 	_ probes.FileComparer  = FakeFS{}
 	_ probes.LinkReader    = FakeFS{}
+	_ probes.Opener        = FakeFS{}
 )
 
 // HomeKey builds the key of a Homes or Errs entry for ReadHomeFile.
@@ -104,6 +129,18 @@ func (f FakeFS) ReadFile(path string, max int64) ([]byte, error) {
 		return nil, probes.ErrTooLarge
 	}
 	return []byte(s), nil
+}
+
+// Open implements probes.Opener; a stream has no size cap.
+func (f FakeFS) Open(path string) (io.ReadCloser, error) {
+	if err, ok := f.Errs[path]; ok {
+		return nil, err
+	}
+	s, ok := f.Files[path]
+	if !ok {
+		return nil, notExist(path)
+	}
+	return stream(s), nil
 }
 
 // Glob implements probes.Globber over the keys of Files and Times.

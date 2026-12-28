@@ -109,7 +109,7 @@ func TestInstallFlagValidation(t *testing.T) {
 		{"interval compound", []string{"--interval", "1h30m"}, "--interval"},
 		{"interval empty", []string{"--interval", ""}, "--interval"},
 		{"interval as long as the message shows", []string{"--interval", strings.Repeat("9", 60)}, `interval "` + strings.Repeat("9", 60) + `":`},
-		{"interval longer than the message shows", []string{"--interval", strings.Repeat("9", 70)}, `interval "` + strings.Repeat("9", 60) + `..."`},
+		{"interval longer than the message shows", []string{"--interval", strings.Repeat("9", 61)}, `interval "` + strings.Repeat("9", 60) + `..."`},
 		{"weekly with a newline", []string{"--weekly-report", "Mon 08:00\nExecStart=/bin/sh"}, "--weekly-report"},
 		{"weekly lower case", []string{"--weekly-report", "mon 08:00"}, "--weekly-report"},
 		{"weekly unquoted: the time is an extra argument", []string{"--weekly-report", "Mon", "08:00"}, `unexpected argument "08:00"`},

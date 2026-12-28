@@ -232,11 +232,14 @@ adjacent ones stop short.
   provably keepwatch's, to be removed by hand (`internal/install/uninstall.go:322#"stateDir = o.DefaultStateDir"`).
   A hand-edited unit in which `--config` or `ReadWritePaths` cannot be read
   (`--config=PATH`, `-config PATH`, a `--config` without a value, an empty
-  `ReadWritePaths=`) counts as recording nothing there. When no other unit
-  records a `--config`, `--purge` reads the default configuration path. A
-  missing `ReadWritePaths` matters only when no configuration gives a
-  `state_dir`; the default state directory is then purged
-  (`internal/install/units.go:619#"func Inspect"`).
+  `ReadWritePaths=`) counts as recording nothing there. When `--purge` is given
+  no explicit `--config` and no other unit records one, it reads the default
+  configuration path. A missing `ReadWritePaths` matters only when no other
+  installed unit records one and the configuration that is read names no
+  `state_dir`; the default state directory is then purged, if that
+  configuration is the default path or one a unit records
+  (`internal/install/uninstall.go:267#"func planPurge"`,
+  `internal/install/units.go:619#"func Inspect"`).
 - **A fork can outlive the group kill on non-linux hosts.** The group is
   signalled once, with no second signal afterwards, so a child that forks at
   the moment of the kill can leave a member of the group behind. This has
