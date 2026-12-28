@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-12-27T14:46:41Z
+timestamp: 2026-12-28T17:00:08Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
