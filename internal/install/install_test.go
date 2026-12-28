@@ -1229,6 +1229,10 @@ func TestInstallAndUninstallEscapeControlCharacters(t *testing.T) {
 		s.StateDir = "/var/lib/a\ab"
 		err := r.install(t, install.InstallOptions{Spec: s})
 		wantError(t, err, install.ErrRefused, "refused: "+`state_dir "/var/lib/a\x07b": contains "\x07", only letters, digits and . _ - + @ / are allowed`)
+		// A character that is not a control character stays written as before.
+		s.StateDir = `/var/lib/a\b`
+		err = r.install(t, install.InstallOptions{Spec: s})
+		wantError(t, err, install.ErrRefused, "refused: "+`state_dir "/var/lib/a\\b": contains "\\", only letters, digits and . _ - + @ / are allowed`)
 	})
 	t.Run("why journalctl is refused", func(t *testing.T) {
 		err := install.CheckWatchJournalctl(failingResolver{errors.New("a\nb\x1b")}, true)
