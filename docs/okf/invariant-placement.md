@@ -3,7 +3,7 @@ type: invariant
 title: One list, one rule for where the scheduled run's paths may lie
 description: install and doctor share a single manifest of paths and a single placement check, and two tests pin the sandbox table that check uses to both the unit hardening and a measured real sandbox.
 tags: [install, doctor, sandbox, systemd, invariants]
-timestamp: 2026-12-27T14:59:46Z
+timestamp: 2026-12-28T07:03:04Z
 sources:
   - internal/install/placement.go
   - internal/install/trustedpath.go
@@ -54,11 +54,11 @@ world-writable. Two cross-file contrasts give the rule its teeth:
 parent while missing (`internal/install/placement.go:190-196#"path.Dir(e.Path), KindDir"`),
 and `install` re-runs the whole placement check right after creating
 `state_dir`, before anything depends on it
-(`internal/install/install.go:196#"CheckPlacement(d.FS, Manifest(o.paths()))"`).
+(`internal/install/install.go:224#"CheckPlacement(d.FS, Manifest(o.paths()))"`).
 Ordering within install is fixed: refusal before any write
-(`internal/install/install.go:119#"CheckPlacement(fsys, Manifest(o.paths()))"`),
+(`internal/install/install.go:147#"CheckPlacement(fsys, Manifest(o.paths()))"`),
 then the write probe
-(`internal/install/install.go:207#"WriteProbe(d.FS, o.Spec.StateDir)"`),
+(`internal/install/install.go:235#"WriteProbe(d.FS, o.Spec.StateDir)"`),
 which is the same one file `doctor` probes (`internal/install/stateprobe.go:9-10#"one file is created and removed"`),
 so the two can never disagree about a read-only file system. `doctor` skips
 the probe exactly when placement already blocked the directory, so it never
@@ -67,14 +67,14 @@ writes through a path it cannot vouch for
 judges an installed unit's `ExecStart` program with the same manifest
 (`internal/doctor/doctor.go:590#"install.Paths{Binary: in.Binary}"`). Both
 commands print the identical sentence, because both print
-`PlacementProblem.Error()` verbatim
+`PlacementProblem.Error()`, each through `redact.Escape`
 (`internal/install/placement.go:111#"install and doctor both print exactly"`).
 
 **The table, pinned twice.** `sandboxPaths` maps each forbidden place to the
 unit option that removes it, or to a reason no option owns (kernel file
 systems, tmpfs a reboot empties)
-(`internal/install/units.go:298#"var sandboxPaths"`); within the table the
-most specific path wins (`internal/install/units.go:338-339#"longest path"`).
+(`internal/install/units.go:313#"var sandboxPaths"`); within the table the
+most specific path wins (`internal/install/units.go:353-354#"longest path"`).
 The table is text-matching, so it is only right because the walk refuses any
 symlink in the path first. Two tests hold it honest from opposite sides:
 `TestSandboxPathsFollowTheHardening` binds every entry to a line of
@@ -84,7 +84,7 @@ watch service, which shares the sandbox lines except its own `ProtectHome` and
 both directions (an option that hides paths needs an
 entry, an entry needs an option that is actually set)
 (`internal/install/units_test.go:594#"func TestSandboxPathsFollowTheHardening"`,
-`internal/install/units.go:454#"serviceHardening = "`), and
+`internal/install/units.go:469#"serviceHardening = "`), and
 `TestSandboxPathsFollowTheMeasuredSandbox` binds it to what a real sandbox
 was measured to hide in `test/systemd/`, also both directions
 (`internal/install/measured_test.go:114#"func TestSandboxPathsFollowTheMeasuredSandbox"`).

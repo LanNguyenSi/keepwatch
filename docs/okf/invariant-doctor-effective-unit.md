@@ -3,7 +3,7 @@ type: invariant
 title: doctor judges the unit systemd runs, not the file install wrote
 description: The file-equals-rendering comparison plus four properties asked of systemd per service, and the classification rule that tells a hostile drop-in from a host-wide one.
 tags: [doctor, systemd, units, invariants]
-timestamp: 2026-12-27T14:59:46Z
+timestamp: 2026-12-28T07:03:04Z
 sources:
   - internal/doctor/doctor.go
   - internal/doctor/watch.go
@@ -22,14 +22,14 @@ contains alone.
 from the values the file itself holds (program, `--config`, `--notify`,
 `ReadWritePaths`) and compares line by line
 (`internal/doctor/doctor.go:861#"RenderInstalled(u.name, u.content)"`,
-`internal/install/units.go:670#"func FirstDifference"`), naming the first
+`internal/install/units.go:685#"func FirstDifference"`), naming the first
 difference. Re-rendering from the file's own values, rather than from the
 configuration, is what keeps a hand-edited option visible: `Inspect` reads
 only the last `ExecStart` and a few values, so without this comparison a
 second `ExecStart` line (which a oneshot service also runs) or an added
 option would pass every other check
 (`internal/doctor/doctor.go:858#"a second ExecStart line"`,
-`internal/install/units.go:604#"func Inspect"`).
+`internal/install/units.go:619#"func Inspect"`).
 
 **Systemd gets the last word.** For the check and the report service, when
 the file exists, `doctor` asks `systemctl show` for eight properties at once
@@ -50,7 +50,7 @@ drop-in or a wrong fragment path is judged one way for all three services):
 - `NeedDaemonReload=yes` is a problem: systemd still runs the old merged
   unit, which `install` does not fix by re-verifying, since it reloads only
   when it writes (`internal/doctor/doctor.go:694#"has not reloaded"`,
-  `internal/install/install.go:243#"daemon-reload"`);
+  `internal/install/install.go:271#"daemon-reload"`);
 - `LoadState` other than `loaded` is a problem naming the state, because the
   timer cannot start it
   (`internal/doctor/doctor.go:666#"systemd has not loaded"`);

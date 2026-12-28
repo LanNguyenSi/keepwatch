@@ -108,6 +108,8 @@ func TestInstallFlagValidation(t *testing.T) {
 		{"interval with a percent", []string{"--interval", "6%h"}, "--interval"},
 		{"interval compound", []string{"--interval", "1h30m"}, "--interval"},
 		{"interval empty", []string{"--interval", ""}, "--interval"},
+		{"interval as long as the message shows", []string{"--interval", strings.Repeat("9", 60)}, `interval "` + strings.Repeat("9", 60) + `":`},
+		{"interval longer than the message shows", []string{"--interval", strings.Repeat("9", 70)}, `interval "` + strings.Repeat("9", 60) + `..."`},
 		{"weekly with a newline", []string{"--weekly-report", "Mon 08:00\nExecStart=/bin/sh"}, "--weekly-report"},
 		{"weekly lower case", []string{"--weekly-report", "mon 08:00"}, "--weekly-report"},
 		{"weekly unquoted: the time is an extra argument", []string{"--weekly-report", "Mon", "08:00"}, `unexpected argument "08:00"`},
@@ -435,6 +437,17 @@ func TestInstallExitCodes(t *testing.T) {
 			t.Errorf("a refused install did something: %v %v", h.fs.Log, h.sd.Runner.Calls)
 		}
 	})
+	t.Run("a state_dir with a trailing slash is 0 and the unit records the cleaned path", func(t *testing.T) {
+		h := newHost(t)
+		h.withConfigFile()
+		h.cfg.StateDir = "/srv/kw/"
+		h.fs.AddDir("/srv", 0o755, 0)
+		code, stdout, stderr := runCmd("install")
+		unit, _ := h.fs.Content("/etc/systemd/system/" + install.CheckService)
+		if code != ExitOK || !strings.Contains(unit, "\nReadWritePaths=/srv/kw\n") {
+			t.Errorf("exit = %d stderr = %q\n%s\nunit:\n%s", code, stderr, stdout, unit)
+		}
+	})
 	t.Run("a failing systemctl is 1", func(t *testing.T) {
 		h := newHost(t)
 		h.withConfigFile()
@@ -501,6 +514,86 @@ func TestUninstallCommand(t *testing.T) {
 		}
 		if h.fs.Exists("/srv/state/state.json") || !h.fs.Exists("/var/lib/keepwatch/state.json") {
 			t.Error("--purge did not follow state_dir")
+		}
+	})
+	t.Run("purge refuses a state_dir that is not clean or is /, as the configuration has it", func(t *testing.T) {
+		for _, c := range []struct {
+			dir string
+			// cleaned is the path the message says to write instead, empty
+			// when it names none.
+			cleaned string
+		}{
+			{dir: "/"},
+			{dir: "/srv/.."},
+			{dir: "/srv/state/../x", cleaned: "/srv/x"},
+			{dir: "/var/lib/keepwatch/", cleaned: "/var/lib/keepwatch"},
+			// The real loader refuses a relative state_dir (see the test of a
+			// configuration that does not load); purge does not rely on it.
+			{dir: "var/lib/keepwatch"},
+		} {
+			dir := c.dir
+			h := newHost(t)
+			h.withConfigFile()
+			h.cfg.StateDir = dir
+			h.fs.AddDir("/var/lib/keepwatch", 0o700, 0)
+			h.fs.AddFile("/var/lib/keepwatch/state.json", 0o600, 0, "{}")
+			code, _, stderr := runCmd("uninstall", "--purge")
+			if code != ExitUsage || !strings.Contains(stderr, `sets state_dir "`+dir+`"`) {
+				t.Errorf("%s: exit = %d stderr = %q", dir, code, stderr)
+			}
+			if c.cleaned == "" && strings.Contains(stderr, "write it as") || c.cleaned != "" && !strings.Contains(stderr, `(write it as "`+c.cleaned+`")`) {
+				t.Errorf("%s: the cleaned path in the message, want %q: %q", dir, c.cleaned, stderr)
+			}
+			if len(h.fs.Log) != 0 || len(h.sd.Runner.Calls) != 0 {
+				t.Errorf("%s: a refused purge did something: %v %v", dir, h.fs.Log, h.sd.Runner.Calls)
+			}
+		}
+	})
+	t.Run("purge with a configuration that does not load for its relative state_dir", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		real := dir + "/keepwatch.yaml"
+		if err := os.WriteFile(real, []byte("state_dir: ../kw\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name      string
+			installed bool // units that record /srv/kw
+			purged    string
+			kept      string
+		}{
+			{"the units record a directory: it is purged", true, "/srv/kw", "/var/lib/keepwatch"},
+			{"no units: the default is purged", false, "/var/lib/keepwatch", "/srv/kw"},
+		} {
+			h := newHost(t)
+			h.withConfigFile()
+			h.cfg.StateDir = "/srv/kw"
+			h.fs.AddDir("/srv", 0o755, 0)
+			if c.installed {
+				if code, _, stderr := runCmd("install"); code != ExitOK {
+					t.Fatalf("%s: install: %d %q", c.name, code, stderr)
+				}
+			}
+			for _, d := range []string{c.purged, c.kept} {
+				h.fs.AddDir(d, 0o700, 0)
+				h.fs.AddFile(d+"/state.json", 0o600, 0, "{}")
+			}
+			old := opsFor
+			opsFor = func(e env) hostOps {
+				o := old(e)
+				o.loadConfig = func(string) (*config.Config, error) { return config.Load(real) }
+				return o
+			}
+			t.Cleanup(func() { opsFor = old })
+			code, stdout, stderr := runCmd("uninstall", "--purge")
+			if code != ExitOK || !strings.Contains(stdout, "state_dir: must be an absolute path") {
+				t.Errorf("%s: exit = %d stderr = %q\n%s", c.name, code, stderr, stdout)
+			}
+			if h.fs.Exists(c.purged+"/state.json") || !h.fs.Exists(c.kept+"/state.json") {
+				t.Errorf("%s: the wrong directory was purged:\n%s", c.name, stdout)
+			}
 		}
 	})
 	t.Run("purge with an unreadable configuration falls back to the default and says so", func(t *testing.T) {
@@ -974,6 +1067,88 @@ func TestDoctorExaminesTheConfigurationOfTheInstalledUnits(t *testing.T) {
 		setup(t)
 		if code, stdout, _ := runCmd("doctor", "--config", custom); code != ExitOK || !strings.Contains(stdout, "doctor: all ok") {
 			t.Errorf("exit = %d\n%s", code, stdout)
+		}
+	})
+}
+
+// Names and configuration values reach stdout and stderr of install and
+// uninstall with their control characters escaped; only the line breaks between
+// two problems are real.
+func TestInstallAndUninstallOutputIsEscaped(t *testing.T) {
+	const invalid = "keepwatch install: the configuration is not valid, the service would fail to start:\n"
+	t.Run("each configuration error is one line", func(t *testing.T) {
+		h := newHost(t)
+		h.withConfigFile()
+		h.cfgErr = config.Errors{
+			{File: "/etc/keepwatch/conf.d/a\nb.yaml", Line: 2, Msg: "bad\x1b"},
+			{File: "/etc/keepwatch/keepwatch.yaml", Msg: "x\u202ey"},
+		}
+		code, _, stderr := runCmd("install")
+		want := invalid + `  /etc/keepwatch/conf.d/a\nb.yaml:2: bad\x1b` + "\n" + `  /etc/keepwatch/keepwatch.yaml: x\u202ey` + "\n"
+		if code != ExitUsage || stderr != want {
+			t.Errorf("exit = %d stderr = %q, want %q", code, stderr, want)
+		}
+	})
+	t.Run("another error of reading the configuration", func(t *testing.T) {
+		h := newHost(t)
+		h.withConfigFile()
+		h.cfgErr = errors.New("open a\nb")
+		code, _, stderr := runCmd("install")
+		if want := `keepwatch install: open a\nb` + "\n"; code != ExitUsage || stderr != want {
+			t.Errorf("exit = %d stderr = %q, want %q", code, stderr, want)
+		}
+	})
+	t.Run("the binary cannot be found", func(t *testing.T) {
+		newHost(t)
+		old := opsFor
+		opsFor = func(e env) hostOps {
+			o := old(e)
+			o.exe = func() (string, error) { return "", errors.New("no\x1bexe") }
+			return o
+		}
+		t.Cleanup(func() { opsFor = old })
+		code, _, stderr := runCmd("install")
+		if code != ExitInternal || !strings.HasSuffix(stderr, `binary is: no\x1bexe`+"\n") {
+			t.Errorf("exit = %d stderr = %q", code, stderr)
+		}
+	})
+	t.Run("each placement problem is one line", func(t *testing.T) {
+		h := newHost(t)
+		h.withConfigFile()
+		h.fs.AddFile("/usr/local/bin/keepwatch", 0o755, 1000, "")
+		h.cfg.Notify.Ntfy = &config.Ntfy{TokenFile: "/etc/keepwatch/to\nken"}
+		code, _, stderr := runCmd("install")
+		lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
+		if code != ExitUsage || len(lines) != 2 || !strings.Contains(lines[1], `token_file /etc/keepwatch/to\nken does not exist`) {
+			t.Errorf("exit = %d stderr = %q", code, stderr)
+		}
+	})
+	t.Run("the warning of purge names the whole file", func(t *testing.T) {
+		h := newHost(t)
+		h.withConfigFile()
+		h.cfgErr = config.Errors{{File: "/etc/keepwatch/conf.d/a\nb.yaml", Msg: "bad"}, {File: "/etc/keepwatch/keepwatch.yaml", Msg: "worse"}}
+		code, stdout, stderr := runCmd("uninstall", "--purge")
+		want := `warning: the configuration /etc/keepwatch/keepwatch.yaml cannot be read (/etc/keepwatch/conf.d/a\nb.yaml: bad)` + "\n"
+		if code != ExitOK || !strings.Contains(stdout, want) {
+			t.Errorf("exit = %d stderr = %q stdout = %q", code, stderr, stdout)
+		}
+	})
+	t.Run("an argument the flags refuse", func(t *testing.T) {
+		newHost(t)
+		for _, cmd := range [][]string{{"install"}, {"uninstall"}, {"config", "check"}} {
+			code, _, stderr := runCmd(append(cmd, "--no\x1bsuch\nflag")...)
+			if want := "flag provided but not defined: " + `-no\x1bsuch\nflag` + "\n"; code != ExitUsage || stderr != want {
+				t.Errorf("%v: exit = %d stderr = %q, want %q", cmd, code, stderr, want)
+			}
+		}
+	})
+	t.Run("an error of no known kind", func(t *testing.T) {
+		// Install and uninstall return only refusals and failures, so this
+		// branch is reached only here.
+		var b bytes.Buffer
+		code := installExit("uninstall", errors.New("a\nb"), &b)
+		if want := `keepwatch uninstall: internal error: a\nb` + "\n"; code != ExitInternal || b.String() != want {
+			t.Errorf("exit = %d output = %q, want %q", code, b.String(), want)
 		}
 	})
 }

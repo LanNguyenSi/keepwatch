@@ -12,6 +12,7 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/install"
 	"github.com/LanNguyenSi/keepwatch/internal/install/installtest"
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 )
 
 const (
@@ -995,6 +996,40 @@ func TestPurgeFollowsTheConfigurationRecordedInTheUnits(t *testing.T) {
 			}
 		})
 	}
+	t.Run("of two services with different paths the check service's count", func(t *testing.T) {
+		r := newRig()
+		if err := r.install(t, install.InstallOptions{ConfigFound: true}); err != nil {
+			t.Fatal(err)
+		}
+		r.fs.AddDir("/srv", 0o755, 0)
+		for unit, dir := range map[string]string{install.CheckService: "/srv/a", install.ReportService: "/srv/b", install.WatchService: "/srv/b"} {
+			text, _ := r.fs.Content(unitPath(unit))
+			text = strings.Replace(text, "--config "+cfgPath+"\n", "--config "+dir+"/main.yaml\n", 1)
+			text = strings.Replace(text, "ReadWritePaths="+stateDir+"\n", "ReadWritePaths="+dir+"/state\n", 1)
+			r.fs.AddFile(unitPath(unit), 0o644, 0, text)
+		}
+		for _, dir := range []string{"/srv/a", "/srv/b"} {
+			r.fs.AddDir(dir, 0o755, 0)
+			r.fs.AddFile(dir+"/main.yaml", 0o644, 0, "{}\n")
+			r.fs.AddDir(dir+"/state", 0o700, 0)
+			r.fs.AddFile(dir+"/state/state.json", 0o600, 0, "{}")
+		}
+		err := r.uninstall(install.UninstallOptions{Purge: true,
+			StateDirOf: func(string) (string, bool, error) { return "", false, nil }})
+		if err != nil {
+			t.Fatalf("%v\n%s", err, r.out)
+		}
+		for _, p := range []string{"/srv/a/main.yaml", "/srv/a/state/state.json"} {
+			if r.fs.Exists(p) {
+				t.Errorf("%s is still there", p)
+			}
+		}
+		for _, p := range []string{"/srv/b/main.yaml", "/srv/b/state/state.json"} {
+			if !r.fs.Exists(p) {
+				t.Errorf("%s was removed", p)
+			}
+		}
+	})
 	t.Run("the default path is trusted too, next to a recorded one", func(t *testing.T) {
 		r := setup()
 		err := r.uninstall(install.UninstallOptions{Purge: true, ConfigPath: cfgPath, ConfigExplicit: true,
@@ -1026,5 +1061,221 @@ func TestPurgeFollowsTheConfigurationRecordedInTheUnits(t *testing.T) {
 		if err != nil || r.fs.Exists(stateDir) || !strings.Contains(r.out.String(), "purging the default") {
 			t.Errorf("err = %v\n%s", err, r.out)
 		}
+	})
+}
+
+// --purge acts only on paths install could have written. A recorded --config or
+// ReadWritePaths outside the unit grammar, and a state_dir of the configuration
+// that is not clean or is "/", are refused before anything is stopped or
+// removed, at the recorded paths and at the default ones alike.
+func TestPurgeRefusesAPathInstallCannotWrite(t *testing.T) {
+	const config, state = "--config", "ReadWritePaths"
+	for _, c := range []struct {
+		name string
+		// unit is the file that records value as what; empty means value is
+		// the state_dir of the configuration.
+		unit, what, value string
+		shown             string // value as the message has it, when it differs
+		explicit          bool   // --config names the default path
+	}{
+		{name: "relative --config", unit: install.CheckService, what: config, value: "srv/kw.yaml"},
+		{name: "relative --config, --config given", unit: install.CheckService, what: config, value: "srv/kw.yaml", explicit: true},
+		{name: "unclean --config", unit: install.CheckService, what: config, value: "/srv/../etc/keepwatch/keepwatch.yaml"},
+		{name: "--config outside the character set", unit: install.CheckService, what: config, value: "/etc/keepwatch/$x.yaml"},
+		{name: "--config with a control character", unit: install.CheckService, what: config, value: "/etc/kw\x1b.yaml", shown: `/etc/kw\x1b.yaml`},
+		{name: "--config is /", unit: install.CheckService, what: config, value: "/"},
+		{name: "bad --config in the report service only", unit: install.ReportService, what: config, value: "kw.yaml"},
+		{name: "relative ReadWritePaths", unit: install.CheckService, what: state, value: "var/lib/keepwatch"},
+		{name: "unclean ReadWritePaths", unit: install.CheckService, what: state, value: "/var/lib/keepwatch/"},
+		{name: "two ReadWritePaths on one line", unit: install.CheckService, what: state, value: "/var/lib/keepwatch /srv"},
+		{name: "ReadWritePaths is /", unit: install.CheckService, what: state, value: "/"},
+		{name: "bad ReadWritePaths in the watch service only", unit: install.WatchService, what: state, value: "/"},
+		{name: "state_dir is /", value: "/"},
+		{name: "unclean state_dir", value: "/var/lib/keepwatch/.."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig()
+			if err := r.install(t, install.InstallOptions{ConfigFound: true}); err != nil {
+				t.Fatal(err)
+			}
+			r.fs.AddFile(stateDir+"/state.json", 0o600, 0, "{}")
+			o := install.UninstallOptions{Purge: true, ConfigExplicit: c.explicit}
+			named := "the configuration " + cfgPath + " sets state_dir"
+			if c.unit == "" {
+				o.StateDirOf = func(string) (string, bool, error) { return c.value, true, nil }
+			} else {
+				old := "ReadWritePaths=" + stateDir + "\n"
+				now := "ReadWritePaths=" + c.value + "\n"
+				if c.what == config {
+					old, now = "--config "+cfgPath+"\n", "--config "+c.value+"\n"
+				}
+				unit, _ := r.fs.Content(unitPath(c.unit))
+				if !strings.Contains(unit, old) {
+					t.Fatalf("%s lacks %q", c.unit, old)
+				}
+				r.fs.AddFile(unitPath(c.unit), 0o644, 0, strings.Replace(unit, old, now, 1))
+				named = c.unit + " records " + c.what
+			}
+			shown := c.value
+			if c.shown != "" {
+				shown = c.shown
+			}
+			for _, dry := range []bool{false, true} {
+				r.fs.Log, r.sd.Runner.Calls = nil, nil
+				o.DryRun = dry
+				err := r.uninstall(o)
+				if !errors.Is(err, install.ErrRefused) {
+					t.Fatalf("dry run %v: err = %v, want a refusal\n%s", dry, err, r.out)
+				}
+				for _, want := range []string{named + ` "` + shown + `"`, `"keepwatch uninstall" without --purge removes the units`} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("dry run %v: the message lacks %q: %v", dry, want, err)
+					}
+				}
+				if len(r.fs.Log) != 0 || len(r.sd.Runner.Calls) != 0 {
+					t.Errorf("dry run %v: a refused purge did something: %v %v", dry, r.fs.Log, r.sd.Runner.Calls)
+				}
+			}
+			// Without --purge the rule does not apply.
+			o.Purge, o.DryRun = false, false
+			if err := r.uninstall(o); err != nil {
+				t.Fatalf("uninstall without --purge: %v\n%s", err, r.out)
+			}
+			for _, n := range install.UnitNames {
+				if r.fs.Exists(unitPath(n)) {
+					t.Errorf("%s is still there", n)
+				}
+			}
+		})
+	}
+}
+
+type failingResolver struct{ err error }
+
+func (f failingResolver) Resolve(string) (string, error) { return "", f.err }
+
+// wantEscaped fails when a line of text holds a character redact.Escape would
+// change.
+func wantEscaped(t *testing.T, text string) {
+	t.Helper()
+	for _, l := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		if redact.Escape(l) != l {
+			t.Errorf("a line holds control characters: %q", l)
+		}
+	}
+}
+
+// Names, values and command output reach the lines and errors of install and
+// uninstall with their control characters escaped; only the line breaks between
+// two problems are real.
+func TestInstallAndUninstallEscapeControlCharacters(t *testing.T) {
+	wantError := func(t *testing.T, err, kind error, want string) {
+		t.Helper()
+		if !errors.Is(err, kind) || err.Error() != want {
+			t.Errorf("err = %q\nwant  %q", err, want)
+		}
+	}
+	installed := func(t *testing.T) *rig {
+		t.Helper()
+		r := newRig()
+		if err := r.install(t, install.InstallOptions{ConfigFound: true}); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	t.Run("file names in the lines of purge", func(t *testing.T) {
+		r := installed(t)
+		r.fs.AddFile(stateDir+"/.kwtmp-a\nb", 0o600, 0, "x")
+		r.fs.AddFile(stateDir+"/x\x1b[2J\u202e\u009b\x7f\ny", 0o600, 0, "mine")
+		if err := r.uninstall(install.UninstallOptions{Purge: true}); err != nil {
+			t.Fatalf("%v\n%s", err, r.out)
+		}
+		wantEscaped(t, r.out.String())
+		for _, want := range []string{
+			"\nremove " + stateDir + `/.kwtmp-a\nb` + "\n",
+			"\nleft " + stateDir + `: it holds entries that are not keepwatch's own (x\x1b[2J\u202e\u009b\x7f\ny)` + "\n",
+		} {
+			if !strings.Contains(r.out.String(), want) {
+				t.Errorf("output lacks %q:\n%q", want, r.out)
+			}
+		}
+	})
+	t.Run("several problems of purge keep one line each", func(t *testing.T) {
+		r := installed(t)
+		r.fs.AddDir("/etc/keepwatch/conf.d", 0o755, 0)
+		r.fs.FailOpenDir["/srv/a\nb"] = errors.New("boom\x1b")
+		r.fs.FailOpenDir["/etc/keepwatch/conf.d"] = errors.New("no\r")
+		err := r.uninstall(install.UninstallOptions{Purge: true,
+			StateDirOf: func(string) (string, bool, error) { return "/srv/a\nb", true, nil }})
+		wantError(t, err, install.ErrFailed, "failed: "+`/srv/a\nb: boom\x1b`+"\n"+`/etc/keepwatch/conf.d: no\r`)
+	})
+	t.Run("the refusal of another --config", func(t *testing.T) {
+		r := installed(t)
+		err := r.uninstall(install.UninstallOptions{Purge: true, ConfigPath: "/etc/o/a\nb.yaml", ConfigExplicit: true})
+		if !errors.Is(err, install.ErrRefused) || !strings.Contains(err.Error(), `/etc/o/a\nb.yaml is neither`) {
+			t.Errorf("err = %q", err)
+		}
+		wantEscaped(t, err.Error())
+		if strings.Contains(err.Error(), "\n") {
+			t.Errorf("one name made two lines: %q", err)
+		}
+		wantEscaped(t, r.out.String())
+	})
+	t.Run("what systemctl says", func(t *testing.T) {
+		r := installed(t)
+		r.sd.Fail["disable"] = execx.Result{ExitCode: 1, Stderr: []byte("a\x1b[31mb\u202e\u0085\t\nsecond")}
+		err := r.uninstall(install.UninstallOptions{})
+		wantError(t, err, install.ErrFailed, "failed: systemctl disable --now keepwatch-check.timer exited with status 1: "+`a\x1b[31mb\u202e\u0085\t`)
+		// A long line is cut.
+		r.sd.Fail["disable"] = execx.Result{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 400))}
+		err = r.uninstall(install.UninstallOptions{})
+		wantError(t, err, install.ErrFailed, "failed: systemctl disable --now keepwatch-check.timer exited with status 1: "+strings.Repeat("e", 300)+"...")
+	})
+	t.Run("the state systemd reports for the watch service", func(t *testing.T) {
+		r := newRig()
+		r.afterStart = func() { r.sd.Props[install.WatchService] = map[string]string{"SubState": "run\x1bning"} }
+		s := spec(t)
+		s.Watch = true
+		if err := r.install(t, install.InstallOptions{Spec: s}); err != nil {
+			t.Fatalf("%v\n%s", err, r.out)
+		}
+		wantEscaped(t, r.out.String())
+		if !strings.Contains(r.out.String(), `SubState=run\x1bning`) {
+			t.Errorf("output:\n%q", r.out)
+		}
+	})
+	t.Run("several conflicts of install keep one line each", func(t *testing.T) {
+		r := newRig()
+		const dir = "/etc/sys\nd"
+		r.deps.UnitDir = dir
+		r.fs.AddDir(dir, 0o755, 0)
+		r.fs.AddFile(dir+"/"+install.CheckService, 0o644, 0, "[Unit]\n")
+		r.fs.AddFile(dir+"/"+install.ReportService, 0o644, 0, "[Unit]\n")
+		err := r.install(t, install.InstallOptions{})
+		if !errors.Is(err, install.ErrRefused) {
+			t.Fatalf("err = %v", err)
+		}
+		wantEscaped(t, err.Error())
+		if lines := strings.Split(err.Error(), "\n"); len(lines) != 2 || !strings.Contains(lines[1], `/etc/sys\nd/`+install.ReportService) {
+			t.Errorf("want one line per conflict: %q", err)
+		}
+	})
+	t.Run("a value the unit grammar refuses", func(t *testing.T) {
+		r := newRig()
+		s := spec(t)
+		s.StateDir = "/var/lib/a\ab"
+		err := r.install(t, install.InstallOptions{Spec: s})
+		wantError(t, err, install.ErrRefused, "refused: "+`state_dir "/var/lib/a\x07b": contains "\x07", only letters, digits and . _ - + @ / are allowed`)
+		// A character that is not a control character stays written as before.
+		s.StateDir = `/var/lib/a\b`
+		err = r.install(t, install.InstallOptions{Spec: s})
+		wantError(t, err, install.ErrRefused, "refused: "+`state_dir "/var/lib/a\\b": contains "\\", only letters, digits and . _ - + @ / are allowed`)
+	})
+	t.Run("why journalctl is refused", func(t *testing.T) {
+		err := install.CheckWatchJournalctl(failingResolver{errors.New("a\nb\x1b")}, true)
+		if !errors.Is(err, install.ErrRefused) || !strings.Contains(err.Error(), `(a\nb\x1b)`) {
+			t.Errorf("err = %q", err)
+		}
+		wantEscaped(t, err.Error())
 	})
 }

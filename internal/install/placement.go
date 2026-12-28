@@ -200,11 +200,12 @@ func checkEntry(fsys FS, e PathEntry) (PlacementProblem, bool) {
 	return PlacementProblem{}, false
 }
 
-// PlacementError joins the messages of the problems, one per line.
+// PlacementError joins the messages of the problems, one per line, with the
+// control characters of each message escaped.
 func PlacementError(problems []PlacementProblem) string {
 	lines := make([]string, len(problems))
 	for i, p := range problems {
 		lines[i] = p.Error()
 	}
-	return strings.Join(lines, "\n")
+	return escapeLines(lines)
 }

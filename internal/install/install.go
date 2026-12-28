@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/LanNguyenSi/keepwatch/internal/execx"
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 )
 
 // Modes of what install creates.
@@ -38,12 +39,39 @@ var (
 	ErrFailed = errors.New("failed")
 )
 
+// refuse and failed escape the whole message, so a control character in a
+// value cannot reach the terminal and the message stays one line. A message of
+// several lines is built with escapeLines.
 func refuse(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrRefused, fmt.Sprintf(format, a...))
+	return fmt.Errorf("%w: %s", ErrRefused, redact.Escape(fmt.Sprintf(format, a...)))
 }
 
 func failed(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrFailed, fmt.Sprintf(format, a...))
+	return fmt.Errorf("%w: %s", ErrFailed, redact.Escape(fmt.Sprintf(format, a...)))
+}
+
+// refuseLines and failedLines are refuse and failed for one problem per line.
+func refuseLines(lines []string) error {
+	return fmt.Errorf("%w: %s", ErrRefused, escapeLines(lines))
+}
+
+func failedLines(lines []string) error {
+	return fmt.Errorf("%w: %s", ErrFailed, escapeLines(lines))
+}
+
+// escapeLines escapes each line and then joins them, so that the only line
+// breaks are the ones between two lines.
+func escapeLines(lines []string) string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = redact.Escape(l)
+	}
+	return strings.Join(out, "\n")
+}
+
+// say writes one line of the report; control characters in it are escaped.
+func (d Deps) say(format string, a ...any) {
+	fmt.Fprintln(d.Out, redact.Escape(fmt.Sprintf(format, a...)))
 }
 
 // Deps are the things install and uninstall need from the outside.
@@ -117,7 +145,7 @@ func Preflight(fsys FS, o InstallOptions) ([]File, error) {
 		return nil, refuse("the configuration file %s does not exist, so every scheduled run would exit 3: create it first with \"keepwatch init\" (add --config %s if it is not the default path), edit it, and run install again", o.Spec.ConfigPath, o.Spec.ConfigPath)
 	}
 	if problems := CheckPlacement(fsys, Manifest(o.paths())); len(problems) > 0 {
-		return nil, refuse("%s", PlacementError(problems))
+		return nil, fmt.Errorf("%w: %s", ErrRefused, PlacementError(problems))
 	}
 	return files, nil
 }
@@ -137,7 +165,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 	if err != nil {
 		return err
 	}
-	say := func(format string, a ...any) { fmt.Fprintf(d.Out, format+"\n", a...) }
+	say := d.say
 	would := ""
 	if o.DryRun {
 		would = "would "
@@ -180,7 +208,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 		plan = append(plan, fileAction{file: f, action: a})
 	}
 	if len(conflicts) > 0 {
-		return refuse("%s", strings.Join(conflicts, "\n"))
+		return refuseLines(conflicts)
 	}
 
 	changed := false
@@ -194,7 +222,7 @@ func Install(ctx context.Context, d Deps, o InstallOptions) error {
 			// Until now only the parent was checked: the directory must be
 			// the trusted one that was just made before anything depends on it.
 			if problems := CheckPlacement(d.FS, Manifest(o.paths())); len(problems) > 0 {
-				return failed("after creating %s: %s", o.Spec.StateDir, PlacementError(problems))
+				return fmt.Errorf("%w: after creating %s: %s", ErrFailed, o.Spec.StateDir, PlacementError(problems))
 			}
 		}
 	}
@@ -369,12 +397,7 @@ func firstLine(s string) string {
 	if len(line) > 300 {
 		line = line[:300] + "..."
 	}
-	return strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return '?'
-		}
-		return r
-	}, line)
+	return line
 }
 
 // TimerState is what systemd says about one timer.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -109,8 +110,11 @@ type UninstallOptions struct {
 // marker (read before the units are removed). That a file loads as a keepwatch
 // configuration proves nothing: an empty YAML file loads. Anything else is
 // left alone and reported, and the result is ErrRefused.
+//
+// With Purge, a recorded path or a state_dir that install could not have
+// written is refused before anything is stopped or removed (see planPurge).
 func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
-	say := func(format string, a ...any) { fmt.Fprintf(d.Out, format+"\n", a...) }
+	say := d.say
 	would := ""
 	if o.DryRun {
 		would = "would "
@@ -121,7 +125,7 @@ func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
 
 	unitDir := d.unitDir()
 	ours := map[string]bool{}
-	var rec Installed // what the installed units say, read before they are removed
+	var units []unitRecord // what the installed units say, read before they are removed
 	ud, err := d.FS.OpenDir(unitDir)
 	switch {
 	case err == nil:
@@ -147,13 +151,7 @@ func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
 				default:
 					ours[name] = true
 					if strings.HasSuffix(name, ".service") {
-						in := Inspect(cur)
-						if rec.ConfigPath == "" {
-							rec.ConfigPath = in.ConfigPath
-						}
-						if rec.ReadWritePaths == "" {
-							rec.ReadWritePaths = in.ReadWritePaths
-						}
+						units = append(units, unitRecord{name, Inspect(cur)})
 					}
 				}
 			}
@@ -162,6 +160,15 @@ func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
 		say("%s does not exist, no unit files to remove", unitDir)
 	default:
 		return refuse("unit directory: %v", err)
+	}
+
+	// Every path purge acts on is decided and checked here, so that a refusal
+	// leaves the host as it was.
+	var plan purgePlan
+	if o.Purge {
+		if plan, err = planPurge(o, units); err != nil {
+			return err
+		}
 	}
 
 	run := func(args ...string) error {
@@ -217,10 +224,105 @@ func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
 	}
 
 	if o.Purge {
-		return d.purge(o, rec, say, would)
+		return d.purge(o, plan, say, would)
 	}
 	say("configuration and state are kept; --purge removes them")
 	return nil
+}
+
+// unitRecord is what one installed service file says about itself.
+type unitRecord struct {
+	name string
+	in   Installed
+}
+
+// purgePlan is what --purge acts on.
+type purgePlan struct {
+	cfgPath string
+	// trusted: cfgPath is provably keepwatch's (see Uninstall).
+	trusted bool
+	// stateDir is empty when nothing says where the state is.
+	stateDir string
+	// notes are printed when the purge starts.
+	notes []string
+}
+
+// belowRoot accepts a path purge may work in: absolute, clean and not "/".
+func belowRoot(p string) error {
+	if !path.IsAbs(p) || path.Clean(p) != p {
+		return errors.New("must be a clean absolute path")
+	}
+	if p == "/" {
+		return errors.New("must not be /")
+	}
+	return nil
+}
+
+// planPurge decides which configuration and state directory --purge acts on,
+// and refuses a value that install could not have written: every --config and
+// ReadWritePaths the installed units record must be a path of the unit grammar
+// (safePath) other than "/", and a state_dir read from the configuration must
+// be clean and not "/". A refused value is never replaced by another one or by
+// a default. It only reads.
+func planPurge(o UninstallOptions, units []unitRecord) (purgePlan, error) {
+	var p purgePlan
+	refused := func(what, value string, why error) error {
+		return refuse("--purge is refused: %s \"%s\", which %v; nothing was stopped or removed. \"keepwatch uninstall\" without --purge removes the units; remove the configuration and state by hand", what, value, why)
+	}
+	var rec Installed
+	for _, u := range units {
+		for _, v := range []struct{ what, value string }{{"--config", u.in.ConfigPath}, {"ReadWritePaths", u.in.ReadWritePaths}} {
+			if v.value == "" {
+				continue
+			}
+			err := safePath(v.value)
+			if err == nil {
+				err = belowRoot(v.value)
+			}
+			if err != nil {
+				return p, refused(u.name+" records "+v.what, v.value, err)
+			}
+		}
+		if rec.ConfigPath == "" {
+			rec.ConfigPath = u.in.ConfigPath
+		}
+		if rec.ReadWritePaths == "" {
+			rec.ReadWritePaths = u.in.ReadWritePaths
+		}
+	}
+
+	p.cfgPath = o.ConfigPath
+	if !o.ConfigExplicit && rec.ConfigPath != "" {
+		p.cfgPath = rec.ConfigPath
+	}
+	p.trusted = p.cfgPath == o.DefaultConfigPath || (rec.ConfigPath != "" && p.cfgPath == rec.ConfigPath)
+
+	// The state directory: from a configuration that is keepwatch's, else from
+	// what the units recorded, else not at all.
+	if p.trusted && o.StateDirOf != nil {
+		dir, found, err := o.StateDirOf(p.cfgPath)
+		switch {
+		case err != nil:
+			p.notes = append(p.notes, fmt.Sprintf("warning: the configuration %s cannot be read (%v)", p.cfgPath, firstLine(err.Error())))
+		case found:
+			if berr := belowRoot(dir); berr != nil {
+				// A path that is only not clean has a form to write instead.
+				if c := path.Clean(dir); path.IsAbs(dir) && c != "/" {
+					berr = fmt.Errorf("%w (write it as \"%s\")", berr, c)
+				}
+				return p, refused("the configuration "+p.cfgPath+" sets state_dir", dir, berr)
+			}
+			p.stateDir = dir
+		}
+	}
+	if p.stateDir == "" {
+		p.stateDir = rec.ReadWritePaths
+	}
+	if p.stateDir == "" && p.trusted {
+		p.stateDir = o.DefaultStateDir
+		p.notes = append(p.notes, "the state directory is not known from a configuration or an installed unit, purging the default "+p.stateDir)
+	}
+	return p, nil
 }
 
 // purge removes keepwatch's files from the state directory and the
@@ -228,32 +330,11 @@ func Uninstall(ctx context.Context, d Deps, o UninstallOptions) error {
 // never removes a directory with content it does not own, never follows a link
 // and never goes outside the two directories (and conf.d below the second).
 // The configuration side is only for a path that is provably keepwatch's (see
-// Uninstall); rec is what the installed units recorded.
-func (d Deps) purge(o UninstallOptions, rec Installed, say func(string, ...any), would string) error {
-	cfgPath := o.ConfigPath
-	if !o.ConfigExplicit && rec.ConfigPath != "" {
-		cfgPath = rec.ConfigPath
-	}
-	trusted := cfgPath == o.DefaultConfigPath || (rec.ConfigPath != "" && cfgPath == rec.ConfigPath)
-
-	// The state directory: from a configuration that is keepwatch's, else from
-	// what the units recorded, else not at all.
-	stateDir := ""
-	if trusted && o.StateDirOf != nil {
-		dir, found, err := o.StateDirOf(cfgPath)
-		switch {
-		case err != nil:
-			say("warning: the configuration %s cannot be read (%v)", cfgPath, firstLine(err.Error()))
-		case found:
-			stateDir = dir
-		}
-	}
-	if stateDir == "" {
-		stateDir = rec.ReadWritePaths
-	}
-	if stateDir == "" && trusted {
-		stateDir = o.DefaultStateDir
-		say("the state directory is not known from a configuration or an installed unit, purging the default %s", stateDir)
+// Uninstall); plan is what planPurge accepted.
+func (d Deps) purge(o UninstallOptions, plan purgePlan, say func(string, ...any), would string) error {
+	cfgPath, trusted, stateDir := plan.cfgPath, plan.trusted, plan.stateDir
+	for _, n := range plan.notes {
+		say("%s", n)
 	}
 
 	var problems []string
@@ -341,7 +422,7 @@ func (d Deps) purge(o UninstallOptions, rec Installed, say func(string, ...any),
 	}
 
 	if len(problems) > 0 {
-		return failed("%s", strings.Join(problems, "\n"))
+		return failedLines(problems)
 	}
 	if len(refusals) > 0 {
 		return refuse("%s", strings.Join(refusals, "; "))

@@ -3,7 +3,7 @@ type: overview
 title: The life of one check run
 description: The fixed order a `keepwatch check` moves through the packages, and what a failure at each stage deliberately leaves behind.
 tags: [run-flow, state, notification, exit-codes]
-timestamp: 2026-12-27T14:46:41Z
+timestamp: 2026-12-28T07:03:04Z
 sources:
   - internal/cli/cli.go
   - internal/cli/check.go
@@ -20,7 +20,7 @@ sources:
   - docs/running.md
 ---
 
-The command line is a thin dispatcher (`internal/cli/cli.go:55#"func dispatch"`);
+The command line is a thin dispatcher (`internal/cli/cli.go:56#"func dispatch"`);
 a whole run is assembled in one function (`internal/cli/check.go:78#"func runCheck"`).
 What no single file states is why the stages come in this order: every
 failure point is placed so that the stored state of the last run stays
@@ -93,7 +93,7 @@ no probes at all and reads only what `check` stored
 is a note there and never an abort.
 
 `keepwatch watch` is not one more stage of this flow. It is dispatched like the
-other commands (`internal/cli/cli.go:74#"runWatch(e, rest, stdout, stderr)"`), loads
+other commands (`internal/cli/cli.go:75#"runWatch(e, rest, stdout, stderr)"`), loads
 the same configuration and builds its own redactor from it, and it reads the
 state file that `check` writes, but it does not run the checks, does not move
 the state and does not compare snapshots: it follows the journal until it is

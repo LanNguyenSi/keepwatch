@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/LanNguyenSi/keepwatch/internal/redact"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -33,13 +34,16 @@ func (e Error) Error() string {
 // found in one load are reported, not only the first.
 type Errors []Error
 
+// Error joins the problems, one per line. The control characters of each are
+// escaped before it is joined, so that the only line breaks are the ones
+// between two problems.
 func (es Errors) Error() string {
 	s := ""
 	for i, e := range es {
 		if i > 0 {
 			s += "\n"
 		}
-		s += e.Error()
+		s += redact.Escape(e.Error())
 	}
 	return s
 }
