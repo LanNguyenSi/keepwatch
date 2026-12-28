@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-28T12:22:58Z, with the v0.9.0 release: `docs/install.md` changed only in the version of the example archive, which none of the docs states. Only timestamps changed. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
+
 - 2026-12-28T07:03:04Z, the refusals of `uninstall --purge` for a recorded path or a `state_dir` install could not have written, and the escaping of control characters in the output of `install`, `uninstall` and `config check` (`internal/install/uninstall.go`, `internal/install/units.go`, `internal/install/install.go`, `internal/install/placement.go`, `internal/cli/cli.go`, `docs/install.md`): the claims were re-read against the code. `limit-known-limits.md` gains the case of a hand-edited unit whose paths cannot be read, `invariant-placement.md` says that a placement problem is printed escaped. The other sources of `overview-run.md` changed only with the merge the entry of 2026-12-27T14:46:41Z describes. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md, overview-run.md. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md, overview-run.md.
 
 - 2026-12-27T14:59:46Z, with the v0.8.0 release: `docs/install.md` changed only in the version of the example archive, which none of the docs states. Only timestamps changed. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
