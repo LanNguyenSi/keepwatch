@@ -8,6 +8,15 @@ report.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+The disk check copes with a very large mount table, secret flag values in
+quoted arrays are redacted, and a change of the warnings of a failing check is
+named as one. Replace the binary and restart `keepwatch-watch.service` where it
+runs; the unit files, the configuration keys and the state file did not change.
+`history.json` gains an optional field: after a downgrade, 0.9.0 or older does
+not read a history that holds it.
+
 ### Security
 
 - `disk_usage` reads `/proc/self/mountinfo` line by line, so the size of the mount table no longer decides whether it works: a table above 8 MiB, which was an `error` before, is now judged, and lines of file system types that are not examined are dropped while reading. A line above 1 MiB, more than 100000 mounts of the examined types or a table above 64 MiB is an `error` that names the bound. A mount point now takes its place in the order from its first line of an examined type, so where mount points of one device are equally short, the one named for the device can change once after the upgrade.
@@ -479,7 +488,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.6.0...v0.7.0
