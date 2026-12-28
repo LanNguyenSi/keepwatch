@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-28T14:54:24Z
+timestamp: 2026-12-28T17:00:08Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -40,7 +40,7 @@ adjacent ones stop short.
   else takes it: `check`, `report --weekly`, the timer services and their files
   (`state.json`, `history.json`) are not coordinated with each other or with
   the daemon (`internal/lockfile/lockfile.go:18#"Only watch takes this lock"`,
-  `docs/running.md:414-415#"not coordinated"`). A `check` that moves
+  `docs/running.md:417-418#"not coordinated"`). A `check` that moves
   `state.json` while the daemon polls it is legal, and the daemon's posture
   source only tries a load that raced a save once more. The one place the code
   narrows the window is the weekly delivery failure record: the state is read
@@ -66,7 +66,7 @@ adjacent ones stop short.
 - **`check` alone trusts fewer ancestors than `install` and `doctor`.** A
   manual run judges `state_dir` itself, not its ancestors; the two commands
   that plan the scheduled root runs do walk them
-  (`docs/running.md:180-181#"not examined by"`). A hostile ancestor makes the
+  (`docs/running.md:183-184#"not examined by"`). A hostile ancestor makes the
   manual and the scheduled answer differ, on purpose.
 - **A probe's text is as long as the output it came from.** No probe cuts
   host text, so a summary or a detail can hold up to the stream limit of the
@@ -135,9 +135,9 @@ adjacent ones stop short.
     (compact JSON), so `password=a,"b":secret` keeps the rest; what is glued
     behind a quoted value stays also when a name inside the quotes would have
     reached it;
-  - a flag value that starts with `-` behind a space (`--password -x`), or
-    behind a NUL byte for a flag other than `--password`, `--passwd` and
-    `--passphrase`;
+  - a flag value that starts with `-` behind a space (`--password -x`), or,
+    for a flag other than `--password`, `--passwd` and `--passphrase`, behind a
+    NUL byte or as the next element of a quoted array (`["--token","-x"]`);
   - in a header given as a quoted argument, a quote of the same kind without a
     backslash ends the argument, unless it opens a parameter (`name="..."`)
     behind a scheme word. It does end the argument, and what follows is shown,
@@ -147,12 +147,19 @@ adjacent ones stop short.
   - a secret name with no value takes the next word as its value, through any
     further names with no value, so ordinary text behind them is lost
     (`PASSWORD= TOKEN= USER=bob` loses `USER=bob`; more is redacted, not less);
-  - an exec-form array as in a compose or Dockerfile
-    (`["mysql","--password","secret"]`): the flag and its value are parted by
-    quotes and a comma, which no flag rule reads;
+  - an array that stands inside a string, so that its quotes are escaped
+    (`[\"--password\",\"secret\"]` in JSON): the array rule reads plain
+    quotes only. For the same reason the value is shown in a list without
+    quotes (`[mysql, --password, secret]`), in a YAML block list and where a
+    prefix stands in front of the quote (`[b'--password', b'secret']`); a
+    doubled quote in a single-quoted YAML value (`'it''s secret'`) ends the
+    value, and what follows it is shown;
+  - a URL whose user info holds white space: one `Clean` can leave the
+    `user:password` of a further address in the same text, which a second one
+    hides (`internal/redact/redact.go:231#"so that a second"`);
   - a name or a flag that is taken as a value asks for the value behind it
     (the values of the rules are matched together and followed on, see
-    `internal/redact/redact.go:265#"var valueRules"`); where only a NUL byte
+    `internal/redact/redact.go:267#"var valueRules"`); where only a NUL byte
     stands between the two (`pwd: password=` NUL `secret`), the second name is
     replaced and the value behind it is shown;
   - `redact.patterns` see the text after the built-in rules, so a longer
@@ -235,8 +242,9 @@ adjacent ones stop short.
   `ReadWritePaths=`) counts as recording nothing there. When `--purge` is given
   no explicit `--config` and no other unit records one, it reads the default
   configuration path. A missing `ReadWritePaths` matters only when no other
-  installed unit records one and the configuration that is read names no
-  `state_dir`; the default state directory is then purged, if that
+  installed unit records one and the configuration that is read is missing,
+  does not load or names no `state_dir`; the default state directory is then
+  purged, if that
   configuration is the default path or one a unit records
   (`internal/install/uninstall.go:267#"func planPurge"`,
   `internal/install/units.go:619#"func Inspect"`).
@@ -258,5 +266,5 @@ adjacent ones stop short.
   `internal/doctor/doctor.go:714#"does not judge what they change"`).
 - **History degrades under pressure.** `history.json` is capped; when
   unusually long subjects push it past its limit, the oldest runs are
-  dropped before anything is refused (`internal/history/history.go:352-353#"until the file fits"`).
+  dropped before anything is refused (`internal/history/history.go:356-357#"until the file fits"`).
   It is a convenience for the weekly report, not a source of truth.

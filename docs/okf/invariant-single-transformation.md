@@ -3,7 +3,7 @@ type: invariant
 title: Host text is transformed once, at the last moment
 description: Probes hand on the raw host text; exactly one transformation (redact, escape, cut) is applied, and only where the text leaves the program or is stored. Which consumers apply it, and which deliberately do not.
 tags: [redaction, output-safety, state, invariants]
-timestamp: 2026-12-27T14:46:41Z
+timestamp: 2026-12-28T17:00:08Z
 sources:
   - internal/result/result.go
   - internal/probes/run.go
@@ -64,13 +64,15 @@ pattern is case sensitive.
 
 The single transformation is `redact.Redactor.Clean`: redact, then escape,
 then redact again over the escaped text, then cut to `MaxFieldRunes`
-(`internal/redact/redact.go:621#"func (r *Redactor) Clean"`).
+(`internal/redact/redact.go:677#"func (r *Redactor) Clean"`).
 Its order is itself an invariant, documented above the package
 (`internal/redact/redact.go:13#"The order matters"`), and the escaping
 step is specified in `docs/running.md` under "Output safety"; this bundle
 does not repeat it. The result is a fixed point, with the built-in patterns and
 with the configured ones that do not run into or out of `[REDACTED]` or depend
-on context (see `limit-known-limits.md`): `Clean` of a
+on context, except for a URL whose user info holds white space, where a second
+`Clean` can hide more (see `limit-known-limits.md` for both): `Clean` of any
+other
 text `Clean` produced changes nothing, which matters where text is cleaned twice, as on
 the posture path of the watch daemon (the state file is input, so a stored
 display subject is cleaned again on the way in); the second `Clean` of a
@@ -81,7 +83,7 @@ Every consumer of untrusted text applies that one function, each at its own
 boundary:
 
 - the report builds one cleaned view and writes all three formats from it
-  (`internal/render/view.go:169#"return red.Clean(s)"`,
+  (`internal/render/view.go:172#"return red.Clean(s)"`,
   `internal/render/render.go:13-14#"passes through red.Clean"`);
 - the notification and the weekly digest run the same function through
   `cutRunes` (`internal/render/notice.go:86#"red.Clean(s)"`,
@@ -93,7 +95,7 @@ boundary:
   (`internal/cli/check.go:176#"build(results, now, red.Clean)"`), so a run
   with extra `redact.patterns` stores exactly what it would show;
 - the history is built the same way
-  (`internal/history/history.go:105#"func FromReport"`, called with
+  (`internal/history/history.go:109#"func FromReport"`, called with
   `red.Clean` at `internal/cli/notify.go:114#"history.FromReport"`);
 - the watch daemon has exactly one cleaning point, `Daemon.safe`, which calls
   the injected `Clean` and is the package's only call of it
@@ -109,7 +111,7 @@ boundary:
   derived from raw values on purpose, so that a change of the redaction cannot
   merge or split incidents (see `invariant-audit-chain.md`);
 - a result's `Summary` and `Detail` leave the program only through the report
-  view (`internal/render/view.go:211#"Summary: c(r.Summary)"`), which cleans
+  view (`internal/render/view.go:214#"Summary: c(r.Summary)"`), which cleans
   them; the notification, the weekly report, the state and the history carry
   subjects, counts and statuses, never a summary or a detail.
 
@@ -121,7 +123,8 @@ it treats the text as raw like any other host text and cleans it again
 `internal/watch/daemon.go:223#"cleans its subject and summary again"`). It is
 sound only because `Clean` is a fixed point: cleaning text that `Clean`
 produced changes nothing, so the second pass can neither show more nor less
-than the first. Anything that makes `Clean` stop being a fixed point (a
+than the first; in the one exception, a URL whose user info holds white space,
+the second pass can hide more. Anything that makes `Clean` stop being a fixed point (a
 context-dependent extra pattern, see `limit-known-limits.md`) therefore makes
 the posture path differ from the report, and no other path is allowed to clean
 twice.
@@ -131,7 +134,7 @@ Two consequences live between files and belong to no single package:
 1. The comparison and the storage of the run share one redactor instance, so
    report, state and notifications can never disagree about how a subject
    looks; the diff, which only ever sees the raw-key snapshots
-   (`internal/diff/diff.go:187#"func Compute"`), cannot be poisoned by a
+   (`internal/diff/diff.go:193#"func Compute"`), cannot be poisoned by a
    display form at all.
 2. `doctor` is deliberately outside this system. It prints host and systemd
    paths that never passed through a probe. Its output is escaped once, in

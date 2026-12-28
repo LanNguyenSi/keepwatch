@@ -62,6 +62,11 @@ func stateLine(s viewState) string {
 
 // changeText describes a change in a few words.
 func changeText(c viewChange) string {
+	// what an item, hidden or set change is about
+	one, many := "item", "items"
+	if c.Warning {
+		one, many = "warning", "warnings"
+	}
 	switch c.Kind {
 	case "new_failure":
 		return fmt.Sprintf("now failing (was %s)", c.From)
@@ -74,15 +79,15 @@ func changeText(c viewChange) string {
 	case "check_removed":
 		return fmt.Sprintf("check removed (was %s)", c.From)
 	case "subject_new":
-		return "new item"
+		return "new " + one
 	case "subject_gone":
-		return "item gone"
+		return one + " gone"
 	case "hidden_new":
-		return fmt.Sprintf("%d new %s not listed (the check lists only some of its items)", c.HiddenNew, plural(c.HiddenNew, "item", "items"))
+		return fmt.Sprintf("%d new %s not listed (the check lists only some of its %s)", c.HiddenNew, plural(c.HiddenNew, one, many), many)
 	case "hidden_gone":
-		return fmt.Sprintf("%d %s gone, not listed (the check lists only some of its items)", c.HiddenGone, plural(c.HiddenGone, "item", "items"))
+		return fmt.Sprintf("%d %s gone, not listed (the check lists only some of its %s)", c.HiddenGone, plural(c.HiddenGone, one, many), many)
 	case "set_changed":
-		return fmt.Sprintf("the items changed (%d -> %d; too many to compare one by one)", c.OldTotal, c.NewTotal)
+		return fmt.Sprintf("the %s changed (%d -> %d; too many to compare one by one)", many, c.OldTotal, c.NewTotal)
 	case "severity_change":
 		return fmt.Sprintf("severity %s -> %s (status %s)", c.FromSeverity, c.ToSeverity, c.To)
 	}

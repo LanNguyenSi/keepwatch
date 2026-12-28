@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -1009,5 +1010,75 @@ func TestNoticeCleansTheNamesBeforeItCutsThem(t *testing.T) {
 			}
 			assertSafeMarkdown(t, n.Body)
 		})
+	}
+}
+
+// A change of the warnings of a failing check is written as one in the report,
+// in the notification and, after the history file, in the weekly report; a
+// change of the items is written as before. One row for every kind of change
+// that the two share.
+func TestWarningChangesAreNamedInEveryOutput(t *testing.T) {
+	const listed = " not listed (the check lists only some of its "
+	for _, c := range []struct {
+		change        diff.Change
+		item, warning string
+	}{
+		{diff.Change{Kind: diff.SubjectNew, Subject: "s"}, "new item", "new warning"},
+		{diff.Change{Kind: diff.SubjectGone, Subject: "s"}, "item gone", "warning gone"},
+		{diff.Change{Kind: diff.HiddenNew, HiddenNew: 1}, "1 new item" + listed + "items)", "1 new warning" + listed + "warnings)"},
+		{diff.Change{Kind: diff.HiddenGone, HiddenGone: 2}, "2 items gone, not listed (the check lists only some of its items)", "2 warnings gone, not listed (the check lists only some of its warnings)"},
+		{diff.Change{Kind: diff.SetChanged, OldTotal: 5, NewTotal: 6}, "the items changed (5 -> 6; too many to compare one by one)", "the warnings changed (5 -> 6; too many to compare one by one)"},
+	} {
+		for _, warning := range []bool{false, true} {
+			want := c.item
+			if warning {
+				want = c.warning
+			}
+			t.Run(want, func(t *testing.T) {
+				ch := c.change
+				ch.CheckID, ch.CheckKind, ch.Severity = "ssh.authorized_keys", "authorized_keys", result.High
+				ch.From, ch.To, ch.Alert, ch.Warning = result.Fail, result.Fail, true, warning
+				in := changeInput(ch)
+
+				outputs := map[string]string{}
+				for _, f := range []Format{Text, Markdown, JSON} {
+					outputs["report, "+string(f)] = render(t, f, in)
+				}
+				n, ok := BuildNotice(in, nil, nil)
+				if !ok {
+					t.Fatal("no notification")
+				}
+				outputs["notification"] = n.Body
+
+				dir := t.TempDir()
+				if err := os.Chmod(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				store, err := history.Open(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.Append(history.FromReport(genTime, in.Diff, nil)); err != nil {
+					t.Fatal(err)
+				}
+				lr, err := store.Load()
+				if err != nil || lr.Problem != "" {
+					t.Fatalf("history: %v %q", err, lr.Problem)
+				}
+				outputs["digest"] = BuildDigest(DigestInput{GeneratedAt: genTime, Host: "web-01", Runs: lr.File.Runs}, true, nil).Body
+
+				for name, out := range outputs {
+					if name == "report, json" {
+						if got := strings.Contains(out, `"warning": true`); got != warning {
+							t.Errorf("%s: warning field %v:\n%s", name, got, out)
+						}
+						continue
+					}
+					if !strings.Contains(out, want) {
+						t.Errorf("%s: want %q in:\n%s", name, want, out)
+					}
+				}
+			})
+		}
 	}
 }

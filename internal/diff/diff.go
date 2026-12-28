@@ -14,7 +14,9 @@
 //     a list too long to compare item by item, set_changed;
 //   - for a check that is fail or error in both runs and whose warn items both
 //     runs recorded (state.Check.Warnings): the same for those warn items; in
-//     error only the new ones, as a partial picture does not show what is gone;
+//     error only the new ones, as a partial picture does not show what is gone.
+//     These changes are marked as changes of warnings (Change.Warning) and
+//     counted apart from those of the items;
 //   - the checks that keep failing, or keep warning, unchanged
 //     (Report.StillFailing, Report.StillWarning).
 //
@@ -123,6 +125,10 @@ type Change struct {
 	From, To result.Status
 	// Subject is the display subject of an item change.
 	Subject string
+	// Warning is true for an item, hidden or set change that comes from the
+	// warn items of a check that is fail or error (state.Check.Warnings), not
+	// from its items.
+	Warning bool
 	// OldTotal and NewTotal are the item totals of a set_changed.
 	OldTotal, NewTotal int
 	// HiddenNew is the number of new items of a hidden_new change.
@@ -320,38 +326,50 @@ func itemChanges(p, c *state.Check) []Change {
 	base := Change{CheckID: c.ID, CheckKind: c.Kind, Severity: c.Severity, From: p.Status, To: c.Status}
 	alert := alertWorthy(c.Kind, c.Status)
 
-	var d delta
+	// The items and the warn items are compared apart, so that the hidden
+	// ones of the two are never one count.
+	wbase := base
+	wbase.Warning = true
+	var items, warns delta
 	if c.Status != result.Error {
-		d.compare(base, alert, p, c)
+		items.compare(base, alert, p, c)
 	}
 	if pw, cw := p.WarningList(), c.WarningList(); pw != nil && cw != nil {
-		d.compare(base, alert, pw, cw)
-	}
-	if c.Status == result.Error {
-		// What a partial picture does not show need not be gone.
-		d.named = slices.DeleteFunc(d.named, func(ch Change) bool { return ch.Kind == SubjectGone })
-		d.hiddenGone = 0
+		warns.compare(wbase, alert, pw, cw)
 	}
 
-	named := d.named
+	named := append(items.named, warns.named...)
+	if c.Status == result.Error {
+		// What a partial picture does not show need not be gone.
+		named = slices.DeleteFunc(named, func(ch Change) bool { return ch.Kind == SubjectGone })
+		warns.hiddenGone = 0
+	}
 	sort.SliceStable(named, func(i, j int) bool {
 		if named[i].Kind != named[j].Kind {
 			return named[i].Kind == SubjectNew
 		}
 		return named[i].Subject < named[j].Subject
 	})
+	lists := []struct {
+		base Change
+		delta
+	}{{base, items}, {wbase, warns}}
 	out := named
-	if d.hiddenNew > 0 {
-		ch := base
-		ch.Kind, ch.HiddenNew, ch.Alert = HiddenNew, d.hiddenNew, alert
-		out = append(out, ch)
+	for _, l := range lists {
+		if l.hiddenNew > 0 {
+			ch := l.base
+			ch.Kind, ch.HiddenNew, ch.Alert = HiddenNew, l.hiddenNew, alert
+			out = append(out, ch)
+		}
 	}
-	if d.hiddenGone > 0 {
-		ch := base
-		ch.Kind, ch.HiddenGone = HiddenGone, d.hiddenGone
-		out = append(out, ch)
+	for _, l := range lists {
+		if l.hiddenGone > 0 {
+			ch := l.base
+			ch.Kind, ch.HiddenGone = HiddenGone, l.hiddenGone
+			out = append(out, ch)
+		}
 	}
-	return append(out, d.sets...)
+	return append(append(out, items.sets...), warns.sets...)
 }
 
 // compare adds the differences between the list of p and the list of c.

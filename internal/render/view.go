@@ -137,6 +137,9 @@ type viewChange struct {
 	FromSeverity string `json:"from_severity,omitempty"`
 	ToSeverity   string `json:"to_severity,omitempty"`
 	Alert        bool   `json:"alert"`
+	// Warning is set for a change of the warnings of a check that is fail or
+	// error.
+	Warning bool `json:"warning,omitempty"`
 }
 
 type viewRef struct {
@@ -194,7 +197,7 @@ func buildView(in Input, red *redact.Redactor) view {
 			v.Changes = append(v.Changes, viewChange{
 				Kind: c(string(ch.Kind)), CheckID: c(ch.CheckID), CheckKind: c(ch.CheckKind), Severity: c(string(ch.Severity)),
 				From: c(string(ch.From)), To: c(string(ch.To)), Subject: c(ch.Subject),
-				OldTotal: ch.OldTotal, NewTotal: ch.NewTotal, HiddenNew: ch.HiddenNew, HiddenGone: ch.HiddenGone, Alert: ch.Alert,
+				OldTotal: ch.OldTotal, NewTotal: ch.NewTotal, HiddenNew: ch.HiddenNew, HiddenGone: ch.HiddenGone, Alert: ch.Alert, Warning: ch.Warning,
 				FromSeverity: c(string(ch.FromSeverity)), ToSeverity: c(string(ch.ToSeverity)),
 			})
 		}

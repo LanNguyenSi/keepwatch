@@ -244,6 +244,10 @@ func TestDiskUsageMixAndSelection(t *testing.T) {
 		f = mountFS(mi(1, "/data", "tmpfs"), mi(2, "/data", "ext4"))
 		st = &statfsMap{by: map[string]probes.Statfs{"/data": usage(95, 1)}}
 		wantStatus(t, execDisk(diskProbe(t, nil), f, st), result.Fail)
+		// hidden for a while only: the last line counts again
+		f = mountFS(mi(1, "/data", "ext4"), mi(2, "/data", "tmpfs"), mi(3, "/data", "ext4"))
+		st = &statfsMap{by: map[string]probes.Statfs{"/data": usage(95, 1)}}
+		wantStatus(t, execDisk(diskProbe(t, nil), f, st), result.Fail)
 	})
 }
 
@@ -350,6 +354,9 @@ func TestDiskUsageMountinfoIsParsedStrictly(t *testing.T) {
 			}
 			if !strings.Contains(o.Summary, "/proc/self/mountinfo: ") {
 				t.Fatalf("a mountinfo problem must be named as one, not left to statfs: %q", o.Summary)
+			}
+			if name == "bad escape on a line of a type that is not examined" && !strings.Contains(o.Summary, "line 2 has an unusable mount point") {
+				t.Fatalf("summary %q", o.Summary)
 			}
 		})
 	}

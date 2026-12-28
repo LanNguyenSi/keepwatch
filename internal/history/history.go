@@ -80,6 +80,10 @@ type Change struct {
 	FromSeverity string `json:"from_severity,omitempty"`
 	ToSeverity   string `json:"to_severity,omitempty"`
 	Alert        bool   `json:"alert"`
+	// Warning marks a change of the warn items of a check that is fail or
+	// error. It is left out when false, so a history without one reads as
+	// before; a file written before the field existed has none.
+	Warning bool `json:"warning,omitempty"`
 }
 
 // Run is one run of `check` that moved the state forward.
@@ -117,7 +121,7 @@ func FromReport(at time.Time, rep diff.Report, clean func(string) string) Run {
 			Kind: c(string(ch.Kind)), CheckID: c(ch.CheckID), CheckKind: c(ch.CheckKind), Severity: c(string(ch.Severity)),
 			From: c(string(ch.From)), To: c(string(ch.To)), Subject: c(ch.Subject),
 			OldTotal: ch.OldTotal, NewTotal: ch.NewTotal, HiddenNew: ch.HiddenNew, HiddenGone: ch.HiddenGone,
-			FromSeverity: c(string(ch.FromSeverity)), ToSeverity: c(string(ch.ToSeverity)), Alert: ch.Alert,
+			FromSeverity: c(string(ch.FromSeverity)), ToSeverity: c(string(ch.ToSeverity)), Alert: ch.Alert, Warning: ch.Warning,
 		})
 	}
 	return r

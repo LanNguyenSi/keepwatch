@@ -343,7 +343,9 @@ replaces the default list ext4, xfs, btrfs, vfat, zfs; network and pseudo file
 systems are left out so that a hung NFS cannot block the run) for blocks and
 inodes, computed like `df`. Each statfs call has a timeout. Mounts that share
 one device (the major:minor of mountinfo) are judged once, at the entry with
-the shortest mount point (the first one in mountinfo order on a tie): a bind
+the shortest mount point (the first one in mountinfo order on a tie, where a
+mount point takes its place in the order from its first line of an examined
+type): a bind
 mount, such as the ones a systemd sandbox adds for `/tmp`, `/var/tmp` and a
 state directory of the file system it already sees, is not counted again. If
 that kept mount cannot be read or its call times out, the other mounts of the

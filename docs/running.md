@@ -104,7 +104,10 @@ Three rules keep the comparison honest:
   [checks.md](checks.md)) are not in its evidence, but the state keeps them as a
   second list, compared with the rules of the next point: while the check stays
   `fail`, a new warn item is `subject_new` (or counted in `hidden_new`), an alert,
-  and a removed one `subject_gone`, no alert. An item that moves between the
+  and a removed one `subject_gone`, no alert. These changes are written as changes
+  of warnings (`new warning`, `warning gone`, `the warnings changed`; in JSON
+  `"warning": true`), and the hidden warnings are counted apart from the hidden
+  failing items. An item that moves between the
   failing and the warn items is gone from one list and new in the other. When the
   status changes, the change of status is reported as for any check. A run that did
   not record the list (a state file of an older version, or an `error` in which the
@@ -403,7 +406,7 @@ code 3).
 `history.json` in `state_dir`, next to `state.json`, written by `check` when it moves
 the state forward (not with `--no-state`, not when a delivery failed): the last 60
 runs and per run the changes of the comparison (kind, check id, severities, statuses,
-the cleaned and redacted subject, counts, alert mark; at most 100 per run, the rest
+the cleaned and redacted subject, counts, alert mark, warning mark; at most 100 per run, the rest
 is counted), nothing from evidence or summaries. A baseline run is recorded without
 changes. The file follows the rules of the state file (real directory owned by root or
 the running user, no group or other write, no symlink, regular file of the right owner
@@ -794,6 +797,13 @@ one block when it is matched:
   argument, up to the next NUL, and for `--password`, `--passwd` and
   `--passphrase` it may start with `-`. A flag counts only at the start or after
   a separator, so a word such as `prohibit-password` or `x-token` is not a flag;
+- a flag and its value as two elements of a quoted array
+  (`["mysql","--password","secret"]`, also with single quotes and with white
+  space or line breaks between the elements): what stands between the quotes of
+  the value is replaced, the quotes and commas stay. As behind a NUL byte, the
+  value of `--password`, `--passwd` and `--passphrase` may start with `-`. With
+  white space in front of a comma and none behind it, what is glued behind the
+  value is replaced too, commas and quotes included (`"--password" ,"secret","x"`);
 - `Authorization:` headers with any scheme word (`Basic`, `ApiKey`,
   `Negotiate`, `Digest` with its quoted, unquoted and empty parameters, ...): a
   quoted value, or else the
@@ -816,13 +826,18 @@ one block when it is matched:
   found behind a terminal color (CSI) sequence.
 
 Left in clear on purpose: the second word of `name: two words`, a flag value
-that starts with `-` behind a space (`--password -x`), or behind a NUL byte for
-a flag other than the three above, text glued behind the closing quote of a
+that starts with `-` behind a space (`--password -x`), or, for a flag other
+than the three above, behind a NUL byte or as the next element of a quoted
+array, text glued behind the closing quote of a
 quoted keyword value (`password="ab"cd`), what follows a comma and a quoted name
 and colon (`password=a,"b":secret`), and the value of a name that is itself
 taken as a value when a NUL byte stands between the two
-(`pwd: password=` NUL `secret`). So is the value of a flag in an exec-form
-array (`["mysql","--password","secret"]`), and, in a header given as a quoted
+(`pwd: password=` NUL `secret`). So is the value of a flag in an array that
+stands inside a string, with escaped quotes (`[\"--password\",\"secret\"]`),
+in a list without quotes (`[mysql, --password, secret]`), in a YAML block list or
+behind a prefix of the quote (`[b'--password', b'secret']`), what follows a doubled
+quote in a single-quoted YAML value (`'it''s secret'`),
+and, in a header given as a quoted
 argument with unescaped quotes of the same kind inside, what follows a
 parameter that is not parted by `,` or white space
 (`username="bob";response="secret"`), whose name holds another character
