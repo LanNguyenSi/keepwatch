@@ -64,13 +64,15 @@ pattern is case sensitive.
 
 The single transformation is `redact.Redactor.Clean`: redact, then escape,
 then redact again over the escaped text, then cut to `MaxFieldRunes`
-(`internal/redact/redact.go:675#"func (r *Redactor) Clean"`).
+(`internal/redact/redact.go:677#"func (r *Redactor) Clean"`).
 Its order is itself an invariant, documented above the package
 (`internal/redact/redact.go:13#"The order matters"`), and the escaping
 step is specified in `docs/running.md` under "Output safety"; this bundle
 does not repeat it. The result is a fixed point, with the built-in patterns and
 with the configured ones that do not run into or out of `[REDACTED]` or depend
-on context (see `limit-known-limits.md`): `Clean` of a
+on context, except for a URL whose user info holds white space, where a second
+`Clean` can hide more (see `limit-known-limits.md` for both): `Clean` of any
+other
 text `Clean` produced changes nothing, which matters where text is cleaned twice, as on
 the posture path of the watch daemon (the state file is input, so a stored
 display subject is cleaned again on the way in); the second `Clean` of a
@@ -121,7 +123,8 @@ it treats the text as raw like any other host text and cleans it again
 `internal/watch/daemon.go:223#"cleans its subject and summary again"`). It is
 sound only because `Clean` is a fixed point: cleaning text that `Clean`
 produced changes nothing, so the second pass can neither show more nor less
-than the first. Anything that makes `Clean` stop being a fixed point (a
+than the first; in the one exception, a URL whose user info holds white space,
+the second pass can hide more. Anything that makes `Clean` stop being a fixed point (a
 context-dependent extra pattern, see `limit-known-limits.md`) therefore makes
 the posture path differ from the report, and no other path is allowed to clean
 twice.

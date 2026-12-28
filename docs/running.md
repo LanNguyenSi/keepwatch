@@ -406,7 +406,7 @@ code 3).
 `history.json` in `state_dir`, next to `state.json`, written by `check` when it moves
 the state forward (not with `--no-state`, not when a delivery failed): the last 60
 runs and per run the changes of the comparison (kind, check id, severities, statuses,
-the cleaned and redacted subject, counts, alert mark; at most 100 per run, the rest
+the cleaned and redacted subject, counts, alert mark, warning mark; at most 100 per run, the rest
 is counted), nothing from evidence or summaries. A baseline run is recorded without
 changes. The file follows the rules of the state file (real directory owned by root or
 the running user, no group or other write, no symlink, regular file of the right owner
@@ -834,6 +834,9 @@ and colon (`password=a,"b":secret`), and the value of a name that is itself
 taken as a value when a NUL byte stands between the two
 (`pwd: password=` NUL `secret`). So is the value of a flag in an array that
 stands inside a string, with escaped quotes (`[\"--password\",\"secret\"]`),
+in a list without quotes (`[mysql, --password, secret]`), in a YAML block list or
+behind a prefix of the quote (`[b'--password', b'secret']`), what follows a doubled
+quote in a single-quoted YAML value (`'it''s secret'`),
 and, in a header given as a quoted
 argument with unescaped quotes of the same kind inside, what follows a
 parameter that is not parted by `,` or white space

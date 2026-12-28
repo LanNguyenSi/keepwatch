@@ -671,7 +671,9 @@ func replacementSpans(s string) [][2]int {
 
 // Clean returns s as safe to show: redacted, escaped (see Escape), redacted
 // again over the escaped text, cut to MaxFieldRunes. The result is one line
-// of valid UTF-8, and a fixed point of Clean. nil uses the built-in patterns.
+// of valid UTF-8, and a fixed point of Clean, except where the user info of a
+// URL holds white space: there a second Clean can hide more. nil uses the
+// built-in patterns.
 func (r *Redactor) Clean(s string) string {
 	if r == nil {
 		r = defaultRedactor

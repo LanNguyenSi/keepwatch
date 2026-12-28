@@ -149,7 +149,14 @@ adjacent ones stop short.
     (`PASSWORD= TOKEN= USER=bob` loses `USER=bob`; more is redacted, not less);
   - an array that stands inside a string, so that its quotes are escaped
     (`[\"--password\",\"secret\"]` in JSON): the array rule reads plain
-    quotes only;
+    quotes only. For the same reason the value is shown in a list without
+    quotes (`[mysql, --password, secret]`), in a YAML block list and where a
+    prefix stands in front of the quote (`[b'--password', b'secret']`); a
+    doubled quote in a single-quoted YAML value (`'it''s secret'`) ends the
+    value, and what follows it is shown;
+  - a URL whose user info holds white space: one `Clean` can leave the
+    `user:password` of a further address in the same text, which a second one
+    hides (`internal/redact/redact.go:231#"so that a second"`);
   - a name or a flag that is taken as a value asks for the value behind it
     (the values of the rules are matched together and followed on, see
     `internal/redact/redact.go:267#"var valueRules"`); where only a NUL byte

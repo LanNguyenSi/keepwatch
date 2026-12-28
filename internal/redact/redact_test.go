@@ -276,6 +276,7 @@ var negatives = []string{
 	`["--token","-v"]`,
 	`['--api-key', '--verbose']`,
 	`["--password"] then "x"`,
+	`["prohibit-password","yes"]`,
 	"see ghp for details",
 	"xox is not a slack token",
 	"tcp://127.0.0.1:2375, udp://[::]:53",
@@ -849,6 +850,13 @@ var wholeValues = []struct {
 	{"array, a flag as the value of a flag, spaced", `["--password" , "--token" , "k3y"]`, `["--password" , "[REDACTED]" , "[REDACTED]"]`},
 	{"array, a name in the value", `["--password","pwd=","k3y"]`, `["--password","[REDACTED]"]`},
 	{"array, a flag at the end of the value", `"--token" ,"run --password" k3y`, `"--token" ,"[REDACTED]" [REDACTED]`},
+	{"array, escaped quote at the start of the value", `["--token","\"k3y"]`, `["--token","[REDACTED]"]`},
+	{"array, upper case flag", `["--PASSWORD","k3y"]`, `["--PASSWORD","[REDACTED]"]`},
+	{"array, CRLF in front of the comma", "[\"--token\"\r\n, \"k3y\"]", `["--token"\r\n, "[REDACTED]"]`},
+	{"array, single quotes, space in front of the comma only", `['--password' ,'k3y']`, `['--password' ,'[REDACTED]']`},
+	{"array, space in front of the comma only, spaced element behind", `["--token" ,"k3y", "x"]`, `["--token" ,"[REDACTED]", "x"]`},
+	{"array, space in front of the comma only, other brackets behind", `f({["--token" ,"k3y"]})`, `f({["--token" ,"[REDACTED]"]})`},
+	{"array, space in front of the comma only, value never closed", `["--token" ,"k3y x`, `["--token" ,"[REDACTED]`},
 	{"array, flag taken by a name in front", `pwd='--password' ,"k3y"`, `pwd=[REDACTED] [REDACTED]`},
 }
 
