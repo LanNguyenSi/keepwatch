@@ -996,6 +996,40 @@ func TestPurgeFollowsTheConfigurationRecordedInTheUnits(t *testing.T) {
 			}
 		})
 	}
+	t.Run("of two services with different paths the check service's count", func(t *testing.T) {
+		r := newRig()
+		if err := r.install(t, install.InstallOptions{ConfigFound: true}); err != nil {
+			t.Fatal(err)
+		}
+		r.fs.AddDir("/srv", 0o755, 0)
+		for unit, dir := range map[string]string{install.CheckService: "/srv/a", install.ReportService: "/srv/b", install.WatchService: "/srv/b"} {
+			text, _ := r.fs.Content(unitPath(unit))
+			text = strings.Replace(text, "--config "+cfgPath+"\n", "--config "+dir+"/main.yaml\n", 1)
+			text = strings.Replace(text, "ReadWritePaths="+stateDir+"\n", "ReadWritePaths="+dir+"/state\n", 1)
+			r.fs.AddFile(unitPath(unit), 0o644, 0, text)
+		}
+		for _, dir := range []string{"/srv/a", "/srv/b"} {
+			r.fs.AddDir(dir, 0o755, 0)
+			r.fs.AddFile(dir+"/main.yaml", 0o644, 0, "{}\n")
+			r.fs.AddDir(dir+"/state", 0o700, 0)
+			r.fs.AddFile(dir+"/state/state.json", 0o600, 0, "{}")
+		}
+		err := r.uninstall(install.UninstallOptions{Purge: true,
+			StateDirOf: func(string) (string, bool, error) { return "", false, nil }})
+		if err != nil {
+			t.Fatalf("%v\n%s", err, r.out)
+		}
+		for _, p := range []string{"/srv/a/main.yaml", "/srv/a/state/state.json"} {
+			if r.fs.Exists(p) {
+				t.Errorf("%s is still there", p)
+			}
+		}
+		for _, p := range []string{"/srv/b/main.yaml", "/srv/b/state/state.json"} {
+			if !r.fs.Exists(p) {
+				t.Errorf("%s was removed", p)
+			}
+		}
+	})
 	t.Run("the default path is trusted too, next to a recorded one", func(t *testing.T) {
 		r := setup()
 		err := r.uninstall(install.UninstallOptions{Purge: true, ConfigPath: cfgPath, ConfigExplicit: true,
@@ -1058,7 +1092,6 @@ func TestPurgeRefusesAPathInstallCannotWrite(t *testing.T) {
 		{name: "bad ReadWritePaths in the watch service only", unit: install.WatchService, what: state, value: "/"},
 		{name: "state_dir is /", value: "/"},
 		{name: "unclean state_dir", value: "/var/lib/keepwatch/.."},
-		{name: "relative state_dir", value: "var/lib/keepwatch"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig()
@@ -1193,6 +1226,10 @@ func TestInstallAndUninstallEscapeControlCharacters(t *testing.T) {
 		r.sd.Fail["disable"] = execx.Result{ExitCode: 1, Stderr: []byte("a\x1b[31mb\u202e\u0085\t\nsecond")}
 		err := r.uninstall(install.UninstallOptions{})
 		wantError(t, err, install.ErrFailed, "failed: systemctl disable --now keepwatch-check.timer exited with status 1: "+`a\x1b[31mb\u202e\u0085\t`)
+		// A long line is cut.
+		r.sd.Fail["disable"] = execx.Result{ExitCode: 1, Stderr: []byte(strings.Repeat("e", 400))}
+		err = r.uninstall(install.UninstallOptions{})
+		wantError(t, err, install.ErrFailed, "failed: systemctl disable --now keepwatch-check.timer exited with status 1: "+strings.Repeat("e", 300)+"...")
 	})
 	t.Run("the state systemd reports for the watch service", func(t *testing.T) {
 		r := newRig()

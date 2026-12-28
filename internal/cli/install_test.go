@@ -108,6 +108,7 @@ func TestInstallFlagValidation(t *testing.T) {
 		{"interval with a percent", []string{"--interval", "6%h"}, "--interval"},
 		{"interval compound", []string{"--interval", "1h30m"}, "--interval"},
 		{"interval empty", []string{"--interval", ""}, "--interval"},
+		{"interval longer than the message shows", []string{"--interval", strings.Repeat("9", 70)}, `interval "` + strings.Repeat("9", 60) + `..."`},
 		{"weekly with a newline", []string{"--weekly-report", "Mon 08:00\nExecStart=/bin/sh"}, "--weekly-report"},
 		{"weekly lower case", []string{"--weekly-report", "mon 08:00"}, "--weekly-report"},
 		{"weekly unquoted: the time is an extra argument", []string{"--weekly-report", "Mon", "08:00"}, `unexpected argument "08:00"`},
@@ -435,6 +436,17 @@ func TestInstallExitCodes(t *testing.T) {
 			t.Errorf("a refused install did something: %v %v", h.fs.Log, h.sd.Runner.Calls)
 		}
 	})
+	t.Run("a state_dir with a trailing slash is 0 and the unit records the cleaned path", func(t *testing.T) {
+		h := newHost(t)
+		h.withConfigFile()
+		h.cfg.StateDir = "/srv/kw/"
+		h.fs.AddDir("/srv", 0o755, 0)
+		code, stdout, stderr := runCmd("install")
+		unit, _ := h.fs.Content("/etc/systemd/system/" + install.CheckService)
+		if code != ExitOK || !strings.Contains(unit, "\nReadWritePaths=/srv/kw\n") {
+			t.Errorf("exit = %d stderr = %q\n%s\nunit:\n%s", code, stderr, stdout, unit)
+		}
+	})
 	t.Run("a failing systemctl is 1", func(t *testing.T) {
 		h := newHost(t)
 		h.withConfigFile()
@@ -504,7 +516,21 @@ func TestUninstallCommand(t *testing.T) {
 		}
 	})
 	t.Run("purge refuses a state_dir that is not clean or is /, as the configuration has it", func(t *testing.T) {
-		for _, dir := range []string{"/", "/srv/state/../x", "/var/lib/keepwatch/"} {
+		for _, c := range []struct {
+			dir string
+			// cleaned is the path the message says to write instead, empty
+			// when it names none.
+			cleaned string
+		}{
+			{dir: "/"},
+			{dir: "/srv/.."},
+			{dir: "/srv/state/../x", cleaned: "/srv/x"},
+			{dir: "/var/lib/keepwatch/", cleaned: "/var/lib/keepwatch"},
+			// The real loader refuses a relative state_dir (see the test of a
+			// configuration that does not load); purge does not rely on it.
+			{dir: "var/lib/keepwatch"},
+		} {
+			dir := c.dir
 			h := newHost(t)
 			h.withConfigFile()
 			h.cfg.StateDir = dir
@@ -514,8 +540,58 @@ func TestUninstallCommand(t *testing.T) {
 			if code != ExitUsage || !strings.Contains(stderr, `sets state_dir "`+dir+`"`) {
 				t.Errorf("%s: exit = %d stderr = %q", dir, code, stderr)
 			}
+			if c.cleaned == "" && strings.Contains(stderr, "write it as") || c.cleaned != "" && !strings.Contains(stderr, `(write it as "`+c.cleaned+`")`) {
+				t.Errorf("%s: the cleaned path in the message, want %q: %q", dir, c.cleaned, stderr)
+			}
 			if len(h.fs.Log) != 0 || len(h.sd.Runner.Calls) != 0 {
 				t.Errorf("%s: a refused purge did something: %v %v", dir, h.fs.Log, h.sd.Runner.Calls)
+			}
+		}
+	})
+	t.Run("purge with a configuration that does not load for its relative state_dir", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		real := dir + "/keepwatch.yaml"
+		if err := os.WriteFile(real, []byte("state_dir: ../kw\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name      string
+			installed bool // units that record /srv/kw
+			purged    string
+			kept      string
+		}{
+			{"the units record a directory: it is purged", true, "/srv/kw", "/var/lib/keepwatch"},
+			{"no units: the default is purged", false, "/var/lib/keepwatch", "/srv/kw"},
+		} {
+			h := newHost(t)
+			h.withConfigFile()
+			h.cfg.StateDir = "/srv/kw"
+			h.fs.AddDir("/srv", 0o755, 0)
+			if c.installed {
+				if code, _, stderr := runCmd("install"); code != ExitOK {
+					t.Fatalf("%s: install: %d %q", c.name, code, stderr)
+				}
+			}
+			for _, d := range []string{c.purged, c.kept} {
+				h.fs.AddDir(d, 0o700, 0)
+				h.fs.AddFile(d+"/state.json", 0o600, 0, "{}")
+			}
+			old := opsFor
+			opsFor = func(e env) hostOps {
+				o := old(e)
+				o.loadConfig = func(string) (*config.Config, error) { return config.Load(real) }
+				return o
+			}
+			t.Cleanup(func() { opsFor = old })
+			code, stdout, stderr := runCmd("uninstall", "--purge")
+			if code != ExitOK || !strings.Contains(stdout, "state_dir: must be an absolute path") {
+				t.Errorf("%s: exit = %d stderr = %q\n%s", c.name, code, stderr, stdout)
+			}
+			if h.fs.Exists(c.purged+"/state.json") || !h.fs.Exists(c.kept+"/state.json") {
+				t.Errorf("%s: the wrong directory was purged:\n%s", c.name, stdout)
 			}
 		}
 	})

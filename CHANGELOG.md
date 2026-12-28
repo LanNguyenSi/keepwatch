@@ -10,7 +10,7 @@ report.
 
 ### Security
 
-- `uninstall --purge` now refuses, with exit 2 and before anything is stopped or removed, a path that `install` could not have written: a `--config` or `ReadWritePaths` of an installed unit that is relative, not clean, outside the accepted characters or `/`, and a `state_dir` of the configuration that is not clean or is `/`. This includes a `state_dir` with a trailing slash, which `install` accepts. `uninstall` without `--purge` still removes the units.
+- `uninstall --purge` now refuses, with exit 2 and before anything is stopped or removed, a `--config` or `ReadWritePaths` of an installed unit that is relative, not clean, outside the accepted characters or `/`, and a `state_dir` of the configuration that is not clean or is `/`. This includes a `state_dir` with a trailing slash, which `install` accepts; the message names the cleaned path to write. A configuration that does not load, for example one with a relative `state_dir`, is not refused: purge warns and falls back as before. `uninstall` without `--purge` still removes the units.
 - Control characters (C0, DEL, C1, bidirectional controls, a line break inside a value) from file names, configuration values and systemd are now printed escaped in the lines and errors of `install`, `uninstall` and `config check`, so one name with a line break is one line. Output without such characters is unchanged.
 
 ## [0.8.0] - 2026-12-27

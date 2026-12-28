@@ -306,6 +306,10 @@ func planPurge(o UninstallOptions, units []unitRecord) (purgePlan, error) {
 			p.notes = append(p.notes, fmt.Sprintf("warning: the configuration %s cannot be read (%v)", p.cfgPath, firstLine(err.Error())))
 		case found:
 			if berr := belowRoot(dir); berr != nil {
+				// A path that is only not clean has a form to write instead.
+				if c := path.Clean(dir); path.IsAbs(dir) && c != "/" {
+					berr = fmt.Errorf("%w (write it as \"%s\")", berr, c)
+				}
 				return p, refused("the configuration "+p.cfgPath+" sets state_dir", dir, berr)
 			}
 			p.stateDir = dir

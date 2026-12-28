@@ -377,18 +377,21 @@ is a symbolic link, is left alone and reported (`left ...`); if disabling a time
 or the watch service fails, nothing is removed and a second run continues. Without `--purge`,
 configuration and state stay. `--dry-run` lists what would be done.
 
-`--purge` works only with paths `install` could have written, and checks them
-before anything is stopped or removed. Every `--config` and `ReadWritePaths` that
-an installed service with the marker records must be absolute, clean, made of
-letters, digits and `. _ - + @ /` only, and not `/`. The `state_dir` read from the
-configuration must be absolute, clean and not `/`; `install` accepts a
-`state_dir` such as `/var/lib/keepwatch/` and writes the cleaned path into the
-units, but `--purge` refuses it until the trailing slash is gone. A value that
-does not pass makes `--purge` exit 2 with a message that names the unit (or the
+Of the recorded paths `--purge` works only with ones `install` could have
+written: every `--config` and `ReadWritePaths` that an installed service with the
+marker records must be absolute, clean, made of letters, digits and
+`. _ - + @ /` only, and not `/`. The `state_dir` read from the configuration must
+be clean, absolute and not `/`; its characters are not checked. `install`
+accepts a `state_dir` such as `/var/lib/keepwatch/` and writes the cleaned path
+into the units, but `--purge` refuses it and names the cleaned path to write into
+the configuration. All this is checked before anything is stopped or removed. A
+value that does not pass makes `--purge` exit 2 with a message that names the unit (or the
 configuration) and the value, and nothing is done: no service is stopped and no
 unit or file is removed, neither at the recorded nor at the default paths.
 `uninstall` without `--purge` does not apply this rule and removes the units;
-the configuration and state are then removed by hand.
+the configuration and state are then removed by hand. A configuration that does
+not load, for example one with a relative `state_dir`, is not refused: `--purge`
+warns and takes the state directory from the units, or the default one.
 
 `--purge` additionally removes keepwatch's own files and nothing else:
 
