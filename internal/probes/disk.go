@@ -1,11 +1,14 @@
 package probes
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/bits"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,9 +17,15 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
+const mountinfoFile = "/proc/self/mountinfo"
+
+// The bounds of reading the mount table. It is read line by line, so its size
+// does not decide whether the check works; each bound limits what a run holds
+// or reads, and above any of them the check is error.
 const (
-	mountinfoFile = "/proc/self/mountinfo"
-	maxMountinfo  = 8 << 20
+	maxMountLine  = 1 << 20  // bytes of one line, without its newline
+	maxMounts     = 100_000  // mounts kept; the kernel's default fs.mount-max
+	maxMountTable = 64 << 20 // bytes of the whole table
 )
 
 // defaultStatfsTimeout bounds one statfs call: a file system that hangs must
@@ -45,8 +54,12 @@ const defaultStatfsTimeout = 10 * time.Second
 // decoded. Only mounts whose type is in "fstypes" are examined: a network file
 // system (nfs, cifs, fuse.sshfs) that hangs would otherwise block the run, and
 // pseudo file systems have no meaningful usage. A line of mountinfo that does
-// not parse is error. For a mount point that appears more than once the last
-// entry is the visible one. Mounts that share one device (the major:minor of
+// not parse is error, whatever its type, and so is a table without a line. For
+// a mount point that appears more than once the last entry is the visible one.
+// The table is read as a stream and lines of other types are dropped, so its
+// size does not matter up to the bounds: one line of 1 MiB, 100000 mounts kept
+// and 64 MiB in total; above any of them the check is error and names the
+// bound. Mounts that share one device (the major:minor of
 // mountinfo field 3, such as the bind mounts a systemd sandbox adds for /tmp
 // or a state directory) are judged once: the entry with the shortest mount
 // point is kept, and on a tie the first one in mountinfo order. Usage comes
@@ -115,19 +128,14 @@ type mount struct{ point, fstype, dev string }
 type device struct{ mounts []mount }
 
 func (d diskProbe) Run(ctx context.Context, env *Env) Outcome {
-	b, err := env.FS.ReadFile(mountinfoFile, maxMountinfo)
+	table, err := env.open(mountinfoFile)
 	if err != nil {
 		return *errorOutcome("cannot read %s: %s", mountinfoFile, err.Error())
 	}
-	mounts, err := parseMountinfo(string(b))
+	defer table.Close()
+	wanted, err := readMounts(table, d.types)
 	if err != nil {
 		return *errorOutcome("%s: %v", mountinfoFile, err)
-	}
-	var wanted []mount
-	for _, m := range mounts {
-		if d.types[m.fstype] {
-			wanted = append(wanted, m)
-		}
 	}
 	devices := dedupeByDevice(wanted)
 	if len(devices) == 0 {
@@ -314,42 +322,82 @@ func ceilPercent(part, whole uint64) int {
 	return int(q)
 }
 
-// parseMountinfo reads /proc/self/mountinfo. For a mount point that appears
-// several times only the last entry is kept, in order of first appearance.
-func parseMountinfo(content string) ([]mount, error) {
-	var out []mount
+// readMounts reads a mount table line by line and returns the mounts of the
+// wanted types, in the order in which their mount points first had one. Every
+// line is parsed, so a malformed one is an error whatever its type. For a
+// mount point that appears several times the last line is the visible one: a
+// line of another type is dropped, unless it hides a wanted mount on its point.
+func readMounts(r io.Reader, wanted map[string]bool) ([]mount, error) {
+	// room for the longest line and its newline
+	br := bufio.NewReaderSize(r, maxMountLine+1)
+	var kept []mount
 	index := map[string]int{}
-	for i, line := range strings.Split(content, "\n") {
-		if line == "" {
-			continue
+	lines, total := 0, 0
+	for n := 1; ; n++ {
+		b, rerr := br.ReadSlice('\n')
+		if errors.Is(rerr, bufio.ErrBufferFull) {
+			return nil, fmt.Errorf("line %d is longer than %d bytes, the bound on one line", n, maxMountLine)
 		}
-		f := strings.Split(line, " ")
-		sep := -1
-		for j := 6; j < len(f); j++ {
-			if f[j] == "-" {
-				sep = j
-				break
+		if rerr != nil && rerr != io.EOF {
+			return nil, fmt.Errorf("reading it failed: %w", rerr)
+		}
+		if total += len(b); total > maxMountTable {
+			return nil, fmt.Errorf("more than %d bytes, the bound on the whole table", maxMountTable)
+		}
+		if line := strings.TrimSuffix(string(b), "\n"); line != "" {
+			lines++
+			m, err := parseMountLine(line)
+			if err != nil {
+				return nil, fmt.Errorf("line %d %w", n, err)
+			}
+			i, seen := index[m.point]
+			switch {
+			case seen:
+				kept[i] = m.clone()
+			case wanted[m.fstype]:
+				if len(kept) == maxMounts {
+					return nil, fmt.Errorf("more than %d mounts of the checked types, the bound on the mounts kept", maxMounts)
+				}
+				m = m.clone()
+				index[m.point] = len(kept)
+				kept = append(kept, m)
 			}
 		}
-		if sep < 0 || len(f) < sep+4 || len(f) < 7 {
-			return nil, fmt.Errorf("line %d is not a mountinfo line", i+1)
+		if rerr != nil { // io.EOF
+			break
 		}
-		point, err := unescapeMount(f[4])
-		if err != nil || !strings.HasPrefix(point, "/") {
-			return nil, fmt.Errorf("line %d has an unusable mount point", i+1)
-		}
-		m := mount{point: point, fstype: f[sep+1], dev: f[2]}
-		if j, ok := index[point]; ok {
-			out[j] = m
-			continue
-		}
-		index[point] = len(out)
-		out = append(out, m)
 	}
-	if len(out) == 0 {
+	if lines == 0 {
 		return nil, errors.New("no mounts listed")
 	}
-	return out, nil
+	// a mount that a later line of another type hides is not there
+	return slices.DeleteFunc(kept, func(m mount) bool { return !wanted[m.fstype] }), nil
+}
+
+// parseMountLine reads one line of mountinfo. Its error continues "line N ".
+func parseMountLine(line string) (mount, error) {
+	f := strings.Split(line, " ")
+	sep := -1
+	for j := 6; j < len(f); j++ {
+		if f[j] == "-" {
+			sep = j
+			break
+		}
+	}
+	if sep < 0 || len(f) < sep+4 || len(f) < 7 {
+		return mount{}, errors.New("is not a mountinfo line")
+	}
+	point, err := unescapeMount(f[4])
+	if err != nil || !strings.HasPrefix(point, "/") {
+		return mount{}, errors.New("has an unusable mount point")
+	}
+	return mount{point: point, fstype: f[sep+1], dev: f[2]}, nil
+}
+
+// clone copies the strings of m, which are parts of its line: a kept mount
+// must not hold the whole line.
+func (m mount) clone() mount {
+	return mount{point: strings.Clone(m.point), fstype: strings.Clone(m.fstype), dev: strings.Clone(m.dev)}
 }
 
 // unescapeMount decodes the octal escapes of mountinfo (\040, \011, \012,

@@ -78,6 +78,13 @@ type LinkReader interface {
 	ReadLink(path string) (string, error)
 }
 
+// Opener is an FS that can open a regular file to be read as a stream, for a
+// file whose size must not decide whether it can be read. The caller bounds
+// what it reads and closes the stream.
+type Opener interface {
+	Open(path string) (io.ReadCloser, error)
+}
+
 var errNoCapability = errors.New("internal error: the file system does not offer this operation")
 
 func (e *Env) glob(pattern string) ([]string, error) {
@@ -122,6 +129,15 @@ func (e *Env) readLink(path string) (string, error) {
 	return "", errNoCapability
 }
 
+// open has no fallback to ReadFile: a file system that cannot stream is an
+// error, not a read without the caller's bounds.
+func (e *Env) open(path string) (io.ReadCloser, error) {
+	if o, ok := e.FS.(Opener); ok {
+		return o.Open(path)
+	}
+	return nil, errNoCapability
+}
+
 func (e *Env) readTrusted(path string, max int64) ([]byte, string, error) {
 	if r, ok := e.FS.(TrustedReader); ok {
 		return r.ReadTrusted(path, max)
@@ -151,8 +167,8 @@ func (e *Env) readHome(home string, uid uint32, rel string, max int64) ([]byte, 
 // path whose directories are root-owned, and the file itself must not be a
 // link.
 //
-// ReadTrusted, ReadHomeFile, Glob, ModTime, SameFile and ReadLink are described
-// at their methods.
+// ReadTrusted, ReadHomeFile, Glob, ModTime, SameFile, ReadLink and Open are
+// described at their methods.
 type OSFS struct {
 	// TrustedOwners are the user ids ReadTrusted accepts as owners of a file
 	// and of every directory above it. Nil means root (0) only. Tests use it
@@ -167,6 +183,26 @@ type OSFS struct {
 
 // ReadFile implements FS.
 func (OSFS) ReadFile(path string, max int64) ([]byte, error) {
+	f, err := openRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readCapped(f, max)
+}
+
+// Open implements Opener: it opens what ReadFile would read and refuses what
+// ReadFile refuses.
+func (OSFS) Open(path string) (io.ReadCloser, error) {
+	f, err := openRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// openRegular opens the regular file at path for reading, see OSFS.
+func openRegular(path string) (*os.File, error) {
 	if fi, err := os.Lstat(path); err != nil {
 		return nil, err
 	} else if fi.Mode()&os.ModeSymlink == 0 && !fi.Mode().IsRegular() {
@@ -176,15 +212,15 @@ func (OSFS) ReadFile(path string, max int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
 	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("%s: not a regular file", path)
+	}
 	if err != nil {
+		f.Close()
 		return nil, err
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: not a regular file", path)
-	}
-	return readCapped(f, max)
+	return f, nil
 }
 
 func readCapped(r io.Reader, max int64) ([]byte, error) {

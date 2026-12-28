@@ -904,15 +904,24 @@ func TestDockerProcessSearch(t *testing.T) {
 		wantStatus(t, o, result.Error)
 		wantSummary(t, o, "dockerd is running but the docker command is not installed")
 	})
-	t.Run("a config file two daemons share is read once", func(t *testing.T) {
-		h := probestest.FakeFS{}
-		dockerProc(&h, "500")
+	t.Run("a config file two daemons share is read once, in the order of the daemons", func(t *testing.T) {
+		h := probestest.FakeFS{Errs: map[string]error{"/proc/503/exe": denied}}
+		dockerProc(&h, "500", "--config-file=/etc/second.json")
 		dockerProc(&h, "501")
+		dockerProc(&h, "502")
+		// a daemon that is not examined may use the default: it is added last
+		dockerProc(&h, "503")
+		h.Files["/etc/second.json"] = "{"
 		h.Files["/etc/docker/daemon.json"] = "{"
 		o := exec(dockerProbe(t), none, h)
 		wantStatus(t, o, result.Error)
-		if n := strings.Count(o.Summary, "/etc/docker/daemon.json"); n != 1 {
-			t.Fatalf("named %d times: %q", n, o.Summary)
+		for _, f := range []string{"/etc/second.json", "/etc/docker/daemon.json"} {
+			if n := strings.Count(o.Summary, f); n != 1 {
+				t.Fatalf("%s named %d times: %q", f, n, o.Summary)
+			}
+		}
+		if strings.Index(o.Summary, "/etc/second.json") > strings.Index(o.Summary, "/etc/docker/daemon.json") {
+			t.Fatalf("the default was read first: %q", o.Summary)
 		}
 	})
 	t.Run("a daemon that docker ps starts is examined", func(t *testing.T) {

@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Security
+
+- `disk_usage` reads `/proc/self/mountinfo` line by line, so the size of the mount table no longer decides whether it works: a table above 8 MiB, which was an `error` before, is now judged, and lines of file system types that are not examined are dropped while reading. A line above 1 MiB, more than 100000 mounts of the examined types or a table above 64 MiB is an `error` that names the bound.
+
 ## [0.9.0] - 2026-12-28
 
 `uninstall --purge` refuses paths that `install` could not have written before
