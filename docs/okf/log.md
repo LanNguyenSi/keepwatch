@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-28T17:55:52Z, release 0.10.0 changes the version in the install docs and the changelog only. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
+
 - 2026-12-28T17:00:08Z, the redaction reads secret flags in quoted arrays and changes of warnings carry their own mark. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
 
 - 2026-12-28T14:54:24Z, the mount table is read as a stream with bounds, and the sentences on the purge defaults carry their conditions (`internal/probes/disk.go`, `docs/install.md`): the claims on install and purge were read against `docs/install.md`, where only the version in the example changed, and hold. Re-stamped: limit-known-limits.md.
