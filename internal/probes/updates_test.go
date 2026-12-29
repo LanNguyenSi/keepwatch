@@ -924,7 +924,7 @@ func TestSecurityUpdatesNewDependencies(t *testing.T) {
 		{"needed by a new package without a puller", []string{"a normal|:Depends: n", "m new|:Depends: n", "n new"}, []string{"m", "n"}},
 		{"needed by a new package of -updates without a puller", []string{"a normal|:Depends: n", "m new-updates|:Depends: n", "n new"}, []string{"n"}},
 		// an installed package with a security update stays counted
-		{"installed package", []string{"a normal|:Depends: s", "s security"}, []string{"s"}},
+		{"installed package", []string{"a normal|:Depends: s, b", "b new", "s security"}, []string{"s"}},
 		{"kept back package", []string{"a normal|:Depends: b", "b new", "h kept"}, []string{"h"}},
 	}
 	// kernel packages are counted whoever pulls them in
