@@ -172,8 +172,9 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // that apt only installs because a security update forces it is not told apart
 // from any other normal update; only the dependencies of the candidate are
 // followed, not those of a security version that the candidate has superseded;
-// and a source package that was renamed together with the fix has no installed
-// package to be compared with.
+// a source package that was renamed together with the fix has no installed
+// package to be compared with; and a package that the upgrade would remove
+// ("Remv") is not looked up at all, so its own security fix is not seen.
 //
 // The dependencies and the source come from "apt-cache show
 // --no-all-versions", which prints the record of the candidate. ("show

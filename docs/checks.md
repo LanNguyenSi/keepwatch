@@ -235,7 +235,10 @@ Limits that can leave a security fix out of the count:
 - only the dependencies of the candidate are followed, not those of a security
   version that the candidate has superseded;
 - a source package that was renamed together with the fix is not seen: no
-  installed package has its name.
+  installed package has its name;
+- a package that the upgrade would remove (a `Remv` line of the simulation) is
+  not looked up, with or without a new package beside it, so its own fix in a
+  security pocket is not seen.
 
 The watch service records the pending packages as one `posture` incident per check, not
 one per package; see "Posture" under [The five rules](running.md#the-five-rules).

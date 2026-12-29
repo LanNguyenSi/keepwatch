@@ -1110,6 +1110,7 @@ func TestSecurityUpdatesNewDependenciesSource(t *testing.T) {
 		{"an older source version installed", plain, "s\t1" + installed, true},
 		{"a newer source version installed", plain, "s\t3" + installed, true},
 		{"one of two installed versions differs", plain, "s\t2" + installed + "s\t1" + installed, true},
+		{"one of two installed versions differs, listed first", plain, "s\t1" + installed + "s\t2" + installed, true},
 		{"another source", plain, "t\t1" + installed, false},
 		{"the source version of the record, installed", named, "s\t7" + installed, false},
 		{"the source version of the record, not the package version", named, "s\t2" + installed, true},
@@ -1145,6 +1146,15 @@ func TestSecurityUpdatesNewDependenciesSource(t *testing.T) {
 		o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
 		wantStatus(t, o, result.Fail)
 		if !eq(subjects(o), []string{"b", "c"}) {
+			t.Fatalf("subjects %v", subjects(o))
+		}
+	})
+	t.Run("a kernel package is counted whatever its source says", func(t *testing.T) {
+		sim, policy, show, upgraded, all := depSimulation([]depPkg{dep("a normal|:Depends: linux-image-1, n"), dep("linux-image-1 new|:Source: s"), dep("n new")})
+		r := depRunner(sim, policy, upgraded).AddResult(showArgv(all...), inline(show, 0)).AddResult(dpkgArgv, inline("s\t2"+installed, 0))
+		o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
+		wantStatus(t, o, result.Fail)
+		if !eq(subjects(o), []string{"linux-image-1"}) {
 			t.Fatalf("subjects %v", subjects(o))
 		}
 	})
