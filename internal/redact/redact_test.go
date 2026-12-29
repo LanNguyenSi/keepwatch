@@ -118,6 +118,8 @@ var positives = []struct {
 	{"url list, then a quoted value", "tcp://h a:p@x password:'one@two three four'", "three", "tcp://[REDACTED]@x password:[REDACTED]"},
 	{"url list, then a cookie header", "tcp://h a:p@x Cookie:sid=one@two; other=three", "three", "tcp://[REDACTED]@x Cookie:[REDACTED]"},
 	{"url list, then a flag with a value", "tcp://h a:p@x --password=x:y@tail", "tail", "tcp://[REDACTED]@x --password=[REDACTED]"},
+	{"url list, a password that holds a name and value", "tcp://h1, a:s3cret1@h2, b:token=s3cret2@h3, c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, a name and value between two entries", "tcp://h a:s3cret1@h1 DB_PASS=s3cret2 b:s3cret3@h2", "s3cret", "tcp://[REDACTED]@h2"},
 	{"url list, a user that ends in a secret word", "tcp://h1, a:s3cret1@h2, x-access-token:s3cret2@h3, b:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
 	{"url after a word that looks like a mailto link", "https://example.com mailto:admin@example.com", "mailto:admin", "https://[REDACTED]@example.com"},
 	{"authorization after a color sequence", "\x1b[31mAuthorization: Bearer abcdef0123456789abcdef", "abcdef0123456789", "\x1b[31mAuthorization: [REDACTED]"},
@@ -679,6 +681,11 @@ func TestCleanOrder(t *testing.T) {
 	// before it, they would take the header name it needs to find "s3cret".
 	if got := r.Clean(`tcp://Authorization: ""pass:b x:@s3cret`); got != `tcp://Authorization: [REDACTED]` {
 		t.Errorf("Clean = %q", got)
+	}
+	// The cut comes last: cut first, a list would lose the "@" behind the last
+	// password that is left, and its start would be shown.
+	if got := r.Clean(strings.Repeat("x", 1970) + " tcp://h1, a:p1@h2, b:p2@h3, c:s3cret@h4"); !strings.HasSuffix(got, "x tcp://[REDACTED]@h4") {
+		t.Errorf("Clean ends in %q", got[1960:])
 	}
 }
 

@@ -63,7 +63,8 @@ display and compares a lower case copy
 pattern is case sensitive.
 
 The single transformation is `redact.Redactor.Clean`: redact, then escape,
-then redact again over the escaped text, then cut to `MaxFieldRunes`
+then redact again over the escaped text, then hide the further entries of URL
+lists (`listRule`), then cut to `MaxFieldRunes`
 (`internal/redact/redact.go:700#"func (r *Redactor) Clean"`).
 Its order is itself an invariant, documented above the package
 (`internal/redact/redact.go:13#"The order matters"`), and the escaping
