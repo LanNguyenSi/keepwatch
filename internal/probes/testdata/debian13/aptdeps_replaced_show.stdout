@@ -1,0 +1,24 @@
+Package: kwbar
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwnew1
+Description: test package
+Description-md5: 
+Filename: pool/trixie-updates/kwbar_1.1.deb
+Size: 660
+SHA256: e9c0c0a7f080efb217d489a0fe422589f063c6e8ad096e58cbf8c364d2efdc9d
+
+Package: kwnew1
+Version: 2.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Source: kwsrc
+Conflicts: kwold1
+Replaces: kwold1
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwnew1_2.0.deb
+Size: 680
+SHA256: d8b912462fee673938f13b3995ab1bcefb0d156b0ff9029cbdc3d865ad6085b8
+

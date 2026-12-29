@@ -1,0 +1,13 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  kwnew1
+The following packages will be upgraded:
+  kwbar
+1 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Inst kwnew1 (2.0 kwtest:24.04/noble-security, kwtest:24.04/noble-updates [all])
+Inst kwbar [1.0] (1.1 kwtest:24.04/noble-updates [all])
+Conf kwnew1 (2.0 kwtest:24.04/noble-security, kwtest:24.04/noble-updates [all])
+Conf kwbar (1.1 kwtest:24.04/noble-updates [all])

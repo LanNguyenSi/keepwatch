@@ -1,0 +1,29 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  kwalt kwdeep kwfdep:armhf kwlib kwpre kwprov kwrec
+The following packages will be upgraded:
+  kwapp kwf:armhf kwsec
+3 upgraded, 7 newly installed, 0 to remove and 0 not upgraded.
+Inst kwpre (1.0 kwtest:12/bookworm-security [all])
+Inst kwdeep (1.0 kwtest:12/bookworm-security [all])
+Inst kwlib (1.0 kwtest:12/bookworm-security, kwtest:12/bookworm-updates [all])
+Inst kwprov (1.0 kwtest:12/bookworm-security [all])
+Inst kwalt (1.0 kwtest:12/bookworm-security [all])
+Conf kwpre (1.0 kwtest:12/bookworm-security [all])
+Inst kwapp [1.0] (1.1 kwtest:12/bookworm-updates [all])
+Inst kwfdep:armhf (1.0 kwtest:12/bookworm-security [armhf])
+Inst kwf:armhf [1.0] (1.1 kwtest:12/bookworm-updates [armhf])
+Inst kwrec (1.0 kwtest:12/bookworm-security [all])
+Inst kwsec [1.0] (1.1 kwtest:12/bookworm-security [all])
+Conf kwdeep (1.0 kwtest:12/bookworm-security [all])
+Conf kwlib (1.0 kwtest:12/bookworm-security, kwtest:12/bookworm-updates [all])
+Conf kwprov (1.0 kwtest:12/bookworm-security [all])
+Conf kwalt (1.0 kwtest:12/bookworm-security [all])
+Conf kwapp (1.1 kwtest:12/bookworm-updates [all])
+Conf kwfdep:armhf (1.0 kwtest:12/bookworm-security [armhf])
+Conf kwf:armhf (1.1 kwtest:12/bookworm-updates [armhf])
+Conf kwrec (1.0 kwtest:12/bookworm-security [all])
+Conf kwsec (1.1 kwtest:12/bookworm-security [all])

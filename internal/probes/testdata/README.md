@@ -5,6 +5,8 @@ Real outputs of the commands the probes run, captured in local containers of
 depend on the architecture). Fixture files are read by the fake runner as
 `<name>.stdout`, `<name>.stderr` and `<name>.exit`; a missing `.stdout` or
 `.stderr` means empty. `ubuntu2204/` and `ubuntu2404/` hold one set each.
+`debian12/` and `debian13/` (arm64 images of `debian:bookworm` and
+`debian:trixie`) hold only the `aptdeps_*` set.
 
 Package versions at capture time:
 
@@ -59,7 +61,9 @@ fail there and removed afterwards) and takes one command in the plain
 containers.
 
 Set `KW_PLAIN_2204`, `KW_PLAIN_2404`, `KW_SYSTEMD_2204` and
-`KW_SYSTEMD_2404` to the container names and run `./capture.sh`. The script
+`KW_SYSTEMD_2404` to the container names and run `./capture.sh`. The section
+`aptdeps` also runs in plain Debian containers named by `KW_DEBIAN_12` and
+`KW_DEBIAN_13`; it needs network access for its last capture. The script
 runs `docker exec` for the commands below; the arguments listed are exactly
 what the probes pass.
 
@@ -121,6 +125,8 @@ Fixtures of the second group of kinds (all captured by the sections named in
 | `aptlr_<scenario>`, `aptlr_<scenario>_policy` | the simulation, and `apt-cache policy -- kwtest` | `aptrepo.sh` builds a local repository with `kwtest` 1.0 installed. `plain`: security 1.1; `superseded`: security 1.1 and updates 1.2; `phased`: updates 1.2 with `Phased-Update-Percentage: 0`; `phasedonly`: updates 1.1 phased, no security; `secphased`: security 1.1 phased; `hold`: security 1.1 and `apt-mark hold`; `holdupdate`: updates 1.1 and a hold; `newdep`: security 1.1 that depends on a package that does not exist. Captured with `-o APT::Get::Always-Include-Phased-Updates=true`, the option the probe passes, so apt upgrades the phased `kwtest` in `phased`, `phasedonly` and `secphased`; without it apt 2.4 lists a phased package under "kept back" and apt 2.8 under "The following upgrades have been deferred due to phasing:" (see `aptphasing_*`) |
 | `aptphasing_<ctx>_<mode>`, `aptphasing_<ctx>_<mode>_policy`, `aptphasing_ischroot_<ctx>.txt` | the simulation, `apt-cache policy` for the packages it names, and the exit status of `ischroot -t` | `aptphasing.sh` in the systemd containers (keepwatch installed): a local repository with `kwdep` (its update needs the new package `kwnew`), `kwph1` to `kwph3` (updates with `Phased-Update-Percentage: 0`), `kwsec` (security fix) and `kwsecph` (security fix with `Phased-Update-Percentage: 0`). `<ctx>` is `direct` (a root shell) or `service` (a unit that has the hardening of `keepwatch-check.service` with another `ExecStart`). `<mode>` is the apt options: `default` none, `fixed` `-o APT::Get::Always-Include-Phased-Updates=true` (what the probe passes), `cap` `-o APT::Get::Phase-Policy=true` (a host that switched policy-based phasing on), `capfixed` both. In `default` the direct run defers the phased packages and the service upgrades them (ischroot says "chroot" in the service because its mount namespace differs from PID 1's); in `fixed` the two contexts print the same bytes; in `cap` the phased security fix `kwsecph` is missing from the output |
 | `apt_real_phased`, `apt_policy_real_phased` | the simulation and the policy of `libnvidia-common-535-server` (22.04 only) | an installed version of a package that the real archive carries with `Phased-Update-Percentage: 40` in `-updates` and `-security`: the version rows end in ` (phased 40%)`. 24.04 has no phased package in the archive when this was captured; its phased rows come from `aptlr_phased` |
+| `aptdeps_<scenario>`, `_policy`, `_show`, `_dpkg` | the simulation, `apt-cache policy` for the packages it upgrades, `apt-cache show --no-all-versions` for all packages of its `Inst` lines and `dpkg-query -W` for source name, source version and status of the installed packages | `aptdeps.sh` builds a local repository in which updates of installed packages need packages that are not installed (also over two steps, through a virtual package, an alternative, a `Pre-Depends`, a `Recommends` and in a foreign architecture). `normal`: the updates are in `-updates`; `security`: in `-security`; `mixed`: as `normal`, plus a security update that needs the virtual package. In the other three a normal update needs a new package of `-security` whose source package also built an installed one: `renamed` has that one in the older source version, `replaced` too and the new package replaces it (the simulation removes it), `samesrc` has it in the source version of the new package |
+| `aptdeps_closure_show` | `apt-cache show --no-all-versions` for `apt` and what `apt-cache depends --recurse --installed` lists for it (dependencies and recommendations) | records of the real archive, to show that they are all read |
 | `sshkey_<type>.pub`, `sshkey_<type>_fp` | files and `ssh-keygen -lf <file>` | throw-away ed25519, rsa and ecdsa keys; `_fp.stdout` is what ssh-keygen prints for the key. `sshkey_cert.pub` is a user certificate; ssh-keygen prints the fingerprint of the key inside it, keepwatch does not compare certificates |
 | `keycases/<NN>.keys`, `.fp`, `.exit`, `.about`, `.login`, `KEYS` | one authorized_keys line, `ssh-keygen -lf <file>` on it, and which of the keys `good`, `evil`, `rsa`, `ecdsa`, `dsa` and the certificate `goodcert` a real sshd (listening on 127.0.0.1:2222 in the container, with `PubkeyAcceptedAlgorithms +ssh-dss`) accepted for a login with that line as the only line of the user's file (`none` when it accepted none); `KEYS` holds the fingerprint of each key | 85 lines per release made by `keycases.sh`: options with quotes and backslash-quote, tabs, an unterminated quote, options without a key type, a NUL after the key, comments of 40000 bytes and a second key in the comment, certificate and unknown types, malformed blobs. `.fp` is what ssh-keygen printed (empty with exit 255 when it finds no key). The authorized_keys tests compare keepwatch with it |
 | `etc_passwd` | `cat /etc/passwd` | the container's passwd plus `alice` (1001, bash), `svc` (1002, nologin) and `bob` (1003, default shell) |
@@ -187,7 +193,8 @@ ss lines, a failing or garbled `ss -p` run) and the table of address forms
 that ss does not print (an interface inside the brackets, empty or
 overlong interface names). Those are inline in the test files.
 
-Not captured, built by the tests from the documented formats: ESM pocket names
+Not captured, built by the tests from the documented formats: the `apt-cache
+show` records and simulations of the dependency rows of `updates_test.go`, ESM pocket names
 (`UbuntuESM:<release>/<release>-infra-security`), the `sk-` key types of
 authorized keys, `apt` simulation lines for new packages, held packages and
 removals, `docker inspect` output with missing fields, `nft` output with unusual

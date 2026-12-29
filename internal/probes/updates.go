@@ -31,7 +31,9 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 //
 // It takes no list parameters.
 //
-// Two read-only apt commands are run, both with the options
+// Two read-only apt commands are run, and a third one and dpkg-query when the
+// simulation adds a new package from a security pocket. The apt commands all
+// run with the options
 // "-o APT::Get::Always-Include-Phased-Updates=true" (see "Phased updates"
 // below) and "-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=" (an empty value
 // tells apt to build its cache in memory; without it apt writes
@@ -55,6 +57,15 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 //	        after "--", each name matched against a strict pattern first; at
 //	        most 2000 packages are looked up (more is error). A package
 //	        apt-cache prints nothing for is error.
+//	apt-cache show --no-all-versions -- <package>...
+//	        only when the simulation newly installs a package from a security
+//	        pocket (other than a kernel package): the dependencies of every
+//	        package of its Inst lines, see "New packages" below. The same
+//	        batches and limit. Any failure leaves every package counted.
+//	dpkg-query -W -f=<source name, source version, status>
+//	        once, only after apt-cache show was read: the sources of the
+//	        installed packages. A failure or an answer that cannot be read
+//	        leaves every package counted. No lock, no write.
 //
 // "apt-get update" is never run, which would write: the check judges the
 // package lists the host has, and says how old they are.
@@ -88,7 +99,7 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // a phased security fix drops out of the simulation without a trace: it is
 // neither upgraded nor named as held back.
 //
-// Both commands therefore run with APT::Get::Always-Include-Phased-Updates=true.
+// All commands therefore run with APT::Get::Always-Include-Phased-Updates=true.
 // It is checked first, in IsIgnoredPhasedUpdate and in ExcludePhased, before the
 // machine-id and the chroot test, and it comes before a "Never" setting of the
 // host (an option on the command line replaces the configuration files). apt then treats
@@ -97,7 +108,7 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // upgrades that are pending. The check reports what the package lists offer, not
 // what apt would install on this machine today.
 //
-// Only exit status 0 is interpreted for either command. The output of
+// Only exit status 0 is interpreted for any of the commands. The output of
 // apt-get must be understood in full: every line is a known kind of line, the
 // summary line "N upgraded, M newly installed, K to remove and L not
 // upgraded." is present exactly once, the number of "Inst" lines equals
@@ -136,6 +147,51 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // The simulation leaves such a package alone, so a fix for it would otherwise
 // never be seen.
 //
+// New packages. A package that is newly installed from a security pocket is
+// not always a security fix: a normal update can need a package that the host
+// does not have yet, and Ubuntu puts the version of a security upload into
+// "-security" and "-updates" alike. Such a package is not counted only when
+// all of this holds: an installed package whose own update is not a security
+// update pulls it in (Depends, Pre-Depends or Recommends, directly or through
+// other new packages, with the same architecture on both sides), no security
+// update and no other counted package can pull it in (there Suggests counts
+// too, the architecture is ignored, and every upgraded package is followed,
+// because the security update may need its new version), it is not a kernel
+// image, modules or headers package (aptKernelRe), and no installed package of
+// its source has another source version than it. The last condition is for a
+// security fix that comes under a new package name: the installed binaries of
+// the source are then the unfixed ones, whoever pulls the new one in.
+// Alternatives and virtual packages (Provides) count as possible pullers on
+// both sides, version constraints are ignored. A new package from another
+// pocket that no normal update pulls in is followed like a security update,
+// since what installs it is not known.
+//
+// Limits of this rule, each of which can leave a security fix out: the
+// dependencies of a security update that apt keeps back are not followed (it
+// is not installed by the simulation; it is counted itself); a normal update
+// that apt only installs because a security update forces it is not told apart
+// from any other normal update; only the dependencies of the candidate are
+// followed, not those of a security version that the candidate has superseded;
+// a source package that was renamed together with the fix has no installed
+// package to be compared with; and a package that the upgrade would remove
+// ("Remv") is not looked up at all, so its own security fix is not seen.
+//
+// The dependencies and the source come from "apt-cache show
+// --no-all-versions", which prints the record of the candidate. ("show
+// <package>=<version>" prints the first record with that version, which need
+// not be the one apt installs, and a package or version that apt-cache does not
+// know is left out with exit status 0.) Every package of the Inst lines must
+// therefore be described exactly once, with the version and the architecture of
+// its Inst line. A record names its source in "Source:", with the source
+// version in parentheses when it differs from the package version; without the
+// field, source and source version are those of the package. The installed
+// side is every package of dpkg-query whose files are on the host (any status
+// but not-installed and config-files). When a command fails, an answer cannot
+// be read or does not match, or there are more than 2000 packages, every new
+// security package is counted: the check fails and does not report an error.
+// The packages that are not counted are named in the summary, not in the
+// evidence; they count as other upgrades.
+//
 // Result: fail with one evidence item per package (subject: the package name,
 // detail: old and new version, the pocket and the security version when the
 // candidate does not come from it), sorted and limited to 100 items. The age
@@ -158,8 +214,10 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // package with a newer security version fails the check.
 type securityUpdates struct{}
 
-func (securityUpdates) Name() string       { return "security_updates" }
-func (securityUpdates) Programs() []string { return []string{"apt-cache", "apt-get"} }
+func (securityUpdates) Name() string { return "security_updates" }
+func (securityUpdates) Programs() []string {
+	return []string{"apt-cache", "apt-get", "dpkg-query"}
+}
 
 func (securityUpdates) Prepare(params map[string]any) (Probe, error) {
 	p := newParams(params)
@@ -206,6 +264,7 @@ func (u updatesProbe) Run(ctx context.Context, env *Env) Outcome {
 	if o := lookupPolicy(ctx, env, &sim); o != nil {
 		return *o
 	}
+	notCounted := excludeNormalDependencies(ctx, env, &sim)
 	lists, err := u.listAge(env)
 	if err != nil {
 		return *errorOutcome("%v", err)
@@ -223,6 +282,12 @@ func (u updatesProbe) Run(ctx context.Context, env *Env) Outcome {
 	base := fmt.Sprintf("%d other upgrade(s) pending", other)
 	if sim.notUpgraded > 0 {
 		base += fmt.Sprintf("; %d package(s) not upgraded (kept back by apt)", sim.notUpgraded)
+	}
+	if n := len(notCounted); n > 0 {
+		if n > 5 {
+			notCounted = append(notCounted[:5:5], "...")
+		}
+		base += fmt.Sprintf("; %d new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: %s", n, strings.Join(notCounted, ", "))
 	}
 
 	var staleItems []result.Evidence
@@ -359,6 +424,7 @@ func durationText(d time.Duration) string {
 // aptPkg is one package "Inst" line of the simulation.
 type aptPkg struct {
 	name, oldVer, newVer string
+	arch                 string   // the architecture of the candidate
 	pockets              []string // the "-security" pockets of the candidate, sorted
 	security             bool
 	kept                 bool   // apt keeps the package back; it is not in the simulation's Inst lines
@@ -488,7 +554,7 @@ func parseAptInst(line string) (aptPkg, error) {
 	if m == nil || !aptNameRe.MatchString(m[1]) {
 		return aptPkg{}, fmt.Errorf("cannot read the Inst line %s", quoted(line))
 	}
-	p := aptPkg{name: m[1], oldVer: m[2], newVer: m[3]}
+	p := aptPkg{name: m[1], oldVer: m[2], newVer: m[3], arch: m[5]}
 	seen := map[string]bool{}
 	for _, origin := range strings.Split(m[4], ", ") {
 		pocket := origin[strings.LastIndexByte(origin, '/')+1:]
@@ -657,6 +723,303 @@ func lookupPolicy(ctx context.Context, env *Env, sim *aptSim) *Outcome {
 	}
 	sort.Slice(sim.pkgs, func(i, j int) bool { return sim.pkgs[i].name < sim.pkgs[j].name })
 	return nil
+}
+
+// aptKernelRe matches the names, without architecture, of kernel image,
+// modules and headers packages (also those of a flavour, such as
+// linux-aws-headers-*), and linux-libc-dev, the kernel headers for userspace.
+// A new one from a security pocket is always counted.
+var aptKernelRe = regexp.MustCompile(`^linux-(?:(?:.*-)?(?:image|modules|headers)(?:-|$)|libc-dev$)`)
+
+// aptRecord is what is read of one package record: the source package with its
+// version, and the dependencies as names only, without version constraints and
+// architecture qualifiers, with every alternative.
+type aptRecord struct {
+	source, sourceVer string
+	hard              []string // Depends, Pre-Depends and Recommends
+	suggests          []string
+	provides          []string
+}
+
+// excludeNormalDependencies marks as no security update the new packages from
+// a security pocket that only normal updates pull in (see "New packages" at
+// securityUpdates) and returns their names, sorted. When it cannot tell, it
+// marks nothing.
+func excludeNormalDependencies(ctx context.Context, env *Env, sim *aptSim) []string {
+	pkgs := map[string]aptPkg{} // the packages of the Inst lines
+	var names []string          // their names, sorted as sim.pkgs is
+	wanted := false             // a package that the rule could leave out
+	for _, p := range sim.pkgs {
+		if _, seen := pkgs[p.name]; seen || p.kept {
+			continue
+		}
+		pkgs[p.name] = p
+		names = append(names, p.name)
+		base, _, _ := strings.Cut(p.name, ":")
+		wanted = wanted || p.oldVer == "" && p.security && !aptKernelRe.MatchString(base)
+	}
+	if !wanted {
+		return nil
+	}
+	rels, ok := lookupRecords(ctx, env, names, pkgs)
+	if !ok {
+		return nil
+	}
+	installed, ok := installedSources(ctx, env)
+	if !ok {
+		return nil
+	}
+	// The new security packages that are counted whoever pulls them in: the
+	// kernel packages, and those whose source is installed in another version.
+	counted := map[string]bool{}
+	for _, name := range names {
+		if p := pkgs[name]; p.oldVer == "" && p.security {
+			base, _, _ := strings.Cut(name, ":")
+			counted[name] = aptKernelRe.MatchString(base)
+			for _, v := range installed[rels[name].source] {
+				counted[name] = counted[name] || v != rels[name].sourceVer
+			}
+		}
+	}
+
+	answers := map[string][]string{} // a name in a dependency -> the packages that answer to it
+	for _, name := range names {
+		base, _, _ := strings.Cut(name, ":")
+		answers[base] = append(answers[base], name)
+		for _, v := range rels[name].provides {
+			answers[v] = append(answers[v], name)
+		}
+	}
+	// reach follows the dependencies from the roots, over the steps that
+	// follow allows, and returns the packages it gets to.
+	reach := func(roots []string, deps func(aptRecord) []string, follow func(from, to string) bool) map[string]bool {
+		seen := map[string]bool{}
+		for queue := roots; len(queue) > 0; queue = queue[1:] {
+			from := queue[0]
+			for _, dep := range deps(rels[from]) {
+				for _, to := range answers[dep] {
+					if !seen[to] && follow(from, to) {
+						seen[to] = true
+						queue = append(queue, to)
+					}
+				}
+			}
+		}
+		return seen
+	}
+
+	var normalRoots []string
+	for _, name := range names {
+		if p := pkgs[name]; p.oldVer != "" && !p.security {
+			normalRoots = append(normalRoots, name)
+		}
+	}
+	normal := reach(normalRoots,
+		func(r aptRecord) []string { return r.hard },
+		func(from, to string) bool {
+			_, a, _ := strings.Cut(from, ":")
+			_, b, _ := strings.Cut(to, ":")
+			return pkgs[to].oldVer == "" && a == b
+		})
+
+	// Everything that no normal update explains is counted or of unknown
+	// origin: what it needs is counted too.
+	var otherRoots []string
+	for _, name := range names {
+		p := pkgs[name]
+		isNew := p.oldVer == ""
+		if !isNew && p.security || isNew && !normal[name] || counted[name] {
+			otherRoots = append(otherRoots, name)
+		}
+	}
+	other := reach(otherRoots,
+		func(r aptRecord) []string { return append(append([]string{}, r.hard...), r.suggests...) },
+		func(string, string) bool { return true })
+
+	var excluded []string
+	for i := range sim.pkgs {
+		p := &sim.pkgs[i]
+		// normal holds new packages only
+		if p.security && normal[p.name] && !other[p.name] && !counted[p.name] {
+			p.security = false
+			excluded = append(excluded, p.name)
+		}
+	}
+	return excluded
+}
+
+// lookupRecords asks apt-cache show for the candidate records of the
+// packages of the Inst lines. ok is false when the answer cannot be had,
+// cannot be read or does not describe exactly those packages.
+func lookupRecords(ctx context.Context, env *Env, names []string, pkgs map[string]aptPkg) (map[string]aptRecord, bool) {
+	if len(names) > aptPolicyMax {
+		return nil, false
+	}
+	rels := map[string]aptRecord{}
+	for len(names) > 0 {
+		n := min(aptPolicyBatch, len(names))
+		batch := names[:n]
+		names = names[n:]
+		argv := append(append(append([]string{"apt-cache"}, aptNoCache...), aptPhasing...), "show", "--no-all-versions", "--")
+		argv = append(argv, batch...)
+		res, out := run(ctx, env, argv, 60*time.Second)
+		if out != nil || res.ExitCode != 0 {
+			return nil, false
+		}
+		if !parseAptShow(string(res.Stdout), batch, pkgs, rels) {
+			return nil, false
+		}
+	}
+	return rels, true
+}
+
+// parseAptShow reads the records that "apt-cache show" printed for the
+// packages in want into rels. A record is a block of "Field: value" lines and
+// indented continuation lines; a blank line ends it. Each wanted package must
+// have exactly one record, with the version and the architecture of its Inst
+// line, and there must be no other record.
+func parseAptShow(out string, want []string, pkgs map[string]aptPkg, rels map[string]aptRecord) bool {
+	byRecord := map[[2]string]string{} // package and architecture of a record -> the name in the simulation
+	for _, name := range want {
+		base, _, _ := strings.Cut(name, ":")
+		byRecord[[2]string{base, pkgs[name].arch}] = name
+	}
+	fields := map[string]string{}
+	last := ""
+	described := 0
+	record := func() bool {
+		if len(fields) == 0 {
+			return true
+		}
+		name, ok := byRecord[[2]string{fields["package"], fields["architecture"]}]
+		if !ok || fields["version"] != pkgs[name].newVer {
+			return false
+		}
+		if _, twice := rels[name]; twice {
+			return false
+		}
+		r := aptRecord{source: fields["package"], sourceVer: fields["version"]}
+		if value, ok := fields["source"]; ok {
+			m := aptSourceRe.FindStringSubmatch(value)
+			if m == nil {
+				return false
+			}
+			r.source = m[1]
+			if m[2] != "" {
+				r.sourceVer = m[2]
+			}
+		}
+		for _, f := range []struct {
+			field string
+			into  *[]string
+		}{
+			{"depends", &r.hard}, {"pre-depends", &r.hard}, {"recommends", &r.hard},
+			{"suggests", &r.suggests}, {"provides", &r.provides},
+		} {
+			list, ok := parseAptRelation(fields[f.field])
+			if !ok {
+				return false
+			}
+			*f.into = append(*f.into, list...)
+		}
+		rels[name] = r
+		described++
+		fields, last = map[string]string{}, ""
+		return true
+	}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimRight(line, "\r")
+		switch {
+		case line == "":
+			if !record() {
+				return false
+			}
+		case line[0] == ' ' || line[0] == '\t':
+			if last == "" {
+				return false
+			}
+			fields[last] += " " + strings.TrimSpace(line)
+		default:
+			key, value, ok := strings.Cut(line, ":")
+			if !ok || key == "" || strings.ContainsAny(key, " \t") {
+				return false
+			}
+			last = strings.ToLower(key)
+			if _, twice := fields[last]; twice {
+				return false
+			}
+			fields[last] = strings.TrimSpace(value)
+		}
+	}
+	return record() && described == len(want)
+}
+
+// aptSourceRe is the value of the "Source" field of a package record: the name,
+// and the source version when it is not the package version.
+var aptSourceRe = regexp.MustCompile(`^([^\s()]+)(?: \(([^\s()]+)\))?$`)
+
+// installedSourcesArgv asks dpkg for source package, source version and status
+// of every package it knows.
+var installedSourcesArgv = []string{"dpkg-query", "-W", "-f=${source:Package}" + "\t" + "${source:Version}" + "\t" + "${db:Status-Status}" + "\n"}
+
+// dpkgStatus maps the status words of dpkg to whether files of the package are
+// on the host.
+var dpkgStatus = map[string]bool{
+	"not-installed": false, "config-files": false,
+	"half-installed": true, "unpacked": true, "half-configured": true,
+	"triggers-awaited": true, "triggers-pending": true, "installed": true,
+}
+
+// installedSources returns the source versions of the installed packages by
+// source name. ok is false when dpkg-query fails or its answer is cut off,
+// cannot be read or names no installed package.
+func installedSources(ctx context.Context, env *Env) (map[string][]string, bool) {
+	res, out := run(ctx, env, installedSourcesArgv, 60*time.Second)
+	if out != nil || res.ExitCode != 0 {
+		return nil, false
+	}
+	lines := strings.Split(string(res.Stdout), "\n")
+	// a complete answer ends with a newline
+	if lines[len(lines)-1] != "" {
+		return nil, false
+	}
+	sources := map[string][]string{}
+	for _, line := range lines[:len(lines)-1] {
+		f := strings.Split(line, "\t")
+		if len(f) != 3 {
+			return nil, false
+		}
+		present, known := dpkgStatus[f[2]]
+		if !known || present && (f[0] == "" || f[1] == "") {
+			return nil, false
+		}
+		if present {
+			sources[f[0]] = append(sources[f[0]], f[1])
+		}
+	}
+	return sources, len(sources) > 0
+}
+
+// aptDependencyRe is one alternative of a relationship field: a package name,
+// an optional architecture qualifier and an optional version constraint.
+var aptDependencyRe = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9+._-]*)(?::[a-z0-9-]+)?(?:\s*\([^()]*\))?$`)
+
+// parseAptRelation reads a relationship field: entries separated by commas,
+// alternatives by "|". It returns every name.
+func parseAptRelation(value string) ([]string, bool) {
+	var names []string
+	for _, alt := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '|' }) {
+		alt = strings.TrimSpace(alt)
+		if alt == "" {
+			continue
+		}
+		m := aptDependencyRe.FindStringSubmatch(alt)
+		if m == nil {
+			return nil, false
+		}
+		names = append(names, m[1])
+	}
+	return names, true
 }
 
 // aptNewerSecurity is the newest security version above the installed one.

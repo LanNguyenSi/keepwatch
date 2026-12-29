@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-29T09:33:35Z
+timestamp: 2026-12-29T11:00:19Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -163,7 +163,7 @@ adjacent ones stop short.
     break, a NUL byte and a tab as text (`\n`, `\x00`, `\t`) first, so they are
     part of a word there: a list runs on across them and can hide ordinary text
     of the lines behind it, and a tab between two spaces counts as a word, so
-    the entry behind it has two gaps and stays visible; the further
+    a further entry behind it has two gaps and stays visible; the further
     entries are taken after all other redaction
     (`internal/redact/redact.go:265#"listRule takes the further user:password entries"`);
   - a URL that holds a value with white space which another rule replaces (an

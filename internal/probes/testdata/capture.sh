@@ -11,11 +11,12 @@
 # with /sbin/init as PID 1 (privileged).
 #
 # KW_SECTIONS selects what to capture: a comma separated list of base,
-# firewall, apt, aptrepo, aptphased, aptphasing, keys, keycases, sshdcmdline,
-# certs, disk, docker, failedunits (default: all). Of the last eight sections, aptphasing
-# and failedunits run in the systemd containers (failedunits takes one command
-# in the plain ones too) and the others run in the plain containers, which need
-# the extra packages ufw,
+# firewall, apt, aptrepo, aptphased, aptphasing, aptdeps, keys, keycases,
+# sshdcmdline, certs, disk, docker, failedunits (default: all). aptphasing and
+# failedunits run in the systemd containers (failedunits takes one command in
+# the plain ones too) and the others run in the plain containers; aptdeps also
+# runs in Debian containers when they are named. The plain containers need
+# for the sections after base the extra packages ufw,
 # nftables, iptables, apt, openssh-client, openssl, e2fsprogs, util-linux
 # (setpriv), docker.io and curl; the docker section starts its own dockerd
 # there (storage driver vfs, so it works inside a container) and leaves the
@@ -577,4 +578,33 @@ for v in 2204 2404; do
     cap "$plain" $d mountinfo cat /proc/self/mountinfo
     ex "$plain" 'umount "$(printf "/mnt/kw-nl\\nline")" "$(printf "/mnt/kw\\\\back")" "/mnt/kw tmp" "/mnt/kw ext4"; rm -rf /mnt/kw* /tmp/kw.img'
   fi
+done
+
+# ---- security_updates: new packages that an update needs ----------------------
+# aptdeps.sh builds a local repository in which updates of installed packages
+# depend on packages that are not installed, one scenario at a time. The
+# simulation, apt-cache policy for the packages it upgrades, apt-cache show
+# for all packages of its Inst lines and dpkg-query for the sources of the
+# installed packages, as the probe asks for them. It runs in
+# the plain Ubuntu containers and, with KW_DEBIAN_12 and KW_DEBIAN_13 set, in
+# plain debian:bookworm and debian:trixie containers.
+for pair in "ubuntu2204 ${KW_PLAIN_2204:-}" "ubuntu2404 ${KW_PLAIN_2404:-}" "debian12 ${KW_DEBIAN_12:-}" "debian13 ${KW_DEBIAN_13:-}"; do
+  want aptdeps || continue
+  read -r d c <<<"$pair"
+  [ -n "$c" ] || continue
+  nocache="-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::Always-Include-Phased-Updates=true"
+  sim="apt-get -s -o Debug::NoLocking=true $nocache dist-upgrade"
+  docker cp "$here/aptdeps.sh" "$c:/tmp/aptdeps.sh"
+  for sc in normal security mixed renamed replaced samesrc; do
+    ex "$c" "bash /tmp/aptdeps.sh $sc"
+    cap "$c" $d "aptdeps_$sc" $sim
+    cap "$c" $d "aptdeps_${sc}_policy" bash -c "export LC_ALL=C; names=\$($sim | sed -n 's/^Inst \\([^ ]*\\) \\[.*/\\1/p' | sort | tr '\\n' ' '); apt-cache $nocache policy -- \$names"
+    cap "$c" $d "aptdeps_${sc}_show" bash -c "export LC_ALL=C; names=\$($sim | sed -n 's/^Inst \\([^ ]*\\) .*/\\1/p' | sort | tr '\\n' ' '); apt-cache $nocache show --no-all-versions -- \$names"
+    cap "$c" $d "aptdeps_${sc}_dpkg" dpkg-query -W $'-f=${source:Package}\t${source:Version}\t${db:Status-Status}\n'
+  done
+  ex "$c" 'bash /tmp/aptdeps.sh restore; rm -f /tmp/aptdeps.sh'
+  # records of the real archive: apt and what apt itself says it depends on or
+  # recommends, among the installed packages
+  ex "$c" 'apt-get update -qq'
+  cap "$c" $d aptdeps_closure_show bash -c "export LC_ALL=C; names=\$(apt-cache $nocache depends --recurse --installed --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances apt | grep '^[a-z0-9]' | sort -u | tr '\\n' ' '); apt-cache $nocache show --no-all-versions -- \$names"
 done

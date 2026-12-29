@@ -1,0 +1,22 @@
+Package: kwbar
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwnew1
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-updates/kwbar_1.1.deb
+Size: 660
+SHA256: f394a7a27e9d2f3a36dc5275137e5e702b4658920aeb0898536fcb4fa3a3d545
+
+Package: kwnew1
+Version: 2.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Source: kwsrc
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwnew1_2.0.deb
+Size: 660
+SHA256: 8786ce6b9399e2add2a1ffa3478c7264753ea8bc2c62d0821281b3cbe87bb1d6
+

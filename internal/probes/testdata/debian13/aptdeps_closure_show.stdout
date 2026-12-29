@@ -1,0 +1,570 @@
+Package: apt
+Version: 3.0.4
+Installed-Size: 4913
+Maintainer: APT Development Team <deity@lists.debian.org>
+Architecture: arm64
+Replaces: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~)
+Provides: apt-transport-https (= 3.0.4)
+Depends: base-passwd (>= 3.6.1) | adduser, sqv (>= 1.3.0), libapt-pkg7.0 (>= 3.0.4), debian-archive-keyring, libc6 (>= 2.38), libgcc-s1 (>= 3.0), libseccomp2 (>= 2.4.2), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), libsystemd0
+Recommends: ca-certificates
+Suggests: apt-doc, aptitude | synaptic | wajig, dpkg-dev (>= 1.17.2), gnupg | gnupg2 | gnupg1, powermgmt-base
+Conflicts: apt-verify, libnettle8 (<< 3.9.1-2.2~)
+Breaks: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~), aptitude (<< 0.8.10)
+Description: commandline package manager
+Description-md5: 6b534aaa75feaadaa911a5a6e81b66b2
+Tag: admin::package-management, devel::lang:ruby, hardware::storage,
+ hardware::storage:cd, implemented-in::c++, implemented-in::perl,
+ implemented-in::ruby, interface::commandline, network::client,
+ protocol::ftp, protocol::http, protocol::ipv6, role::program,
+ scope::application, scope::utility, suite::debian, use::downloading,
+ use::organizing, use::playing, use::searching, works-with-format::html,
+ works-with::audio, works-with::software:package, works-with::text
+Section: admin
+Priority: required
+Filename: pool/main/a/apt/apt_3.0.4_arm64.deb
+Size: 1362704
+MD5sum: 2dabe1bdf4e26372c10e470467b67806
+SHA256: 9a3ee57117d1d8e086e2d8917cd3e85e8f76da25dd18a898085759668dc5c71f
+
+Package: base-passwd
+Version: 3.6.7
+Essential: yes
+Installed-Size: 300
+Maintainer: Shadow package maintainers <pkg-shadow-devel@lists.alioth.debian.org>
+Architecture: arm64
+Replaces: base
+Depends: libc6 (>= 2.34), libdebconfclient0 (>= 0.145), libselinux1 (>= 3.1~)
+Recommends: debconf (>= 0.5) | debconf-2.0
+Description: Debian base system master password and group files
+Description-md5: aad0cc52ee72b2469af5552851e49f03
+Multi-Arch: foreign
+Tag: admin::configuring, admin::user-management, implemented-in::c,
+ interface::commandline, role::app-data, role::program, scope::utility,
+ security::authentication, suite::debian, use::login
+Section: admin
+Priority: required
+Filename: pool/main/b/base-passwd/base-passwd_3.6.7_arm64.deb
+Size: 53392
+MD5sum: 9b35ab2d7a45da0956167a0fc50df61d
+SHA256: c5755fd2cbf76961a1230e708b6bfc12c5400b57f3cd8a255675e9aa11d85848
+
+Package: debconf
+Version: 1.5.91
+Installed-Size: 497
+Maintainer: Debconf Developers <debconf-devel@lists.alioth.debian.org>
+Architecture: all
+Replaces: debconf-tiny
+Provides: debconf-2.0
+Recommends: apt (>= 2.9.11~) | apt-utils, debconf-i18n
+Suggests: debconf-doc, debconf-kde-helper, debconf-utils, libgtk3-perl, libnet-ldap-perl, libterm-readline-gnu-perl, perl, whiptail | dialog
+Conflicts: debconf-tiny, whiptail-utf8 (<= 0.50.17-13)
+Description: Debian configuration management system
+Description-md5: 85b82bf406dfc9a635114f44ab7fb66d
+Multi-Arch: foreign
+Tag: admin::configuring, implemented-in::perl, interface::commandline,
+ interface::graphical, interface::text-mode, interface::x11,
+ role::program, scope::utility, suite::debian, uitoolkit::TODO,
+ uitoolkit::gtk, uitoolkit::ncurses, uitoolkit::qt, use::configuring,
+ x11::application
+Section: admin
+Priority: required
+Filename: pool/main/d/debconf/debconf_1.5.91_all.deb
+Size: 121088
+MD5sum: 19f464db8fc065dfbca92198ee28f058
+SHA256: 1ddc7e6c5925f748eefb7ca811d98e049f18c158bb21fbc7e122262ce6011e49
+
+Package: debian-archive-keyring
+Version: 2025.1
+Installed-Size: 302
+Maintainer: Debian Release Team <packages@release.debian.org>
+Architecture: all
+Description: OpenPGP archive certificates of the Debian archive
+Description-md5: 9f49cbe8d406bb7cfe6698ebbae08a0a
+Multi-Arch: foreign
+Tag: role::data, security::authentication, suite::debian
+Section: misc
+Priority: important
+Filename: pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb
+Size: 179244
+MD5sum: 292a328394db239d2cb6a476a7823e01
+SHA256: 9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac
+
+Package: gcc-14-base
+Source: gcc-14
+Version: 14.2.0-19
+Installed-Size: 112
+Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Architecture: arm64
+Breaks: gnat (<< 7)
+Description: GCC, the GNU Compiler Collection (base package)
+Description-md5: b6e93638a6d08ea7a18929d7cf078e5d
+Multi-Arch: same
+Homepage: http://gcc.gnu.org/
+Section: libs
+Priority: optional
+Filename: pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+Size: 49444
+MD5sum: 997abac31f8022d31dcda6d27ab7aa1e
+SHA256: 34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594
+
+Package: libapt-pkg7.0
+Source: apt
+Version: 3.0.4
+Installed-Size: 3644
+Maintainer: APT Development Team <deity@lists.debian.org>
+Architecture: arm64
+Provides: libapt-pkg (= 3.0.4)
+Depends: libbz2-1.0, libc6 (>= 2.38), libgcc-s1 (>= 3.0), liblz4-1 (>= 0.0~r127), liblzma5 (>= 5.1.1alpha+20120614), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), libsystemd0 (>= 221), libudev1 (>= 183), libxxhash0 (>= 0.8), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.2.3)
+Recommends: apt (>= 3.0.4)
+Conflicts: libnettle8 (<< 3.9.1-2.2~)
+Breaks: appstream (<< 0.9.0-3~), apt (<< 1.6~), aptitude (<< 0.8.9), dpkg (<< 1.20.8), libapt-inst1.5 (<< 0.9.9~)
+Description: package management runtime library
+Description-md5: 1e225d7f6cafc33f74a452fd5c53755e
+Multi-Arch: same
+Section: libs
+Priority: optional
+Filename: pool/main/a/apt/libapt-pkg7.0_3.0.4_arm64.deb
+Size: 978204
+MD5sum: 83ab1806c1e3ebb33591ff76be6d7a7e
+SHA256: 39e4d074bc4f2081666a3625561a430fedb0c85b1a6a657c02760383232304bd
+
+Package: libbz2-1.0
+Source: bzip2
+Version: 1.0.8-6
+Installed-Size: 92
+Maintainer: Anibal Monsalve Salazar <anibal@debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.17)
+Description: high-quality block-sorting file compressor library - runtime
+Description-md5: 88cb63f2e4d8cedcf07307314fc3c3d3
+Multi-Arch: same
+Homepage: https://sourceware.org/bzip2/
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/b/bzip2/libbz2-1.0_1.0.8-6_arm64.deb
+Size: 37772
+MD5sum: 86ba0d08aa1c87b5ee5dc455b72b5c8d
+SHA256: 3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2
+
+Package: libc6
+Source: glibc
+Version: 2.41-12+deb13u6
+Installed-Size: 23836
+Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Architecture: arm64
+Depends: libgcc-s1
+Suggests: glibc-doc, debconf | debconf-2.0, libc-l10n, locales, libnss-nis, libnss-nisplus
+Breaks: base-files (<< 13.3~), chrony (<< 4.2-3~), dhcpcd (<< 1:10.1.0-7~), fakechroot (<< 2.19-3.5), firefox (<< 91~), firefox-esr (<< 91~), gnumach-image-1.8-486 (<< 2:1.8+git20210923~), gnumach-image-1.8-486-dbg (<< 2:1.8+git20210923~), gnumach-image-1.8-xen-486 (<< 2:1.8+git20210923~), gnumach-image-1.8-xen-486-dbg (<< 2:1.8+git20210923~), hurd (<< 1:0.9.git20220301-2), libamdhip64-5 (<< 5.7.1-5+b1), libhiprtc-builtins5 (<< 5.7.1-5+b1), librccl1 (<< 5.4.3-3+b1), libswupdate0.1 (<< 2024.12.1+dfsg-1+b3), locales (<< 2.41), locales-all (<< 2.41), lua-swupdate (<< 2024.12.1+dfsg-1+b3), nscd (<< 2.41), pd-scaf (<< 1:0.14.1+darcs20180201-6+b4), postgresql-15-pllua (<< 1:2.0.12-4), postgresql-17-pllua (<< 1:2.0.12-3+b2), python3-iptables (<< 1.0.0-2), python3-mrgingham (<< 1.25-1), python3-onnxruntime (<< 1.20.1+dfsg-2~), sysvinit (<< 3.09-2~), sysvinit-core (<< 3.09-2~), tinydns (<< 1:1.05-14), uwsgi-plugin-pypy3 (<< 0.0.2+b1), valgrind (<< 1:3.19.0-1~)
+Description: GNU C Library: Shared libraries
+Description-md5: fc3001b0b90a1c8e6690b283a619d57f
+Homepage: https://www.gnu.org/software/libc/libc.html
+Multi-Arch: same
+Recommends: libidn2-0 (>= 2.0.5~)
+Section: libs
+Priority: optional
+Filename: pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_arm64.deb
+Size: 2480848
+SHA256: ebcfd639bfc151e63d4826ea573aebc2a1cda2e0558b544fe712ea0fbd58ac30
+
+Package: libcap2
+Source: libcap2 (1:2.75-10+deb13u1)
+Version: 1:2.75-10+deb13u1+b3
+Installed-Size: 160
+Maintainer: Christian Kastner <ckk@debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.38)
+Description: POSIX 1003.1e capabilities (library)
+Description-md5: cd474c07928607f123b20712016d716e
+Multi-Arch: same
+Homepage: https://sites.google.com/site/fullycapable/
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_arm64.deb
+Size: 28568
+MD5sum: 1a23716abe7748d5f71388bb29a17bef
+SHA256: 863aa5b9cdf6f80010b48982d4639126b09a89eeef2c0c5c7be226297c811581
+
+Package: libdebconfclient0
+Source: cdebconf
+Version: 0.280
+Installed-Size: 90
+Maintainer: Debian Install System Team <debian-boot@lists.debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.38)
+Description: Debian Configuration Management System (C-implementation library)
+Description-md5: b6846d950dc3d5d61a275932cc66b18d
+Multi-Arch: same
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/c/cdebconf/libdebconfclient0_0.280_arm64.deb
+Size: 10784
+MD5sum: c650e0f0d50d2cf4dc6e70212efa1cc1
+SHA256: 8c2976dc62d0f5133018ea62636105335f9b17da77adce7fed1ffb24e2533dba
+
+Package: libgcc-s1
+Source: gcc-14
+Version: 14.2.0-19
+Installed-Size: 148
+Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Architecture: arm64
+Replaces: libgcc1 (<< 1:10)
+Provides: libgcc1 (= 1:14.2.0-19)
+Depends: gcc-14-base (= 14.2.0-19), libc6 (>= 2.35)
+Breaks: libgcc-7-dev (<< 7.5.0-4), libgcc-8-dev (<< 8.3.0-27), libgcc-9-dev (<< 9.2.1-26)
+Description: GCC support library
+Description-md5: bbd60d723e97d8e06c04228ee4c76f10
+Multi-Arch: same
+Homepage: http://gcc.gnu.org/
+Important: yes
+Protected: yes
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb
+Size: 54104
+MD5sum: 473debe834d7b77ff74483d6f3fdbd76
+SHA256: 1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851
+
+Package: libgmp10
+Source: gmp
+Version: 2:6.3.0+dfsg-3
+Installed-Size: 846
+Maintainer: Debian Science Maintainers <debian-science-maintainers@lists.alioth.debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.38)
+Breaks: postgresql-pgmp (<< 1.0.3-1)
+Description: Multiprecision arithmetic library
+Description-md5: cf6b3a218331a8f680398794acac47a0
+Multi-Arch: same
+Homepage: https://gmplib.org/
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb
+Size: 535088
+MD5sum: fba7666457b0d37eb83eb693fdcf8562
+SHA256: a27bbc27f119161ea9702c8dd66f54131cdf0d2ca73000f50ea91ef2fdfef0fb
+
+Package: libhogweed6t64
+Source: nettle
+Version: 3.10.1-1
+Installed-Size: 507
+Maintainer: Magnus Holmgren <holmgren@debian.org>
+Architecture: arm64
+Replaces: libhogweed6
+Provides: libhogweed6 (= 3.10.1-1)
+Depends: libc6 (>= 2.17), libgmp10 (>= 2:6.3.0+dfsg), libnettle8t64
+Breaks: libhogweed6 (<< 3.10.1-1)
+Description: low level cryptographic library (public-key cryptos)
+Description-md5: 2a20554eaadbd355079396956d5d3edb
+Multi-Arch: same
+Homepage: https://www.lysator.liu.se/~nisse/nettle/
+Section: libs
+Priority: optional
+Filename: pool/main/n/nettle/libhogweed6t64_3.10.1-1_arm64.deb
+Size: 331628
+MD5sum: bf229cbc4829f321e0ac56928b21375c
+SHA256: cb92d5a51c4fd6c7b7cbb62aaa60c7af830d0bea5b410fb1f47ee685e26944d1
+
+Package: liblz4-1
+Source: lz4
+Version: 1.10.0-4
+Installed-Size: 217
+Maintainer: Nobuhiro Iwamatsu <iwamatsu@debian.org>
+Architecture: arm64
+Replaces: liblz4-1a
+Depends: libc6 (>= 2.17), libxxhash0 (>= 0.6.5)
+Breaks: liblz4-1a
+Description: Fast LZ compression algorithm library - runtime
+Description-md5: c21cacb9494ced3b87993140a583422c
+Multi-Arch: same
+Homepage: https://github.com/lz4/lz4
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/l/lz4/liblz4-1_1.10.0-4_arm64.deb
+Size: 59988
+MD5sum: 1dfdb4f42dba7cf8cbac006f382e51bb
+SHA256: f86fa7f8112d56b74f99c4a8baade57a9962d187d7c8e319428e171b2a34d223
+
+Package: liblzma5
+Source: xz-utils
+Version: 5.8.1-1+deb13u2
+Installed-Size: 435
+Maintainer: Sebastian Andrzej Siewior <sebastian@breakpoint.cc>
+Architecture: arm64
+Depends: libc6 (>= 2.34)
+Breaks: liblzma2 (<< 5.1.1alpha+20110809-3~)
+Description: XZ-format compression library
+Description-md5: 0ceca09eb4ab99863be3578fa55e7d2b
+Multi-Arch: same
+Homepage: https://tukaani.org/xz/
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/x/xz-utils/liblzma5_5.8.1-1+deb13u2_arm64.deb
+Size: 302984
+MD5sum: 64909f0585f97744e6953307875ccda6
+SHA256: 88f3aa499dc30edf01b9209ab40f11e37edfbecef971f84f4721de1874ed4827
+
+Package: libnettle8t64
+Source: nettle
+Version: 3.10.1-1
+Installed-Size: 543
+Maintainer: Magnus Holmgren <holmgren@debian.org>
+Architecture: arm64
+Replaces: libnettle8
+Provides: libnettle8 (= 3.10.1-1)
+Depends: libc6 (>= 2.17)
+Breaks: libnettle8 (<< 3.10.1-1)
+Description: low level cryptographic library (symmetric and one-way cryptos)
+Description-md5: 9dcb77a61a93b06eb5b005f9c8c509a4
+Multi-Arch: same
+Homepage: https://www.lysator.liu.se/~nisse/nettle/
+Section: libs
+Priority: optional
+Filename: pool/main/n/nettle/libnettle8t64_3.10.1-1_arm64.deb
+Size: 310548
+MD5sum: d1ebde38ee25612bc7532380019fe7d1
+SHA256: 16107ce5a7b522da021fa8aba42d42af9c5e90ddabfcda3710aff6ea95808ee0
+
+Package: libpcre2-8-0
+Source: pcre2
+Version: 10.46-1~deb13u3
+Installed-Size: 722
+Maintainer: Matthew Vernon <matthew@debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.34)
+Description: New Perl Compatible Regular Expression Library- 8 bit runtime files
+Description-md5: c7a3d45ed09bfb032aada6998b70c4e1
+Multi-Arch: same
+Homepage: https://github.com/PCRE2Project/pcre2
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_arm64.deb
+Size: 262648
+MD5sum: 70f50aa5f80d2e24c1648055e40bb1c4
+SHA256: 1a02b7129990690ea095fd35d7ace6853742923d158019e1fb4ef27efd2c51a7
+
+Package: libseccomp2
+Source: libseccomp
+Version: 2.6.0-2
+Installed-Size: 217
+Maintainer: Kees Cook <kees@debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.17)
+Description: high level interface to Linux seccomp filter
+Description-md5: 7ee97a8161e83bfebc75870eb92bde51
+Multi-Arch: same
+Homepage: https://github.com/seccomp/libseccomp
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/libs/libseccomp/libseccomp2_2.6.0-2_arm64.deb
+Size: 51012
+MD5sum: 9a6ec6b41e1d9ff664b1f6800c09e4d1
+SHA256: 013d0af0444177960d5899f4673e35d492f31edfc40cb8d5a82bb56147ab2e35
+
+Package: libselinux1
+Source: libselinux
+Version: 3.8.1-1
+Installed-Size: 289
+Maintainer: Debian SELinux maintainers <selinux-devel@lists.alioth.debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.38), libpcre2-8-0 (>= 10.22)
+Description: SELinux runtime shared libraries
+Description-md5: 90f6e1cb06c527bc3fc11ec6f969c59c
+Multi-Arch: same
+Homepage: https://github.com/SELinuxProject
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb
+Size: 79352
+MD5sum: 1d49e99295c51fafc01829ddb97b433b
+SHA256: fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f
+
+Package: libssl3t64
+Source: openssl
+Version: 3.5.10-1~deb13u1
+Installed-Size: 8028
+Maintainer: Debian OpenSSL Team <pkg-openssl-devel@alioth-lists.debian.net>
+Architecture: arm64
+Replaces: libssl3
+Provides: libssl3 (= 3.5.10-1~deb13u1)
+Depends: libc6 (>= 2.38), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4), openssl-provider-legacy
+Breaks: freeradius (<< 3.2.7+dfsg-1+deb13u1), libssl3 (<< 3.5.10-1~deb13u1), openssh-client (<< 1:9.4p1), openssh-server (<< 1:9.4p1), python3-m2crypto (<< 0.38.0-4)
+Description: Secure Sockets Layer toolkit - shared libraries
+Description-md5: 88547c6206c7fbc4fcc7d09ce100d210
+Homepage: https://openssl-library.org
+Multi-Arch: same
+Section: libs
+Priority: optional
+Filename: pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb
+Size: 2781672
+SHA256: 4b4eaf64e5c5eccbbd561f30620f4e37e66b32de0cde5f90c7c44f5c2a42fc56
+
+Package: libstdc++6
+Source: gcc-14
+Version: 14.2.0-19
+Installed-Size: 3022
+Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Architecture: arm64
+Replaces: libstdc++6-14-dbg (<< 4.9.0-3)
+Depends: gcc-14-base (= 14.2.0-19), libc6 (>= 2.38), libgcc-s1 (>= 4.5)
+Conflicts: scim (<< 1.4.2-1)
+Breaks: gcc-4.3 (<< 4.3.6-1), gcc-4.4 (<< 4.4.6-4), gcc-4.5 (<< 4.5.3-2)
+Description: GNU Standard C++ Library v3
+Description-md5: 724ab84919e0e220afb960e36463914d
+Multi-Arch: same
+Homepage: http://gcc.gnu.org/
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb
+Size: 637536
+MD5sum: 55f8a034aaedba9fa762c4890a65de5c
+SHA256: 6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee
+
+Package: libsystemd0
+Source: systemd
+Version: 257.13-1~deb13u1
+Installed-Size: 1276
+Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.39), libcap2 (>= 1:2.10)
+Recommends: libzstd1
+Suggests: libgcrypt20, liblz4-1, liblzma5
+Description: systemd utility library
+Description-md5: 9afc42993cf4bce87281097b6b9586c9
+Multi-Arch: same
+Homepage: https://systemd.io
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_arm64.deb
+Size: 422500
+MD5sum: f9b47dfbbe5af4fa7250661b0befb5ac
+SHA256: d2f63c408549c29eaefb6f4c948393edce99f45ee8e43c991391bef63fb7d54b
+
+Package: libudev1
+Source: systemd
+Version: 257.13-1~deb13u1
+Installed-Size: 405
+Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.38), libcap2 (>= 1:2.10)
+Suggests: libidn2-0
+Description: libudev shared library
+Description-md5: ee41de00cbb160aaa4ae2b193df34f91
+Multi-Arch: same
+Homepage: https://systemd.io
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/s/systemd/libudev1_257.13-1~deb13u1_arm64.deb
+Size: 144536
+MD5sum: 44fbdd0dbaf630ce7ca8ab508f5ba1e7
+SHA256: 459b1c9c17cc3c586e90d13d2a991715d498c6eed6c046cabf321021167bc380
+
+Package: libxxhash0
+Source: xxhash
+Version: 0.8.3-2
+Installed-Size: 88
+Maintainer: Josue Ortega <josue@debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.17)
+Description: shared library for xxhash
+Description-md5: 6bd5146e7d8c018b3155cacf897b1233
+Multi-Arch: same
+Homepage: https://cyan4973.github.io/xxHash
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/x/xxhash/libxxhash0_0.8.3-2_arm64.deb
+Size: 22276
+MD5sum: 5dc2a4bc2ece3aab055ac8e75a93d97c
+SHA256: 66665776740ced6c5ddcb48a89a92b056d0dcb13851e1ff573d2b99b766e5c6c
+
+Package: libzstd1
+Source: libzstd
+Version: 1.5.7+dfsg-1+deb13u1
+Installed-Size: 748
+Maintainer: RPM packaging team <team+pkg-rpm@tracker.debian.org>
+Architecture: arm64
+Depends: libc6 (>= 2.34)
+Description: fast lossless compression algorithm
+Description-md5: 5529781042229a3d4fc1e69daa94d736
+Homepage: https://github.com/facebook/zstd
+Multi-Arch: same
+Section: libs
+Priority: optional
+Filename: pool/updates/main/libz/libzstd/libzstd1_1.5.7+dfsg-1+deb13u1_arm64.deb
+Size: 266336
+SHA256: ab5ad90f986b315bfa12be50f438aa3453e32da3b29540844d2d847800d2ce08
+
+Package: openssl-provider-legacy
+Source: openssl
+Version: 3.5.10-1~deb13u1
+Installed-Size: 425
+Maintainer: Debian OpenSSL Team <pkg-openssl-devel@alioth-lists.debian.net>
+Architecture: arm64
+Replaces: libssl3 (<< 3.3.1-5), libssl3t64 (<< 3.3.1-5)
+Depends: libc6 (>= 2.17), libssl3t64 (>= 3.0.3)
+Breaks: libssl3 (<< 3.3.1-5), libssl3t64 (<< 3.3.1-5)
+Description: Secure Sockets Layer toolkit - cryptographic utility
+Description-md5: 6ae6f8ddd6448e07b5d86dc9b813dddd
+Homepage: https://openssl-library.org
+Multi-Arch: foreign
+Section: utils
+Priority: optional
+Filename: pool/updates/main/o/openssl/openssl-provider-legacy_3.5.10-1~deb13u1_arm64.deb
+Size: 323256
+SHA256: 2ed2256deb20080a662c1e503c2b6000f21b11d9930c59dc93ce9b379fc76e2f
+
+Package: sqv
+Source: rust-sequoia-sqv (1.3.0-3)
+Version: 1.3.0-3+b2
+Installed-Size: 1631
+Maintainer: Debian Rust Maintainers <pkg-rust-maintainers@alioth-lists.debian.net>
+Architecture: arm64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 4.2), libgmp10 (>= 2:6.3.0+dfsg), libhogweed6t64, libnettle8t64 (>= 3.9~)
+Description: OpenPGP signature verification program from Sequoia
+Description-md5: 5beed3801dc38c218323d79a5050eb24
+Multi-Arch: foreign
+Homepage: https://sequoia-pgp.org/
+Built-Using: rust-buffered-reader (= 1.3.1-2), rust-nettle (= 7.3.0-1), rust-nettle-sys (= 2.3.1-1), rust-sequoia-openpgp (= 2.0.0-2+deb13u1), rust-sequoia-policy-config (= 0.8.0-1), rustc (= 1.85.0+dfsg3-1)
+Static-Built-Using: rust-aho-corasick (= 1.1.3-1), rust-anstream (= 0.6.15-1), rust-anstyle (= 1.0.8-1), rust-anstyle-parse (= 0.2.1-1), rust-anstyle-query (= 1.0.0-1), rust-anyhow (= 1.0.95-1), rust-argon2 (= 0.5.3-1), rust-base64 (= 0.22.1-1), rust-base64ct (= 1.6.0-1), rust-bitflags (= 2.8.0-1), rust-blake2 (= 0.10.6-3), rust-block-buffer (= 0.10.4-1), rust-buffered-reader (= 1.3.1-2), rust-cfg-if (= 1.0.0-1), rust-chrono (= 0.4.39-2), rust-clap (= 4.5.23-1), rust-clap-builder (= 4.5.23-1), rust-clap-lex (= 0.7.4-1), rust-colorchoice (= 1.0.0-1), rust-crypto-common (= 0.1.6-1), rust-digest (= 0.10.7-2), rust-dyn-clone (= 1.0.16-1), rust-generic-array (= 0.14.7-1), rust-getrandom (= 0.2.15-1), rust-iana-time-zone (= 0.1.63-1), rust-idna (= 1.0.3-2), rust-idna-adapter (= 1.1.0-1), rust-idna-mapping (= 1.0.0-1), rust-lalrpop-util (= 0.20.0-1), rust-lazy-static (= 1.5.0-1), rust-libc (= 0.2.169-1), rust-linux-raw-sys (= 0.4.14-1), rust-memchr (= 2.7.4-1), rust-memsec (= 0.7.0-1), rust-nettle (= 7.3.0-1), rust-nettle-sys (= 2.3.1-1), rust-num-traits (= 0.2.19-2), rust-password-hash (= 0.5.0-1), rust-rand-core (= 0.6.4-2), rust-regex (= 1.11.1-2), rust-regex-automata (= 0.4.9-2), rust-regex-syntax (= 0.8.5-1), rust-rustix (= 0.38.37-4), rust-sequoia-openpgp (= 2.0.0-2+deb13u1), rust-sequoia-policy-config (= 0.8.0-1), rust-serde (= 1.0.217-1), rust-sha1collisiondetection (= 0.3.2-1), rust-smallvec (= 1.13.2-1), rust-strsim-0.10 (= 0.10.0-4), rust-subtle (= 2.6.1-1), rust-terminal-size (= 0.4.1-2), rust-thiserror (= 2.0.11-1), rust-thiserror-1 (= 1.0.69-1), rust-tinyvec (= 1.6.0-2), rust-tinyvec-macros (= 0.1.0-1), rust-toml-0.5 (= 0.5.11-4), rust-typenum (= 1.17.0-3), rust-unicode-bidi (= 0.3.17-1), rust-unicode-joining-type (= 1.0.0-1), rust-unicode-normalization (= 0.1.24-1), rust-utf8-iter (= 1.0.4-1), rust-utf8parse (= 0.2.1-1), rust-xxhash-rust (= 0.8.15-1), rustc (= 1.85.0+dfsg3-1)
+Section: utils
+Priority: optional
+Filename: pool/main/r/rust-sequoia-sqv/sqv_1.3.0-3+b2_arm64.deb
+Size: 611508
+MD5sum: 69851acef157c0797af3f82f68b0a639
+SHA256: feb611506f420594bf767b1a8748429802ff4f324536ab1154bcc61478b9a8b6
+
+Package: zlib1g
+Source: zlib
+Version: 1:1.3.dfsg+really1.3.1-1+deb13u1
+Installed-Size: 180
+Maintainer: Mark Brown <broonie@debian.org>
+Architecture: arm64
+Provides: libz1
+Depends: libc6 (>= 2.17)
+Conflicts: zlib1 (<= 1:1.0.4-7)
+Breaks: libxml2 (<< 2.7.6.dfsg-2), texlive-binaries (<< 2023.20230311.66589-8)
+Description: compression library - runtime
+Description-md5: 567f396aeeb2b2b63295099aed237057
+Multi-Arch: same
+Homepage: http://zlib.net/
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_arm64.deb
+Size: 85028
+MD5sum: 8eb6ee61a3f0f26e91b3f38e460106c3
+SHA256: 0e41b3d7ad8ad7fcd36dd4d61ca91a70018478fc4af652e044f4be770784ddff
+
