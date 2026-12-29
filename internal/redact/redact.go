@@ -267,10 +267,10 @@ var builtin = []rule{
 // after everything else, in Clean after the second redaction. Run earlier it
 // would take the start of a later secret for user info ("password:s3cr@t"), or
 // remove the context that the second redaction needs to hide more, and show
-// what is hidden without it. A word that something was hidden in by then ("x:[REDACTED]",
-// "a:token=[REDACTED]@h") is stepped over, and hidden with the list. A list ends
-// before an entry that has two gaps (runs of spaces or tabs) in front of its
-// user:password ("u:p@h1, h2, v:q@h3"), and at a "/", "?" or "#".
+// what is hidden without it. A word with an "@" ("x@y") or a hidden value ("x:[REDACTED]")
+// does not end a list and is hidden with it. A list ends before an entry with two gaps (runs of
+// spaces or tabs) in front of its user:password and no such word between them
+// ("u:p@h1, h2, v:q@h3"), and at a "/", "?", "#", NUL byte or line break.
 var listRule = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*(?:@|\[REDACTED\]))*[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@`)
 
 // hideList applies listRule.

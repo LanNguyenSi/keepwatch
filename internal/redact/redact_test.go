@@ -119,6 +119,9 @@ var positives = []struct {
 	{"url list, then a cookie header", "tcp://h a:p@x Cookie:sid=one@two; other=three", "three", "tcp://[REDACTED]@x Cookie:[REDACTED]"},
 	{"url list, then a flag with a value", "tcp://h a:p@x --password=x:y@tail", "tail", "tcp://[REDACTED]@x --password=[REDACTED]"},
 	{"url list, a password that holds a name and value", "tcp://h1, a:s3cret1@h2, b:token=s3cret2@h3, c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, several spaces", "tcp://h1,  a:s3cret1@h2,  b:s3cret2@h3,  c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, upper case scheme", "TCP://h1, a:s3cret1@h2, b:s3cret2@h3", "s3cret", "TCP://[REDACTED]@h3"},
+	{"url list, a token between two entries", "tcp://h, token@h2, b:s3cret@h3", "s3cret", "tcp://[REDACTED]@h3"},
 	{"url list, a name and value between two entries", "tcp://h a:s3cret1@h1 DB_PASS=s3cret2 b:s3cret3@h2", "s3cret", "tcp://[REDACTED]@h2"},
 	{"url list, a user that ends in a secret word", "tcp://h1, a:s3cret1@h2, x-access-token:s3cret2@h3, b:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
 	{"url after a word that looks like a mailto link", "https://example.com mailto:admin@example.com", "mailto:admin", "https://[REDACTED]@example.com"},
@@ -208,6 +211,7 @@ var positives = []struct {
 // negatives: text that has the look of a secret but is none, plus the shapes
 // our own probes print. It must pass unchanged.
 var negatives = []string{
+	"https://h1/x, a:p@h2, b:q@h3",
 	"passwordauthentication yes",
 	"openssl 3.0.2-0ubuntu1.18",
 	"libssl3 3.0.2-0ubuntu1.18 amd64",
@@ -1169,6 +1173,30 @@ func TestShapesLeftOutOnPurpose(t *testing.T) {
 				t.Errorf("Redact(%q) = %q, want it unchanged (left out on purpose)", in, got)
 			}
 		})
+	}
+}
+
+// TestAddressListEnds puts each character that ends an address list into each
+// part of the list. The user:password behind it is a known limit; the rows hold
+// the reach of the rule, so that a change of it is a decision.
+func TestAddressListEnds(t *testing.T) {
+	r := Default()
+	inputs := []string{"tcp://h i c:d@e"} // two gaps and no word with an "@"
+	for _, end := range []string{"\x00", "/", "?", "#", "\n"} {
+		for _, list := range []string{
+			"tcp://h%si x@y c:d@e",
+			"tcp://h a%sx@y c:d@e",
+			"tcp://h x@y%sz c:d@e",
+			"tcp://h x@y c%sc:d@e",
+			"tcp://h x@y c:d%sd@e",
+		} {
+			inputs = append(inputs, strings.Replace(list, "%s", end, 1))
+		}
+	}
+	for _, in := range inputs {
+		if got := r.Redact(in); !strings.Contains(got, "d@e") {
+			t.Errorf("Redact(%q) = %q, want the list to end before its last entry", in, got)
+		}
 	}
 }
 

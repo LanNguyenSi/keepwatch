@@ -819,7 +819,8 @@ one block when it is matched:
   finds every further `user:password` behind the first one in a list of
   addresses, up to an entry with two such gaps before its user and password, or
   up to an address or password that holds a `/`, `?` or `#` (a token alone
-  behind such text is not covered);
+  behind such text is not covered); a word with an `@` or a redacted value does
+  not end the list and is replaced with it, also a plain `name@host`;
 - AWS access key ids, GitHub tokens (`ghp_`, `github_pat_`, ...), GitLab tokens
   (`glpat-`), API keys of the `sk-` family (`sk-...`, `sk-ant-...`), ntfy tokens
   (`tk_`), Slack tokens, Google API keys, Stripe keys and JSON web tokens.
