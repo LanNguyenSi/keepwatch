@@ -105,6 +105,29 @@ var positives = []struct {
 	{"url scheme after an underscore", "_ssh://bob:s3cret@host.example", "s3cret", "_ssh://[REDACTED]@host.example"},
 
 	{"url second credential behind the first", "tcp://u:p@h1.example, bob:s3cret@h2.example", "s3cret", "tcp://[REDACTED]@h2.example"},
+	// A list of addresses is hidden as a whole in one pass, the host names
+	// between the passwords included.
+	{"url list, then a flag behind NUL bytes", "tcp://h\x00--password\x00one two:three@four", "four", "--password\x00[REDACTED]"},
+	{"url list, comma and space", "tcp://h1, a:s3cret1@h2, b:s3cret2@h3, c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, space", "tcp://h1 a:s3cret1@h2 b:s3cret2@h3 c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, tab", "tcp://h1\ta:s3cret1@h2\tb:s3cret2@h3\tc:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, a password in the first of four", "tcp://a:s3cret0@h1, b:s3cret1@h2, c:s3cret2@h3, d:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	// A secret value behind a listed address is left to the rule of its name,
+	// also where the value holds what looks like user info.
+	{"url list, then a name and value", "tcp://h a:p@x password:s3cret@tail", "tail", "tcp://[REDACTED]@x password:[REDACTED]"},
+	{"url list, then a quoted value", "tcp://h a:p@x password:'one@two three four'", "three", "tcp://[REDACTED]@x password:[REDACTED]"},
+	{"url list, then a cookie header", "tcp://h a:p@x Cookie:sid=one@two; other=three", "three", "tcp://[REDACTED]@x Cookie:[REDACTED]"},
+	{"url list, then a flag with a value", "tcp://h a:p@x --password=x:y@tail", "tail", "tcp://[REDACTED]@x --password=[REDACTED]"},
+	{"url list, a password that holds a name and value", "tcp://h1, a:s3cret1@h2, b:token=s3cret2@h3, c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, several spaces", "tcp://h1,  a:s3cret1@h2,  b:s3cret2@h3,  c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, upper case scheme", "TCP://h1, a:s3cret1@h2, b:s3cret2@h3", "s3cret", "TCP://[REDACTED]@h3"},
+	{"url, a digit in the scheme", "socks5://a:s3cret@h", "s3cret", "socks5://[REDACTED]@h"},
+	{"url list, punctuation and digits in every part", `socks5://h.1="é:[,80" ,.é"[=1x@h.1="é:[,80" u@1.é="[a],b:s3cret.é="[,=@1@h`, "s3cret", "socks5://[REDACTED]@h"},
+	{"url list, an empty user name", "tcp://h, a:p@h1, :s3cret@h2", "s3cret", "tcp://[REDACTED]@h2"},
+	{"url list, a value hidden on its own", "tcp://h, " + fakeGitHub + " c:s3cret@h", "s3cret", "tcp://[REDACTED]@h"},
+	{"url list, a token between two entries", "tcp://h, token@h2, b:s3cret@h3", "s3cret", "tcp://[REDACTED]@h3"},
+	{"url list, a name and value between two entries", "tcp://h a:s3cret1@h1 DB_PASS=s3cret2 b:s3cret3@h2", "s3cret", "tcp://[REDACTED]@h2"},
+	{"url list, a user that ends in a secret word", "tcp://h1, a:s3cret1@h2, x-access-token:s3cret2@h3, b:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
 	{"url after a word that looks like a mailto link", "https://example.com mailto:admin@example.com", "mailto:admin", "https://[REDACTED]@example.com"},
 	{"authorization after a color sequence", "\x1b[31mAuthorization: Bearer abcdef0123456789abcdef", "abcdef0123456789", "\x1b[31mAuthorization: [REDACTED]"},
 	{"cookie after a color sequence", "\x1b[0mCookie: sid=abcdef", "abcdef", "\x1b[0mCookie: [REDACTED]"},
@@ -192,6 +215,7 @@ var positives = []struct {
 // negatives: text that has the look of a secret but is none, plus the shapes
 // our own probes print. It must pass unchanged.
 var negatives = []string{
+	"https://h1/x, a:p@h2, b:q@h3",
 	"passwordauthentication yes",
 	"openssl 3.0.2-0ubuntu1.18",
 	"libssl3 3.0.2-0ubuntu1.18 amd64",
@@ -660,6 +684,16 @@ func TestCleanOrder(t *testing.T) {
 	got = r.Clean("evil\x1b[2J\x1b]0;title\x07 done")
 	if strings.ContainsAny(got, "\x1b\x07") || !strings.Contains(got, `\x1b[2J`) || !strings.Contains(got, `\x07`) {
 		t.Errorf("Clean = %q", got)
+	}
+	// Further list entries are hidden after the second redaction: hidden
+	// before it, they would take the header name it needs to find "s3cret".
+	if got := r.Clean(`tcp://Authorization: ""pass:b x:@s3cret`); got != `tcp://Authorization: [REDACTED]` {
+		t.Errorf("Clean = %q", got)
+	}
+	// The cut comes last: cut first, a list would lose the "@" behind the last
+	// password that is left, and its start would be shown.
+	if got := r.Clean(strings.Repeat("x", 1970) + " tcp://h1, a:p1@h2, b:p2@h3, c:s3cret@h4"); !strings.HasSuffix(got, "x tcp://[REDACTED]@h4") {
+		t.Errorf("Clean ends in %q", got[1960:])
 	}
 }
 
@@ -1133,15 +1167,48 @@ func TestShapesLeftOutOnPurpose(t *testing.T) {
 		"flag value with a dash behind a space": "--password -x",
 		"token value with a dash behind a NUL":  "--token\x00-x",
 		// two separators in a row, a newline, a NUL
-		"user info after two hops":   "tcp://a b c:pw@host.example",
-		"user info after a newline":  "tcp://a\nbob:s3cret@host.example",
-		"user info after a NUL byte": "tcp://a\x00bob:s3cret@host.example",
+		"user info after two hops":               "tcp://a b c:pw@host.example",
+		"user info after a newline":              "tcp://a\nbob:s3cret@host.example",
+		"user info after a NUL byte":             "tcp://a\x00bob:s3cret@host.example",
+		"user info after a NUL byte and a space": "tcp://a\x00x bob:s3cret@host.example",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := r.Redact(in); got != in {
 				t.Errorf("Redact(%q) = %q, want it unchanged (left out on purpose)", in, got)
 			}
 		})
+	}
+}
+
+// TestAddressListEnds puts each character that ends an address list into each
+// part of the list. The user:password behind it is a known limit; the rows hold
+// the reach of the rule in Redact, so that a change of it is a decision. Clean
+// escapes a NUL byte and a line break before the list rule runs, so a list runs
+// on across them there.
+func TestAddressListEnds(t *testing.T) {
+	r := Default()
+	inputs := []string{"tcp://h i c:d@e"} // two gaps and no word with an "@"
+	for _, end := range []string{"\x00", "/", "?", "#", "\n"} {
+		for _, list := range []string{
+			"tcp://h%si x@y c:d@e",
+			"tcp://h a%sx@y c:d@e",
+			"tcp://h x@y%sz c:d@e",
+			"tcp://h x@y c%sc:d@e",
+			"tcp://h x@y c:d%sd@e",
+		} {
+			inputs = append(inputs, strings.Replace(list, "%s", end, 1))
+		}
+	}
+	for _, in := range inputs {
+		if got := r.Redact(in); !strings.Contains(got, "d@e") {
+			t.Errorf("Redact(%q) = %q, want the list to end before its last entry", in, got)
+		}
+	}
+	for _, end := range []string{"\x00", "\n"} {
+		in := "tcp://h x@y" + end + "z c:d@e"
+		if got := r.Clean(in); got != "tcp://[REDACTED]@e" {
+			t.Errorf("Clean(%q) = %q, want the list to run on across the escaped character", in, got)
+		}
 	}
 }
 
@@ -1179,6 +1246,7 @@ func TestBuiltinPatternsOnAdversarialText(t *testing.T) {
 		"urls":                {strings.Repeat("a://@", 5000), false},
 		"user info, no @":     {"https://" + strings.Repeat("a:", 20000), false},
 		"scheme hops":         {strings.Repeat("a:// b ", 5000) + "x", false},
+		"address list":        {"tcp://h, " + strings.Repeat("a:hunter2@h, ", 5000), true},
 		"scheme, hop, colon":  {strings.Repeat("a://b, c:", 5000), false},
 		"control sequences":   {strings.Repeat("\x1b[", 20000) + fakeAWS, false},
 		"long PEM headers":    {strings.Repeat("-----begin ", 5000), false},

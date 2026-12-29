@@ -3,7 +3,7 @@ type: limit
 title: What the guarantees do not cover
 description: The known limits of the trust, redaction and coordination machinery, collected with the code or reference line that states each, so a reviewer can tell a gap from a promise.
 tags: [limits, trust, redaction, concurrency]
-timestamp: 2026-12-28T17:55:52Z
+timestamp: 2026-12-29T09:33:35Z
 sources:
   - internal/cli/report.go
   - internal/lockfile/lockfile.go
@@ -154,12 +154,24 @@ adjacent ones stop short.
     prefix stands in front of the quote (`[b'--password', b'secret']`); a
     doubled quote in a single-quoted YAML value (`'it''s secret'`) ends the
     value, and what follows it is shown;
-  - a URL whose user info holds white space: one `Clean` can leave the
-    `user:password` of a further address in the same text, which a second one
-    hides (`internal/redact/redact.go:231#"so that a second"`);
+  - in a list of URL addresses, an entry with two gaps (runs of spaces or tabs)
+    before its user and password stays uncovered, also behind the entries that
+    are hidden (`tcp://u:p@h1, h2, bob:pw@h3` keeps `bob:pw`), and a list also
+    ends at an address or password that holds a `/`, `?` or `#`; a word with an
+    `@` or a redacted value between the gaps does not end the list and is hidden
+    with it, also ordinary text such as a mail address. `Clean` writes a line
+    break, a NUL byte and a tab as text (`\n`, `\x00`, `\t`) first, so they are
+    part of a word there: a list runs on across them and can hide ordinary text
+    of the lines behind it, and a tab between two spaces counts as a word, so
+    the entry behind it has two gaps and stays visible; the further
+    entries are taken after all other redaction
+    (`internal/redact/redact.go:265#"listRule takes the further user:password entries"`);
+  - a URL that holds a value with white space which another rule replaces (an
+    `Authorization` or `Cookie` header, say): a second `Clean` can take what is
+    left as user info and hide more;
   - a name or a flag that is taken as a value asks for the value behind it
     (the values of the rules are matched together and followed on, see
-    `internal/redact/redact.go:267#"var valueRules"`); where only a NUL byte
+    `internal/redact/redact.go:284#"var valueRules"`); where only a NUL byte
     stands between the two (`pwd: password=` NUL `secret`), the second name is
     replaced and the value behind it is shown;
   - `redact.patterns` see the text after the built-in rules, so a longer
