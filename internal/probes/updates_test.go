@@ -706,6 +706,13 @@ func showArgv(names ...string) []string {
 	return append(append([]string{}, showHeadArgv...), names...)
 }
 
+// dpkgArgv is what the probe asks dpkg for the sources of the installed
+// packages.
+var dpkgArgv = []string{"dpkg-query", "-W", "-f=${source:Package}\t${source:Version}\t${db:Status-Status}\n"}
+
+// noClash is a dpkg-query answer that holds no source of a new package.
+const noClash = "x-unrelated\t1\tinstalled\n"
+
 // inSimulation returns every package of the Inst lines, sorted: the names the
 // probe asks apt-cache show about.
 func inSimulation(sim string) []string {
@@ -732,6 +739,12 @@ func TestSecurityUpdatesNewDependenciesCaptured(t *testing.T) {
 		{"normal", result.Pass, nil, "7 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwalt, kwdeep, kwfdep:armhf, kwlib, kwpre, ..."},
 		{"security", result.Fail, every, ""},
 		{"mixed", result.Fail, []string{"kwprov", "kwsec"}, "6 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwalt, kwdeep, kwfdep:armhf, kwlib, kwpre, ..."},
+		// a security fix under a new package name, next to the installed
+		// unfixed package (renamed) and replacing it (replaced, with a Remv line)
+		{"renamed", result.Fail, []string{"kwnew1"}, ""},
+		{"replaced", result.Fail, []string{"kwnew1"}, ""},
+		// the same simulation with the source installed in the new version
+		{"samesrc", result.Pass, nil, "1 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwnew1;"},
 	}
 	for _, v := range []string{"ubuntu2204", "ubuntu2404", "debian12", "debian13"} {
 		for _, c := range cases {
@@ -740,7 +753,11 @@ func TestSecurityUpdatesNewDependenciesCaptured(t *testing.T) {
 				sim := fixtureFile(t, name+".stdout")
 				r := newRunner().Add(aptArgv, name).
 					Add(policyArgv(instNames(sim)...), name+"_policy").
-					Add(showArgv(inSimulation(sim)...), name+"_show")
+					Add(showArgv(inSimulation(sim)...), name+"_show").
+					Add(dpkgArgv, name+"_dpkg")
+				if got := strings.Contains(sim, "\nRemv "); got != (c.scenario == "replaced") {
+					t.Fatalf("Remv line: %v", got)
+				}
 				o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
 				wantStatus(t, o, c.status)
 				if !eq(subjects(o), c.subjects) {
@@ -752,7 +769,7 @@ func TestSecurityUpdatesNewDependenciesCaptured(t *testing.T) {
 					t.Fatalf("summary %q", o.Summary)
 				}
 				calls := r.Calls()
-				if len(calls) != 3 || strings.Join(calls[2].Argv[:len(showHeadArgv)], " ") != "apt-cache -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::Always-Include-Phased-Updates=true show --no-all-versions --" {
+				if len(calls) != 4 || strings.Join(calls[2].Argv[:len(showHeadArgv)], " ") != "apt-cache -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::Always-Include-Phased-Updates=true show --no-all-versions --" || !eq(calls[3].Argv, []string{"dpkg-query", "-W", "-f=${source:Package}\t${source:Version}\t${db:Status-Status}\n"}) {
 					t.Fatalf("calls %+v", calls)
 				}
 			})
@@ -794,7 +811,8 @@ func TestSecurityUpdatesDependenciesOfTheRealArchive(t *testing.T) {
 			sim := aptOut(1, records-1, inst.String())
 			r := newRunner().AddResult(aptArgv, inline(sim, 0)).
 				AddResult(policyArgv("apt"), inline(policyText("apt", apt+"@x-updates", "*0@dpkg"), 0)).
-				Add(showArgv(inSimulation(sim)...), v+"/aptdeps_closure_show")
+				Add(showArgv(inSimulation(sim)...), v+"/aptdeps_closure_show").
+				AddResult(dpkgArgv, inline(noClash, 0))
 			o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
 			wantStatus(t, o, result.Pass)
 			wantSummary(t, o, fmt.Sprintf("%d new package(s) from a security pocket not counted", records-1))
@@ -882,7 +900,13 @@ func depRunner(sim, policy string, upgraded []string) *fake.FakeRunner {
 	if len(upgraded) > 0 {
 		r.AddResult(policyArgv(upgraded...), inline(policy, 0))
 	}
-	return r
+	// the installed packages, each of a source of its own name
+	installed := noClash
+	for _, name := range upgraded {
+		base, _, _ := strings.Cut(name, ":")
+		installed += base + "\t1\tinstalled\n"
+	}
+	return r.AddResult(dpkgArgv, inline(installed, 0))
 }
 
 // Which new packages from a security pocket are counted. Each row is its own
@@ -931,7 +955,7 @@ func TestSecurityUpdatesNewDependencies(t *testing.T) {
 	for _, name := range []string{
 		"linux-image-6.8.0-1-generic", "linux-image-6.1.0-18-amd64", "linux-modules-extra-6.8.0-1-generic",
 		"linux-modules-6.8.0-1-generic", "linux-headers-6.8.0-1", "linux-aws-headers-6.8.0-1", "linux-restricted-modules-generic",
-		"linux-headers-6.8.0-1:armhf", "linux-libc-dev",
+		"linux-headers-6.8.0-1:armhf", "linux-libc-dev", "linux-hwe-6.8-headers-6.8.0-45", "linux-aws-headers",
 	} {
 		from := "a normal|:Depends: " + strings.TrimSuffix(name, ":armhf")
 		if strings.HasSuffix(name, ":armhf") {
@@ -949,6 +973,12 @@ func TestSecurityUpdatesNewDependencies(t *testing.T) {
 		want []string
 	}{
 		{"what a kernel package needs is counted", []string{"a normal|:Depends: linux-image-1, n", "linux-image-1 new|:Depends: n", "n new"}, []string{"linux-image-1", "n"}},
+		{"a foreign libc-dev beside another new package", []string{"a:armhf normal|:Depends: linux-libc-dev, n", "linux-libc-dev:armhf new", "n:armhf new"}, []string{"linux-libc-dev:armhf"}},
+		{"what a foreign libc-dev needs is counted", []string{"a:armhf normal|:Depends: linux-libc-dev, n", "linux-libc-dev:armhf new|:Depends: n", "n:armhf new"}, []string{"linux-libc-dev:armhf", "n:armhf"}},
+		{"two providers of one virtual name", []string{"a normal|:Depends: n, o", "n new|:Provides: v", "o new|:Provides: v", "s security|:Depends: v"}, []string{"n", "o", "s"}},
+		{"a package and a provider of its name", []string{"a normal|:Depends: v, z", "v new", "z new|:Provides: v", "s security|:Depends: v"}, []string{"s", "v", "z"}},
+		{"a new package of -updates with both pullers", []string{"a normal|:Depends: m", "m new-updates|:Depends: n", "n new", "s security|:Depends: m"}, []string{"n", "s"}},
+		{"a foreign puller of a native package", []string{"a:armhf normal|:Depends: n", "n new"}, []string{"n"}},
 		{"not a kernel package", []string{"a normal|:Depends: linux-firmware, linux-tools-6.8, linux-imagemagick", "linux-firmware new", "linux-imagemagick new", "linux-tools-6.8 new"}, nil},
 	}...)
 
@@ -1025,6 +1055,9 @@ func TestSecurityUpdatesDependencyLookupFails(t *testing.T) {
 		"a field twice":             {Stdout: []byte(change("Version: 2", "Version: 2\nVersion: 2"))},
 		"an unreadable relation":    {Stdout: []byte(change("Version: 2", "Version: 2\nDepends: x [amd64]"))},
 		"an unreadable provides":    {Stdout: []byte(change("Version: 2", "Version: 2\nProvides: ${x}"))},
+		"an empty source":           {Stdout: []byte(change("Version: 2", "Version: 2\nSource:"))},
+		"an unreadable source":      {Stdout: []byte(change("Version: 2", "Version: 2\nSource: s (1) x"))},
+		"an extra record, cut off":  {Stdout: []byte(join(recordA, recordB) + "\nPackage: c")},
 		"html":                      {Stdout: []byte("<html>503</html>")},
 	}
 	wantCounted := func(t *testing.T, o probes.Outcome) {
@@ -1039,7 +1072,82 @@ func TestSecurityUpdatesDependencyLookupFails(t *testing.T) {
 	}
 	for name, err := range map[string]error{"not installed": execx.ErrNotFound, "not allowlisted": execx.ErrNotAllowed, "timeout": execx.ErrTimeout} {
 		t.Run(name, func(t *testing.T) { wantCounted(t, run(depRunner(sim, policy, upgraded).AddError(argv, err))) })
+		t.Run("dpkg-query "+name, func(t *testing.T) {
+			wantCounted(t, run(depRunner(sim, policy, upgraded).AddResult(argv, inline(show, 0)).AddError(dpkgArgv, err)))
+		})
 	}
+	// the sources of the installed packages
+	for name, res := range map[string]execx.Result{
+		"exit status":               {Stdout: []byte(noClash), ExitCode: 2},
+		"truncated":                 {Stdout: []byte(noClash), Truncated: true},
+		"signaled":                  {Stdout: []byte(noClash), Signaled: true, ExitCode: -1},
+		"pipes cut":                 {Stdout: []byte(noClash), IOIncomplete: true},
+		"nothing printed":           {},
+		"no installed package":      {Stdout: []byte("b\t\tnot-installed\nb\t1\tconfig-files\n")},
+		"the last line cut off":     {Stdout: []byte(noClash + "b\t2\tinstalled")},
+		"a field too few":           {Stdout: []byte(noClash + "b\t1\n")},
+		"a field too many":          {Stdout: []byte(noClash + "b\t1\tinstalled\tx\n")},
+		"an unknown status":         {Stdout: []byte(noClash + "b\t1\tsomething\n")},
+		"installed without source":  {Stdout: []byte(noClash + "\t1\tinstalled\n")},
+		"installed without version": {Stdout: []byte(noClash + "b\t\tinstalled\n")},
+	} {
+		t.Run("dpkg-query "+name, func(t *testing.T) {
+			wantCounted(t, run(depRunner(sim, policy, upgraded).AddResult(argv, inline(show, 0)).AddResult(dpkgArgv, res)))
+		})
+	}
+}
+
+// A new package whose source is installed in another version is counted: it
+// may be the fix of that source under a new name. b is needed by a normal
+// update in every row.
+func TestSecurityUpdatesNewDependenciesSource(t *testing.T) {
+	const installed, plain, named = "\tinstalled\n", "b new|:Source: s", "b new|:Source: s (7)"
+	cases := []struct {
+		name, pkg, dpkg string
+		counted         bool
+	}{
+		{"the same source version", plain, "s\t2" + installed, false},
+		{"an older source version installed", plain, "s\t1" + installed, true},
+		{"a newer source version installed", plain, "s\t3" + installed, true},
+		{"one of two installed versions differs", plain, "s\t2" + installed + "s\t1" + installed, true},
+		{"another source", plain, "t\t1" + installed, false},
+		{"the source version of the record, installed", named, "s\t7" + installed, false},
+		{"the source version of the record, not the package version", named, "s\t2" + installed, true},
+		{"no Source field: the package is the source, older", "b new", "b\t1" + installed, true},
+		{"no Source field: the package is the source, same", "b new", "b\t2" + installed, false},
+		{"unpacked", plain, "s\t1\tunpacked\n", true},
+		{"half configured", plain, "s\t1\thalf-configured\n", true},
+		{"half installed", plain, "s\t1\thalf-installed\n", true},
+		{"triggers awaited", plain, "s\t1\ttriggers-awaited\n", true},
+		{"triggers pending", plain, "s\t1\ttriggers-pending\n", true},
+		{"only configuration files left", plain, "s\t1\tconfig-files\n", false},
+		{"not installed", plain, "s\t\tnot-installed\n", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sim, policy, show, upgraded, all := depSimulation([]depPkg{dep("a normal|:Depends: b"), dep(c.pkg)})
+			r := depRunner(sim, policy, upgraded).AddResult(showArgv(all...), inline(show, 0)).AddResult(dpkgArgv, inline(noClash+c.dpkg, 0))
+			o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
+			if !c.counted {
+				wantStatus(t, o, result.Pass)
+				wantSummary(t, o, "1 new package(s) from a security pocket not counted")
+				return
+			}
+			wantStatus(t, o, result.Fail)
+			if !eq(subjects(o), []string{"b"}) {
+				t.Fatalf("subjects %v", subjects(o))
+			}
+		})
+	}
+	t.Run("what such a package needs is counted too", func(t *testing.T) {
+		sim, policy, show, upgraded, all := depSimulation([]depPkg{dep("a normal|:Depends: b, c"), dep("b new|:Source: s|:Depends: c"), dep("c new")})
+		r := depRunner(sim, policy, upgraded).AddResult(showArgv(all...), inline(show, 0)).AddResult(dpkgArgv, inline("s\t1"+installed, 0))
+		o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
+		wantStatus(t, o, result.Fail)
+		if !eq(subjects(o), []string{"b", "c"}) {
+			t.Fatalf("subjects %v", subjects(o))
+		}
+	})
 }
 
 func TestSecurityUpdatesDependencyLookupBounds(t *testing.T) {
@@ -1065,8 +1173,8 @@ func TestSecurityUpdatesDependencyLookupBounds(t *testing.T) {
 		n, calls int
 		status   result.Status
 	}{
-		"two batches":      {150, 4, result.Pass},
-		"at the limit":     {1999, 22, result.Pass},
+		"two batches":      {150, 5, result.Pass},
+		"at the limit":     {1999, 23, result.Pass},
 		"beyond the limit": {2000, 2, result.Fail},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1078,6 +1186,25 @@ func TestSecurityUpdatesDependencyLookupBounds(t *testing.T) {
 				t.Fatalf("%d calls", got)
 			}
 		})
+	}
+}
+
+// A failure of a later batch counts every package, also when the security
+// update that pulls b in is only in that batch.
+func TestSecurityUpdatesDependencyLookupLaterBatchFails(t *testing.T) {
+	pkgs := []depPkg{dep("a normal|:Depends: b"), dep("b new"), dep("z security|:Depends: b")}
+	for i := 0; i < 120; i++ {
+		pkgs = append(pkgs, dep(fmt.Sprintf("n%04d new-updates", i)))
+	}
+	sim, policy, show, upgraded, all := depSimulation(pkgs)
+	records := strings.SplitAfter(show, "\n\n")
+	r := depRunner(sim, policy, upgraded).
+		AddResult(showArgv(all[:100]...), inline(strings.Join(records[:100], ""), 0)).
+		AddResult(showArgv(all[100:]...), inline("", 100))
+	o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
+	wantStatus(t, o, result.Fail)
+	if !eq(subjects(o), []string{"b", "z"}) || strings.Contains(o.Summary, "not counted") {
+		t.Fatalf("subjects %v, summary %s", subjects(o), o.Summary)
 	}
 }
 

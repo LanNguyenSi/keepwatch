@@ -14,7 +14,7 @@ report.
 
 ### Fixed
 
-- `updates.security_pending` no longer fails for a package that is not installed and that only a normal update brings in: a new package from a security pocket is left out when an installed package whose own update is not a security update pulls it in and no security update does, and the summary names it. To find that out, `apt-cache show --no-all-versions` is run for the packages of the simulation, only when there is such a package. Kernel image, modules and headers packages are always counted, and so is every new package when the lookup fails or cannot be read.
+- `updates.security_pending` no longer fails for a package that is not installed and that only a normal update brings in: a new package from a security pocket is left out when an installed package whose own update is not a security update pulls it in, no security update does, and no installed package of its source package has another source version (so that a security fix under a new package name is still counted), and the summary names it. To find that out, `apt-cache show --no-all-versions` is run for the packages of the simulation and `dpkg-query -W` for the installed ones, only when there is such a package. Kernel image, modules and headers packages are always counted, and so is every new package when a lookup fails or cannot be read.
 
 ## [0.10.0] - 2026-12-28
 

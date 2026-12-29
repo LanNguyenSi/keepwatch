@@ -19,7 +19,7 @@ deviation: nothing failed, but something needs a look.
 | `listeners` | `ss -Hltn` and `ss -Hlun`, compared with `listeners.allow`; `ss -Hltnp` and `ss -Hlunp` only to name the processes | `allow_loopback` (default true), `protos` (list, default tcp and udp) |
 | `reboot_required` | `/var/run/reboot-required` and `.pkgs`, and `needrestart -b -k -r l` when installed | none |
 | `firewall_default` | `nft -j list ruleset`, `iptables -V` and `-S INPUT`, `ip6tables -V` and `-S INPUT`; `ufw status verbose` for the explanation | none |
-| `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, `apt-cache show --no-all-versions -- <packages>` when it adds a new package from a security pocket, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48), `max_security_list_age_hours` (default 336) |
+| `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, `apt-cache show --no-all-versions -- <packages>` and `dpkg-query -W` (source names and versions of the installed packages) when it adds a new package from a security pocket, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48), `max_security_list_age_hours` (default 336) |
 | `docker_exposure` | `/etc/docker/daemon.json`, the command lines of the host's running dockerd processes (found through the pid file and `/proc`), `docker ps` and `docker inspect` | none |
 | `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
 | `failed_units` | `systemctl --system list-units --all --state=failed --no-pager --output=json`, the units of the system manager that are in the state `failed` | none |
@@ -125,8 +125,8 @@ drop still drops the packet (measured on both releases).
 
 `security_updates` simulates `apt-get dist-upgrade` (nothing is installed, no lock
 is taken, and `apt-get update` is not run) and asks `apt-cache policy` about the
-packages it upgrades; a third command, `apt-cache show`, runs only for [new
-packages](#new-packages-of-an-update). All of them run with `-o Dir::Cache::pkgcache= -o
+packages it upgrades; `apt-cache show` and `dpkg-query` run only for [new
+packages](#new-packages-of-an-update). The apt commands all run with `-o Dir::Cache::pkgcache= -o
 Dir::Cache::srcpkgcache=`, which keeps apt from writing its cache files under
 `/var/cache/apt` (about 130 MB when the distribution's `docker-clean` snippet
 is absent; measured on both releases: nothing under `/var/cache/apt` or
@@ -198,22 +198,42 @@ have yet, and Ubuntu puts the version of a security upload into `-security` and
   The same holds for every other counted new package, and for a new package
   from another pocket that no normal update pulls in;
 - it is not a kernel image, modules or headers package (`linux-*image*`,
-  `linux-*modules*`, `linux-*headers*`), nor `linux-libc-dev`.
+  `linux-*modules*`, `linux-*headers*`), nor `linux-libc-dev`;
+- no installed package of its source package has another source version than
+  it. A security fix can come under a new package name, and the installed
+  packages of the source are then the unfixed ones. The source of the new
+  package is the `Source:` field of its record (without one, the package
+  itself), the installed side is what `dpkg-query -W` lists with files on the
+  host (not `not-installed`, not `config-files`). What a package counted for
+  this reason needs is counted like what a security update needs.
 
 Every alternative of a dependency and every `Provides` of a virtual package
 counts as a possible puller, on both sides; version constraints are ignored.
 The dependencies are those of the candidate records that `apt-cache show
 --no-all-versions` prints for every package the simulation installs or
-upgrades, at most 2000 of them. When that command fails, its output cannot be
-read, or it does not describe exactly these packages with the version and
-architecture of the simulation, every new package from a security pocket is
-counted: the check fails, it does not report `error`. The command is not run
-when there is no new package that could be left out. The summary names the
+upgrades, at most 2000 of them. When that command or `dpkg-query` fails, its
+output cannot be read, or the records do not describe exactly these packages
+with the version and architecture of the simulation, every new package from a
+security pocket is counted: the check fails, it does not report `error`. Neither
+command is run when there is no new package that could be left out. The summary
+names the
 packages that were not counted and why; they are not evidence and are counted
 among the other upgrades. Limit: apt installs a `Recommends` of an upgrade only
 when the new version adds it (measured on Ubuntu 24.04), and the check does not
 compare it with the installed version's, so one the package already had counts
 as a puller too.
+
+Limits that can leave a security fix out of the count:
+
+- the dependencies of a security update that apt keeps back are not followed, so
+  a new package that it needs can be left out (the kept back update itself is
+  counted);
+- a normal update that apt installs only because a security update forces it is
+  not told apart from any other normal update;
+- only the dependencies of the candidate are followed, not those of a security
+  version that the candidate has superseded;
+- a source package that was renamed together with the fix is not seen: no
+  installed package has its name.
 
 The watch service records the pending packages as one `posture` incident per check, not
 one per package; see "Posture" under [The five rules](running.md#the-five-rules).

@@ -583,8 +583,9 @@ done
 # ---- security_updates: new packages that an update needs ----------------------
 # aptdeps.sh builds a local repository in which updates of installed packages
 # depend on packages that are not installed, one scenario at a time. The
-# simulation, apt-cache policy for the packages it upgrades and apt-cache show
-# for all packages of its Inst lines, as the probe asks for them. It runs in
+# simulation, apt-cache policy for the packages it upgrades, apt-cache show
+# for all packages of its Inst lines and dpkg-query for the sources of the
+# installed packages, as the probe asks for them. It runs in
 # the plain Ubuntu containers and, with KW_DEBIAN_12 and KW_DEBIAN_13 set, in
 # plain debian:bookworm and debian:trixie containers.
 for pair in "ubuntu2204 ${KW_PLAIN_2204:-}" "ubuntu2404 ${KW_PLAIN_2404:-}" "debian12 ${KW_DEBIAN_12:-}" "debian13 ${KW_DEBIAN_13:-}"; do
@@ -594,11 +595,12 @@ for pair in "ubuntu2204 ${KW_PLAIN_2204:-}" "ubuntu2404 ${KW_PLAIN_2404:-}" "deb
   nocache="-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::Always-Include-Phased-Updates=true"
   sim="apt-get -s -o Debug::NoLocking=true $nocache dist-upgrade"
   docker cp "$here/aptdeps.sh" "$c:/tmp/aptdeps.sh"
-  for sc in normal security mixed; do
+  for sc in normal security mixed renamed replaced samesrc; do
     ex "$c" "bash /tmp/aptdeps.sh $sc"
     cap "$c" $d "aptdeps_$sc" $sim
     cap "$c" $d "aptdeps_${sc}_policy" bash -c "export LC_ALL=C; names=\$($sim | sed -n 's/^Inst \\([^ ]*\\) \\[.*/\\1/p' | sort | tr '\\n' ' '); apt-cache $nocache policy -- \$names"
     cap "$c" $d "aptdeps_${sc}_show" bash -c "export LC_ALL=C; names=\$($sim | sed -n 's/^Inst \\([^ ]*\\) .*/\\1/p' | sort | tr '\\n' ' '); apt-cache $nocache show --no-all-versions -- \$names"
+    cap "$c" $d "aptdeps_${sc}_dpkg" dpkg-query -W $'-f=${source:Package}\t${source:Version}\t${db:Status-Status}\n'
   done
   ex "$c" 'bash /tmp/aptdeps.sh restore; rm -f /tmp/aptdeps.sh'
   # records of the real archive: apt and what apt itself says it depends on or

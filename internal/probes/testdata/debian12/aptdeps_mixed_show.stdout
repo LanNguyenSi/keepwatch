@@ -6,7 +6,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwalt_1.0.deb
 Size: 648
-SHA256: e5e29b783e8bb3550f7b77f521a274364bcf978aea3e263f647ba00ffc9294d8
+SHA256: 1efa1fd90d6b5d6a1ba23bf85152347a9405d534ec8a405d1148ea0d09363083
 
 Package: kwapp
 Version: 1.1
@@ -19,7 +19,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-updates/kwapp_1.1.deb
 Size: 704
-SHA256: 28b28771ea3a1a9b49f55eef71562ed9ee104d984abab78375cf90633f08a2c9
+SHA256: 4aa61932fb04eeff12c1265b1e1a2c4f413fa47e0d2e2896c41142dbde79896a
 
 Package: kwdeep
 Version: 1.0
@@ -29,7 +29,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwdeep_1.0.deb
 Size: 648
-SHA256: 5c104203c1b6bb6dbaa5819758d8833c7588484bd41cdf7af06a1eff56671388
+SHA256: 76dc764800d51402ed908a86c9867ec25ee2802d5122504e10f127cb9f47648d
 
 Package: kwf
 Version: 1.1
@@ -40,7 +40,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-updates/kwf_1.1.deb
 Size: 660
-SHA256: 4e72f723853d81a8f8b5ef8711bcae0a281ae64194d6669e165d50132535eb1c
+SHA256: 08b0e3d2f08454e51ef505d584d0468d4a2527124ae19aaacde3f7a3f5b1dfa7
 
 Package: kwfdep
 Version: 1.0
@@ -50,7 +50,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwfdep_1.0.deb
 Size: 652
-SHA256: e325d73e485d9b13168829541f71ee32ff65e7709f4caf971c2a1c1a0caa2ccc
+SHA256: 20c981e756ece38c5541b92a53b56b27f4c3e423e28bebe10daa08039661dc7c
 
 Package: kwlib
 Version: 1.0
@@ -61,7 +61,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwlib_1.0.deb
 Size: 660
-SHA256: 63f1596851628893b56b28674b0ba2e0df495a6ec184fc05b2da648e0380c749
+SHA256: 3cab232d7cd2dcf06c2c2824976032b33542b9841b6e2f11327eeb19d3c4fdc4
 
 Package: kwpre
 Version: 1.0
@@ -71,7 +71,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwpre_1.0.deb
 Size: 648
-SHA256: 71cbe580873ff8f49f08144af81acd89685179de809682702397156e3d5b073e
+SHA256: 9eda33388564ca61101f3b0e4022bb7a7207dee94e571a2c5beac1d81e8f3c14
 
 Package: kwprov
 Version: 1.0
@@ -82,7 +82,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwprov_1.0.deb
 Size: 668
-SHA256: 2ce2976c8ecb6a8ca1f9c9ce4fd0b91e698055a0e4556b2a0965f9d31420bee2
+SHA256: ec48508e3011ef8e37bdd85a294f3f5a44f893a4b6d670637ded0b6dc542376d
 
 Package: kwrec
 Version: 1.0
@@ -92,7 +92,7 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwrec_1.0.deb
 Size: 648
-SHA256: af2bad59eb994a7cc46d3be8db6e7959fdbb5cad0041c51f82074a396cc6b4b5
+SHA256: e989585fbc3f5b8108b0ce771e60514b0cf33e003abdfb23c8e6fbe242b1eee0
 
 Package: kwsec
 Version: 1.1
@@ -103,5 +103,5 @@ Description: test package
 Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
 Filename: pool/bookworm-security/kwsec_1.1.deb
 Size: 660
-SHA256: 55e1d7acb59b411eeda4eafc7eb80d46e9f9076ea3bd8129217cef51c430edf4
+SHA256: f052ee63723695643aa338f4c3b0079f85340fe9fe0af06f4568d5711b1a6c20
 

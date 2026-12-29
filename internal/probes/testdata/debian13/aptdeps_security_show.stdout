@@ -6,7 +6,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwalt_1.0.deb
 Size: 648
-SHA256: 9122504f8c1812a0cf1e5c63ca9ff23f635290129128f8f8607c32a33c01bb8d
+SHA256: cc44ed21379f41d02a38951340c056abbdac9d5490a55aa0213a7805295d30b4
 
 Package: kwapp
 Version: 1.1
@@ -19,7 +19,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwapp_1.1.deb
 Size: 704
-SHA256: 9d17a9b6415942735a50b914454dba708b143da5879793d5baeba2a880ed9a77
+SHA256: 4837e151fa7c1b6828ab11a3a56fe572b4033594c5c940ef6eb3843d3fca708c
 
 Package: kwdeep
 Version: 1.0
@@ -29,7 +29,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwdeep_1.0.deb
 Size: 648
-SHA256: 2c976274396d1d30343d319fcc8d2559a9d0d7d477478219bd8e97da99d4cb98
+SHA256: a16bd7b9603fff018904466531e4f4dbc579085e658d50f859def2c2d798f8a3
 
 Package: kwf
 Version: 1.1
@@ -39,8 +39,8 @@ Depends: kwfdep
 Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwf_1.1.deb
-Size: 660
-SHA256: 5a1857805e697891f6e3f20517cd95ee7a541ab1237c58947adb8cb825d96c1d
+Size: 656
+SHA256: 7a1a663c862a32ecca7f05cbdb5886438721cdbb8c3df329b9c4697fdc58ca42
 
 Package: kwfdep
 Version: 1.0
@@ -50,7 +50,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwfdep_1.0.deb
 Size: 652
-SHA256: 74a1ffc494efa2f969fed7dd1cea46318a73d98957ccbe0cc96f51d23b69f4d8
+SHA256: 3c0161b1a5a2e70be2669e13313da408a7fb5fa7626e6ce693d3fa571fef8346
 
 Package: kwlib
 Version: 1.0
@@ -61,7 +61,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwlib_1.0.deb
 Size: 660
-SHA256: 2a588d2a375f2b5b14129a6c6d3e7a8fe629d5fd9278f86fb9af0c1a98797d7e
+SHA256: 93499e94bf333a232068ba087ef8fc2b12bf3d4d4a6523f135f9f312109088e4
 
 Package: kwpre
 Version: 1.0
@@ -71,7 +71,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwpre_1.0.deb
 Size: 648
-SHA256: b8b0aadaf521900566c2d73fe19d417308d90ce23b477681335ce72c899b3aac
+SHA256: 9d98b6e34a3968aa31c3d69a600756db09710cc92d2741d74a1b66b513c8207f
 
 Package: kwprov
 Version: 1.0
@@ -82,7 +82,7 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwprov_1.0.deb
 Size: 668
-SHA256: 006a09b8662794fa19439bb4a122e0336227211bcc3ee9be1a45e1f775e28928
+SHA256: 8e508c05e3ab9ed8fda3e42efcb64e30147a01c37b45921a9f15fb5494f5bfd8
 
 Package: kwrec
 Version: 1.0
@@ -92,5 +92,5 @@ Description: test package
 Description-md5: 
 Filename: pool/trixie-security/kwrec_1.0.deb
 Size: 648
-SHA256: 1a0e67eeaaa5e32ade02e47477b903dd7b0768da06698c541e0900edd5e2e331
+SHA256: 1aaa8d4d97204b1c4aed2a483f6c8f548c6c08e96d3845666825340bd1e764c0
 
