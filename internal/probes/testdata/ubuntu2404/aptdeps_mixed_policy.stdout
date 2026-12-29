@@ -1,0 +1,31 @@
+kwapp:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps noble-updates/main arm64 Packages
+        500 file:/srv/kwdeps noble-updates/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps noble/main arm64 Packages
+        500 file:/srv/kwdeps noble/main armhf Packages
+        100 /var/lib/dpkg/status
+kwf:armhf:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps noble-updates/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps noble/main armhf Packages
+        100 /var/lib/dpkg/status
+kwsec:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps noble-security/main arm64 Packages
+        500 file:/srv/kwdeps noble-security/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps noble/main arm64 Packages
+        500 file:/srv/kwdeps noble/main armhf Packages
+        100 /var/lib/dpkg/status

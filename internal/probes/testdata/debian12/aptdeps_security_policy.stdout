@@ -1,0 +1,20 @@
+kwapp:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps bookworm-security/main arm64 Packages
+        500 file:/srv/kwdeps bookworm-security/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps bookworm/main arm64 Packages
+        500 file:/srv/kwdeps bookworm/main armhf Packages
+        100 /var/lib/dpkg/status
+kwf:armhf:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps bookworm-security/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps bookworm/main armhf Packages
+        100 /var/lib/dpkg/status

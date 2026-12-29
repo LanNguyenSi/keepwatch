@@ -1,0 +1,96 @@
+Package: kwalt
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwalt_1.0.deb
+Size: 648
+SHA256: d7d02b7cf6e772a728e079ca2afd0a47571d47cdc483ccf0349d261fe78cc452
+
+Package: kwapp
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Pre-Depends: kwpre
+Depends: kwlib (>= 1.0), kwvirt, kwmissing | kwalt
+Recommends: kwrec
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwapp_1.1.deb
+Size: 704
+SHA256: 92e8c7ce9d2fb890c03f50addc65199c25eebe5c3b106a86c758166ab7f07fc1
+
+Package: kwdeep
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwdeep_1.0.deb
+Size: 648
+SHA256: 624d7bbb70a480c6ecadfb438bb4580e67e30c9e0422c15d2ab5346428370dc5
+
+Package: kwf
+Version: 1.1
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Depends: kwfdep
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwf_1.1.deb
+Size: 656
+SHA256: 6b9f7bbb07a2cd8409934723a3d0d1bc0f02bd15caf909e573eb9ffc68ffab2b
+
+Package: kwfdep
+Version: 1.0
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwfdep_1.0.deb
+Size: 652
+SHA256: 5b07b6f5eb7ec4a3022db71a9fc47f5d4035b8f2166ade3c079c588f88e09f7e
+
+Package: kwlib
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwdeep
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwlib_1.0.deb
+Size: 660
+SHA256: 6183f5a20bb398263f1beb5a4239b76239ad12d130f41ca137bba027ed339ba2
+
+Package: kwpre
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwpre_1.0.deb
+Size: 648
+SHA256: 1be3775e0ad3c5c521a4b7e7db737d69eefb87b92a417747a7bbd688732bad01
+
+Package: kwprov
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Provides: kwvirt (= 1.0)
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwprov_1.0.deb
+Size: 668
+SHA256: 5c275ea4f0edab06a33d79a9752c6c3d1edcbd9b1aefd658cd6a0899b606b07e
+
+Package: kwrec
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/bookworm-security/kwrec_1.0.deb
+Size: 648
+SHA256: e6184777f39e9be05dca13ddb99f74adf783112809b2bfe62f673e620e8c2a5a
+

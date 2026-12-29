@@ -1,0 +1,1519 @@
+Package: adduser
+Architecture: all
+Version: 3.118ubuntu5
+Multi-Arch: foreign
+Priority: important
+Section: admin
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian Adduser Developers <adduser@packages.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 608
+Depends: passwd, debconf (>= 0.5) | debconf-2.0
+Suggests: liblocale-gettext-perl, perl, ecryptfs-utils (>= 67-1)
+Filename: pool/main/a/adduser/adduser_3.118ubuntu5_all.deb
+Size: 155528
+MD5sum: d1971ca864f2f9062e81ea59e94fc5fd
+SHA1: 0258792290ed3a8d00fab5c5c2ee00afac90a204
+SHA256: 53c30389227d4d16f1108a1df7ae1540c890378318335d1dc7ee95b7257f1f17
+SHA512: e262a604903de1daa9fe24c52f2fe5ac04274a5c9a73ab0d974adcb541087188b554e515e0c85dadb8cc47c1cf3220744f618d7c4e6d39a5e6078e2b807f7df0
+Description: add and remove users and groups
+Description-md5: 0e61515c925d932d3824e3dc6af2842b
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: apt
+Priority: important
+Section: admin
+Installed-Size: 3937
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 2.4.15ubuntu0.1
+Recommends: ca-certificates
+Replaces: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~)
+Suggests: apt-doc, aptitude | synaptic | wajig, dpkg-dev (>= 1.17.2), gnupg | gnupg2 | gnupg1, powermgmt-base
+Provides: apt-transport-https (= 2.4.15ubuntu0.1)
+Depends: adduser, gpgv | gpgv2 | gpgv1, libapt-pkg6.0 (>= 2.4.15ubuntu0.1), ubuntu-keyring, libc6 (>= 2.34), libgcc-s1 (>= 3.3.1), libgnutls30 (>= 3.7.0), libseccomp2 (>= 2.4.2), libstdc++6 (>= 11), libsystemd0
+Breaks: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~), aptitude (<< 0.8.10)
+Filename: pool/main/a/apt/apt_2.4.15ubuntu0.1_arm64.deb
+Size: 1489592
+MD5sum: 294146632b08cde0fc09d690d4a603e5
+SHA1: 4ac525351e5caa7e1da0037adfaad806dcdb9f8f
+SHA256: 9a055d9f6488184c7b57765c44bb6929f8f34b955172f8c03bd44bcce0712593
+SHA512: 4040c0367bc7b2d379523c60cea4474039c5e340e9f8c8bd493fcb906fae93fb7fab7de342f68ac1c38a0433c7123034f411cfc89863f1d5bd835ea4eedca59d
+Description: commandline package manager
+Description-md5: 10c668f02c0c402a9c4074ed51ce9025
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: debconf
+Architecture: all
+Version: 1.5.79ubuntu1
+Multi-Arch: foreign
+Priority: required
+Section: admin
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debconf Developers <debconf-devel@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 512
+Provides: debconf-2.0
+Pre-Depends: perl-base (>= 5.20.1-3~)
+Recommends: apt-utils (>= 0.5.1), debconf-i18n
+Suggests: debconf-doc, debconf-utils, whiptail | dialog, libterm-readline-gnu-perl, libgtk3-perl, libnet-ldap-perl, perl, debconf-kde-helper (>= 0.1+git20110702)
+Conflicts: apt (<< 0.3.12.1), cdebconf (<< 0.96), debconf-tiny, debconf-utils (<< 1.3.22), dialog (<< 0.9b-20020814-1), menu (<= 2.1.3-1), whiptail (<< 0.51.4-11), whiptail-utf8 (<= 0.50.17-13)
+Breaks: apt-listchanges (<< 3.14), ubiquity (<< 17.10.2), update-notifier-common (<< 3.187~)
+Replaces: debconf-tiny
+Filename: pool/main/d/debconf/debconf_1.5.79ubuntu1_all.deb
+Size: 126202
+MD5sum: 31e3a570528e7f9361223abe7a201639
+SHA1: d57a7725642580ef1e747cd2f40623084b72e8fa
+SHA256: 395a65b3a9539304391456d4d0e5531f4249f297b6e67eb0fcaf2ff77ddc3dc3
+SHA512: a905d48916dd45962849b38b90164cb2f77fa21d2692e6ea2994206c1692df5dfb94e5571acc8f293906da25f1d94b8c73bfe6d7051134daa2b5445a1c35f5fc
+Description: Debian configuration management system
+Description-md5: 85b82bf406dfc9a635114f44ab7fb66d
+Task: minimal, server-minimal
+
+Package: dpkg
+Priority: required
+Section: admin
+Installed-Size: 6677
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.21.1ubuntu2.7
+Suggests: apt, debsig-verify
+Depends: tar (>= 1.28-1)
+Pre-Depends: libbz2-1.0, libc6 (>= 2.34), liblzma5 (>= 5.2.2), libselinux1 (>= 3.1~), libzstd1 (>= 1.4.0), zlib1g (>= 1:1.1.4)
+Breaks: libapt-pkg5.0 (<< 1.7~b), lsb-base (<< 10.2019031300)
+Essential: yes
+Filename: pool/main/d/dpkg/dpkg_1.21.1ubuntu2.7_arm64.deb
+Size: 1218396
+MD5sum: a872826df9ace8acdee242925b7df14a
+SHA1: 210e997e6d65cf4db647ab047ce626a1661dbefd
+SHA256: 6fc18da62f2ce112e8da548749c363c8c4c9b92615c6420dd8902454a90a3509
+SHA512: 44c04abe38ceaf727345a7619838bd3cdd5c3968999c5b794c90982f413b7664861ee719bdd40d3678280dcd878271ace09b84cf10c065ee7dbf2dd89d13b672
+Homepage: https://wiki.debian.org/Teams/Dpkg
+Description: Debian package management system
+Description-md5: 2f156c6a30cc39895ad3487111e8c190
+Multi-Arch: foreign
+Original-Maintainer: Dpkg Developers <debian-dpkg@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: gcc-12-base
+Source: gcc-12
+Priority: required
+Section: libs
+Installed-Size: 272
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 12.3.0-1ubuntu1~22.04.5
+Breaks: gnat (<< 7)
+Filename: pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.5_arm64.deb
+Size: 20842
+MD5sum: 75b01dd6c8707b3758c4bb66dc000122
+SHA1: 76202619d20edc565a1b1d88a23d69f45fd3fafa
+SHA256: b62d6be1745da92da6c7f553f4b839f0da71fa1cd5e30621772e690e30e154e9
+SHA512: 79703a0d4b4987796d99c2379d9e46be62166ea043c7b0efb003a4ec092554f92e3f45dab007536ed792e1887db4473ac95f48aa8e0f27f93d8ca101051fb29b
+Homepage: http://gcc.gnu.org/
+Description: GCC, the GNU Compiler Collection (base package)
+Description-md5: b6e93638a6d08ea7a18929d7cf078e5d
+Multi-Arch: same
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: gpgv
+Source: gnupg2
+Priority: important
+Section: utils
+Installed-Size: 311
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 2.2.27-3ubuntu2.5
+Replaces: gnupg2 (<< 2.0.21-2), gpgv2 (<< 2.1.11-7+exp1)
+Suggests: gnupg
+Depends: libbz2-1.0, libc6 (>= 2.34), libgcrypt20 (>= 1.9.0), libgpg-error0 (>= 1.42), zlib1g (>= 1:1.1.4)
+Breaks: gnupg2 (<< 2.0.21-2), gpgv2 (<< 2.1.11-7+exp1), python-debian (<< 0.1.29)
+Filename: pool/main/g/gnupg2/gpgv_2.2.27-3ubuntu2.5_arm64.deb
+Size: 133778
+MD5sum: 22ebf9f1733e7118fbf09793cc9d7bfd
+SHA1: 89a98bc49ef518848000bec2142c2ffc74df0f52
+SHA256: ea4ec4e469d0c4e437f36b758b783d646c2a437e9c8713cebcd7e5f6ee97d5f4
+SHA512: 199a822d72b863450c0ebe66c16e6ac097ed804960bccfa6b3263bcb2df1ea93a08bf8b77fc5e2c3d650712ab44139f7d8d34284c16d2ec6750747500cb3be31
+Homepage: https://www.gnupg.org/
+Description: GNU privacy guard - signature verification tool
+Description-md5: 4ea8f4f4d6a0a387a4a3aeba3e6cc888
+Multi-Arch: foreign
+Original-Maintainer: Debian GnuPG Maintainers <pkg-gnupg-maint@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libacl1
+Architecture: arm64
+Version: 2.3.1-1
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: acl
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Guillem Jover <guillem@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 62
+Depends: libc6 (>= 2.33)
+Filename: pool/main/a/acl/libacl1_2.3.1-1_arm64.deb
+Size: 16088
+MD5sum: bb6a23c3234026b29d4cab7f97787d55
+SHA1: d260030138bb48ed60e083c453dfff20bf070ded
+SHA256: 328e91b2d6e8ee44ad669fc7276b74f208bc781baf1ecdd7dbf5f092f8b41712
+SHA512: 54bc13dfcc781080482334fcd8df6eb7cd43fb38b8151103655f5d9dbdf4a1eb35fcc13a4b3e2160818a5bd9db2e5b65126ef31c39fef1288066c20c9812d8b6
+Homepage: https://savannah.nongnu.org/projects/acl/
+Description: access control list - shared library
+Description-md5: 819a4a0833dcbd5db23e4a5fd341c3aa
+Task: minimal, server-minimal
+
+Package: libapt-pkg6.0
+Source: apt
+Priority: important
+Section: libs
+Installed-Size: 3002
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 2.4.15ubuntu0.1
+Recommends: apt (>= 2.4.15ubuntu0.1)
+Provides: libapt-pkg (= 2.4.15ubuntu0.1)
+Depends: libbz2-1.0, libc6 (>= 2.34), libgcc-s1 (>= 3.3.1), libgcrypt20 (>= 1.9.0), liblz4-1 (>= 0.0~r127), liblzma5 (>= 5.1.1alpha+20120614), libstdc++6 (>= 11), libsystemd0 (>= 221), libudev1 (>= 183), libxxhash0 (>= 0.7.1), libzstd1 (>= 1.4.0), zlib1g (>= 1:1.2.2.3)
+Breaks: appstream (<< 0.9.0-3~), apt (<< 1.6~), aptitude (<< 0.8.9), dpkg (<< 1.20.8), libapt-inst1.5 (<< 0.9.9~)
+Filename: pool/main/a/apt/libapt-pkg6.0_2.4.15ubuntu0.1_arm64.deb
+Size: 1026256
+MD5sum: a74a5cfbde84146d04f4a8e0c8585606
+SHA1: a19a6120df3cea01d05ca32d7025de00599c38b7
+SHA256: 92778c09fcd7f6f21a50ae80bb939364cb6eabb2a9753ed09f9f18af4fdd18cc
+SHA512: 3de22076f654276ebef7ffa263d38b04144eefe501fc645c7cf010d4ef23e806b1a92aedc8cf223ac30d1158cdee69b787c26a20768501375b3c561ccdcbe139
+Description: package management runtime library
+Description-md5: f00df43de3dbf55b6d05d8a26507a521
+Multi-Arch: same
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libaudit-common
+Source: audit
+Priority: required
+Section: libs
+Installed-Size: 23
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1:3.0.7-1ubuntu0.1
+Filename: pool/main/a/audit/libaudit-common_3.0.7-1ubuntu0.1_all.deb
+Size: 4720
+MD5sum: e024e8312426f281a2bb00f8bcb4443a
+SHA1: 5ddbb9fea3265f5dd8554d5a4cc0a6601bd1e6fb
+SHA256: 3e4e8586db5f57f431954a9125556fe6df86610592c0cf46ba1127fae8871e3f
+SHA512: 8cf9db3870bcfeeac4ea83ae388bb6cdda699fa0e74cb3331598da3e1b6a5c04b62ddeb347552d404a4f1c0e7f1693bb274f919c704256f45509897b53ae62e2
+Homepage: https://people.redhat.com/sgrubb/audit/
+Description: Dynamic library for security auditing - common files
+Description-md5: f1e698fe58902299a06c8f79f079ac9a
+Multi-Arch: foreign
+Original-Maintainer: Laurent Bigonville <bigon@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libaudit1
+Source: audit
+Priority: required
+Section: libs
+Installed-Size: 151
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1:3.0.7-1ubuntu0.1
+Depends: libaudit-common (>= 1:3.0.7-1ubuntu0.1), libc6 (>= 2.33), libcap-ng0 (>= 0.7.9)
+Filename: pool/main/a/audit/libaudit1_3.0.7-1ubuntu0.1_arm64.deb
+Size: 46764
+MD5sum: d443dd1ab7254375d07d8290ba55b68d
+SHA1: a00b40618a9a1e44518f0bf45bb9e9d47a747a77
+SHA256: 963474b42258e8caa15eec1db61d8424fd6b7ef717ca4e371b3240506854b3fe
+SHA512: 25e41b70150eeb94a2a4f924f32bf86ea9b07a5364912999cf658a2eccb8f8e8e0cd2dd5793c17eb4076e7dfaa8db402e02d1d20a3c72d17e54b803a4be2dcb0
+Homepage: https://people.redhat.com/sgrubb/audit/
+Description: Dynamic library for security auditing
+Description-md5: ec521af3cbcca51c5a26a117f114a9b5
+Multi-Arch: same
+Original-Maintainer: Laurent Bigonville <bigon@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libbz2-1.0
+Source: bzip2
+Priority: required
+Section: libs
+Installed-Size: 95
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.0.8-5ubuntu0.1
+Depends: libc6 (>= 2.17)
+Filename: pool/main/b/bzip2/libbz2-1.0_1.0.8-5ubuntu0.1_arm64.deb
+Size: 36102
+MD5sum: b6679546875b8334e8fa6d168b48237c
+SHA1: 7084d3ae9bf3db961203f126b3a3d42ca0463e25
+SHA256: facd10a2446b6c75a95fcbaedf2303126ac2f669413f423dabda41047539f8a9
+SHA512: 686dfda8341f6afc6d6818cb589666c7e3b39e12a61cd7bf23a4fc206659facf9517fe922d0e6540e09fad027232ae0b7af0fcfda9279902dd4753cbab503de8
+Homepage: https://sourceware.org/bzip2/
+Description: high-quality block-sorting file compressor library - runtime
+Description-md5: 88cb63f2e4d8cedcf07307314fc3c3d3
+Multi-Arch: same
+Original-Maintainer: Anibal Monsalve Salazar <anibal@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libc6
+Source: glibc
+Priority: required
+Section: libs
+Installed-Size: 10382
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 2.35-0ubuntu3.20
+Recommends: libidn2-0 (>= 2.0.5~), libnss-nis, libnss-nisplus
+Replaces: libc6-lse
+Suggests: glibc-doc, debconf | debconf-2.0, locales
+Provides: libc6-lse
+Depends: libgcc-s1, libcrypt1 (>= 1:4.4.10-10ubuntu4)
+Conflicts: libc6-lse
+Breaks: busybox (<< 1.30.1-6), fakeroot (<< 1.25.3-1.1ubuntu2~), hurd (<< 1:0.9.git20170910-1), ioquake3 (<< 1.36+u20200211.f2c61c1~dfsg-2~), iraf-fitsutil (<< 2018.07.06-4), libgegl-0.4-0 (<< 0.4.18), libtirpc1 (<< 0.2.3), locales (<< 2.35), locales-all (<< 2.35), macs (<< 2.2.7.1-3~), nocache (<< 1.1-1~), nscd (<< 2.35), openarena (<< 0.8.8+dfsg-4~), openssh-server (<< 1:8.2p1-4), r-cran-later (<< 0.7.5+dfsg-2), wcc (<< 0.0.2+dfsg-3)
+Filename: pool/main/g/glibc/libc6_2.35-0ubuntu3.20_arm64.deb
+Size: 2709884
+MD5sum: 440b457b1d22dcffe63c07d010b359bf
+SHA1: 2c1613d87431a6e8371b38daf352328083ad7822
+SHA256: dc2b7ffb8a7adce6b352157af192cdecf169ee48c24dce3b2bd1056f7ec133f5
+SHA512: ce37942bcf636408c19d2f6d7ae175c4a88814e7f623e96c455e182f91f968588fec02961d4fcce3ff71c27cd61c1a9c0e568b7608b48ccb61b63626228a2566
+Homepage: https://www.gnu.org/software/libc/libc.html
+Description: GNU C Library: Shared libraries
+Description-md5: fc3001b0b90a1c8e6690b283a619d57f
+Multi-Arch: same
+Original-Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Original-Vcs-Browser: https://salsa.debian.org/glibc-team/glibc
+Original-Vcs-Git: https://salsa.debian.org/glibc-team/glibc.git
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libcap-ng0
+Architecture: arm64
+Version: 0.7.9-2.2build3
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libcap-ng
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Pierre Chifflier <pollux@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 41
+Depends: libc6 (>= 2.33)
+Filename: pool/main/libc/libcap-ng/libcap-ng0_0.7.9-2.2build3_arm64.deb
+Size: 11212
+MD5sum: 181e54a8a83db36c2e4c927474ce4769
+SHA1: ad88aeab9fd9930956f25fe13afde53fbaa97f9a
+SHA256: 884c8bc87da241abaa2b0ca80162486cf66eff67dfc545bea56622e1170e9ee5
+SHA512: 1a73837ae6583000aad1f2b29bdb7fe0862b41c8e8deb138c21088373de062e758314fd2f0620b932ca9601faff579859382b37dd6369909c1b8ce018170bf14
+Homepage: http://people.redhat.com/sgrubb/libcap-ng
+Description: An alternate POSIX capabilities library
+Description-md5: a9611912ade327f38052faa7edd07603
+Task: minimal, server-minimal
+
+Package: libcap2
+Priority: required
+Section: libs
+Installed-Size: 60
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1:2.44-1ubuntu0.22.04.3
+Depends: libc6 (>= 2.33)
+Filename: pool/main/libc/libcap2/libcap2_2.44-1ubuntu0.22.04.3_arm64.deb
+Size: 18544
+MD5sum: d6e289bd2837ba89d1fc89d1987d49a7
+SHA1: 78f0160107c5cc9abede275927a8cd9471c19ed3
+SHA256: 7a8eb6549355a16f327ede574f12e6ebed983b52ab38ce4a618e6e9274b9d4f5
+SHA512: 4c365d0128cd58c1db88562df9ae401b28dc6e0a3594fb495aba8291720d06bf3b6a06d9d8aebc88c62dec001e9b696370bcdea9354ce9c4c56ede6bc29d711f
+Homepage: https://sites.google.com/site/fullycapable/
+Description: POSIX 1003.1e capabilities (library)
+Description-md5: cd474c07928607f123b20712016d716e
+Multi-Arch: same
+Original-Maintainer: Christian Kastner <ckk@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libcom-err2
+Source: e2fsprogs
+Priority: required
+Section: libs
+Installed-Size: 96
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.46.5-2ubuntu1.2
+Replaces: libcomerr2 (<< 1.43.9-1~)
+Provides: libcomerr2 (= 1.46.5-2ubuntu1.2)
+Depends: libc6 (>= 2.17)
+Breaks: libcomerr2 (<< 1.43.9-1~)
+Filename: pool/main/e/e2fsprogs/libcom-err2_1.46.5-2ubuntu1.2_arm64.deb
+Size: 9108
+MD5sum: ba071e02f40a471f0d2f45c5a5c8a858
+SHA1: d350578bc6c972980ac9274d3f366b0e20d60598
+SHA256: 3a7b6a2b34c2171b7c8f9ddae58c93b6e416fcd9ac4fa8eb5a15a1a8f3f99afa
+SHA512: 92ffb91e72eb9b59cbd0057f8000ed2773582555500ce57b7693f13331bb414cd263934be70e7019d47d35a1cd2fd0d69062f3dfccde06246745b1fe9963b842
+Homepage: http://e2fsprogs.sourceforge.net
+Description: common error description library
+Description-md5: 5611f795c9947cfb9a2980a01506a1b9
+Multi-Arch: same
+Original-Maintainer: Theodore Y. Ts'o <tytso@mit.edu>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libcrypt1
+Architecture: arm64
+Version: 1:4.4.27-1
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libxcrypt
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Marco d'Itri <md@linux.it>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 212
+Depends: libc6 (>= 2.25)
+Conflicts: libpam0g (<< 1.4.0-10)
+Replaces: libc6 (<< 2.29-4)
+Filename: pool/main/libx/libxcrypt/libcrypt1_4.4.27-1_arm64.deb
+Size: 86850
+MD5sum: e0651d0a9a9721891c22e1365d74d385
+SHA1: 26a92adfb6bb4d27211e9b0bdc634eacacf95760
+SHA256: fb5f8d59de95bbb118a635e83e2a92077e13c6d297980dae3119df057bf88111
+SHA512: c7d746766f4b6cc38f19030bb0603a1ffc7977d46909ea878d65db8d2f170c2f95c7ef11322292dadb367db6ea566ba84be2064114c72664c9f24ad89b0cd292
+Description: libcrypt shared library
+Description-md5: deac8c9adc422e925bdaf6bffdd3e875
+Task: minimal, server-minimal
+Protected: yes
+Important: yes
+
+Package: libdb5.3
+Architecture: arm64
+Version: 5.3.28+dfsg1-0.8ubuntu3
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: db5.3
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian Berkeley DB Team <team+bdb@tracker.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 1626
+Depends: libc6 (>= 2.34)
+Filename: pool/main/d/db5.3/libdb5.3_5.3.28+dfsg1-0.8ubuntu3_arm64.deb
+Size: 713828
+MD5sum: 7f1fa6bf453bc083f160358170c7cea2
+SHA1: 86df79b872dcbc264e3e6747eb8df119a054b2d7
+SHA256: e5b672aeaca690b3b7ee97b03dbc07ddb49be7b6ea0a770fa6707666ca1cef59
+SHA512: b9a6af75c73685d642bf23708bb41c20b78d7acd9b4e20a067058f129d9843e9b8e283b28a6dfe38eea2d69414cb037a917507ac0bf353fde948f75c14a68db9
+Homepage: http://www.oracle.com/technetwork/database/database-technologies/berkeleydb/overview/index.html
+Description: Berkeley v5.3 Database Libraries [runtime]
+Description-md5: 6cef0d1fc062f09a5c2c1209dc807be1
+Task: minimal, server-minimal
+
+Package: libffi8
+Architecture: arm64
+Version: 3.4.2-4
+Multi-Arch: same
+Priority: important
+Section: libs
+Source: libffi
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 61
+Provides: libffi8ubuntu1 (= 3.4.2-4)
+Depends: libc6 (>= 2.27)
+Breaks: libffi8ubuntu1 (<< 3.4.2-1)
+Replaces: libffi8ubuntu1 (<< 3.4.2-1)
+Filename: pool/main/libf/libffi/libffi8_3.4.2-4_arm64.deb
+Size: 21338
+MD5sum: 8b724f49b42493743ad499650bfba5bd
+SHA1: 63c63f5a85dabd66e130826f482400ce7e2ee5bd
+SHA256: a0cdf938e8da19bd2252c681f80268609a32d06496a1f8d0ebe1fa41debec697
+SHA512: 63efa10732e29b5d5eea098d40cb051e156cd996895242e58b3ecc98115262584968473bf2859a4b25c59c30bc4032ca900d767ccfff7dbe95e662ea39a64fb3
+Homepage: https://sourceware.org/libffi/
+Description: Foreign Function Interface library runtime
+Description-md5: aa11fa9e12227fc9a1de7b2cb193c270
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libgcc-s1
+Source: gcc-12
+Priority: required
+Section: libs
+Installed-Size: 99
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 12.3.0-1ubuntu1~22.04.5
+Replaces: libgcc1 (<< 1:10)
+Provides: libgcc1 (= 1:12.3.0-1ubuntu1~22.04.5)
+Depends: gcc-12-base (= 12.3.0-1ubuntu1~22.04.5), libc6 (>= 2.35)
+Breaks: libgcc-7-dev (<< 7.5.0-4), libgcc-8-dev (<< 8.3.0-27), libgcc-9-dev (<< 9.2.1-26)
+Filename: pool/main/g/gcc-12/libgcc-s1_12.3.0-1ubuntu1~22.04.5_arm64.deb
+Size: 39700
+MD5sum: 3267282762d5413b5151f011f01bb13c
+SHA1: 69e170c4d957542fed38ece60bb02523df4fed5e
+SHA256: 9cdefb2e2bce06a41cc7a0daa3e61cef289d45218d8b0a95e4dded4a7f33a1cf
+SHA512: c7ebb5da7d378446ea940ad621a6896864365ae0f6bbccfd015258e089721f7d2929a1ff4ce74d333a21c5af36a497605534d5c96789603c24be3a0be31e62e8
+Homepage: http://gcc.gnu.org/
+Description: GCC support library
+Description-md5: bbd60d723e97d8e06c04228ee4c76f10
+Multi-Arch: same
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libgcrypt20
+Priority: required
+Section: libs
+Installed-Size: 982
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.9.4-3ubuntu3.3
+Suggests: rng-tools
+Depends: libc6 (>= 2.33), libgpg-error0 (>= 1.27)
+Filename: pool/main/libg/libgcrypt20/libgcrypt20_1.9.4-3ubuntu3.3_arm64.deb
+Size: 464378
+MD5sum: ea929ed0c602757f6926da2f9db89515
+SHA1: 710b7bca6c72a1a4ba9f45e4bd0a7ae99814c472
+SHA256: bd98a709641e7e61c8798bb84030886a96fd56424b053a6e9996a8391ce20597
+SHA512: 175a461a8225dc0de173b1f0aab7647fd23a2b79881d75ea7247e349a3f76f4ffca9046c6d7220100d291ea8090a210bff190de30c97cda3d7887b5a0aa711c7
+Homepage: https://directory.fsf.org/project/libgcrypt/
+Description: LGPL Crypto library - runtime library
+Description-md5: 98bb5dd0ae9e4cb030e532a58cd590be
+Multi-Arch: same
+Original-Maintainer: Debian GnuTLS Maintainers <pkg-gnutls-maint@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libgmp10
+Architecture: arm64
+Version: 2:6.2.1+dfsg-3ubuntu1
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: gmp
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian Science Team <debian-science-maintainers@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 504
+Depends: libc6 (>= 2.17)
+Breaks: libmath-gmp-perl (<< 2.20-1), libmath-prime-util-gmp-perl (<< 0.51-2), postgresql-pgmp (<< 1.0.3-1)
+Filename: pool/main/g/gmp/libgmp10_6.2.1+dfsg-3ubuntu1_arm64.deb
+Size: 240242
+MD5sum: a85730a6c597eeb5b94a4fb1f6a64f82
+SHA1: b1d45ef3c3a2bfcc9625a56e2215e75b2b26ad71
+SHA256: 32233a3bf7c8b19e86ef3629334f0bece716bb163605d12e0d3a443d57a401d7
+SHA512: e3b1ccf546caa46c3598df95af0c0e8a29a69f1cf436740d690cd384c88fa77d9a8a2c78feebdeff56c48d6d7160dad14aef2c5a4a75b80af88810d601de3b12
+Homepage: https://gmplib.org/
+Description: Multiprecision arithmetic library
+Description-md5: cf6b3a218331a8f680398794acac47a0
+Task: minimal, server-minimal
+
+Package: libgnutls30
+Source: gnutls28
+Priority: important
+Section: libs
+Installed-Size: 2316
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 3.7.3-4ubuntu1.9
+Suggests: gnutls-bin
+Depends: libc6 (>= 2.34), libgmp10 (>= 2:6.2.1+dfsg), libhogweed6 (>= 3.6), libidn2-0 (>= 2.0.0), libnettle8 (>= 3.7~), libp11-kit0 (>= 0.23.18.1), libtasn1-6 (>= 4.14), libunistring2 (>= 0.9.7)
+Filename: pool/main/g/gnutls28/libgnutls30_3.7.3-4ubuntu1.9_arm64.deb
+Size: 926354
+MD5sum: 2d5219a7b23577a3ac4700d63282d342
+SHA1: 584f397876f3808e6bb4d94686ff9c5535e3430e
+SHA256: cce4bf33fa79446ddee42a992e569f12a57c1a6f8916a2e8349249be0f7ad655
+SHA512: 58098b7d573f259a649c0a8f864f1a81035e8297a2586b5fadd42a6ca75b8751cdc6f2fc76eccea8f9f9cf11bd41dde80d7c28b83ded65bd3508ee5bc2286f9d
+Homepage: https://www.gnutls.org/
+Description: GNU TLS library - main runtime library
+Description-md5: 8cf55cac411ef55cfdf53c6cb3f060c9
+Multi-Arch: same
+Original-Maintainer: Debian GnuTLS Maintainers <pkg-gnutls-maint@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libgpg-error0
+Architecture: arm64
+Version: 1.43-3
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libgpg-error
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian GnuPG Maintainers <pkg-gnupg-maint@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 180
+Depends: libc6 (>= 2.34)
+Recommends: libgpg-error-l10n
+Filename: pool/main/libg/libgpg-error/libgpg-error0_1.43-3_arm64.deb
+Size: 69370
+MD5sum: cc25e3d51ad51cb11ff5f6c8bce6f4f3
+SHA1: 847f5e55e17a13a2a18ca6fb147649feb1291ece
+SHA256: ffa9029cdeb2786e0db1f614f3d2205f75f466a66b25e22aa89ecdf814491875
+SHA512: 1cec23e80f7865c1c55bc995df50a3565358459c257e03a9e1eae5b74547bb697774a69736f21f5f370f8769d75e10ce9e59df4635acc0467be8173268569a2e
+Homepage: https://www.gnupg.org/related_software/libgpg-error/
+Description: GnuPG development runtime library
+Description-md5: 25a68a249e16424360132bea187a6d2b
+Task: minimal, server-minimal
+
+Package: libgssapi-krb5-2
+Source: krb5
+Priority: required
+Section: libs
+Installed-Size: 442
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.19.2-2ubuntu0.13
+Suggests: krb5-doc, krb5-user
+Depends: libc6 (>= 2.33), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.16), libkrb5-3 (= 1.19.2-2ubuntu0.13), libkrb5support0 (>= 1.15~beta1)
+Breaks: moonshot-gss-eap (<= 1.0)
+Filename: pool/main/k/krb5/libgssapi-krb5-2_1.19.2-2ubuntu0.13_arm64.deb
+Size: 141638
+MD5sum: 7e96ecaf20a929e0f222cb79d62ccd56
+SHA1: 41a2cad249254f48e79ae2ab0e25c4135a3b67a1
+SHA256: 2483389c7af42d89a9f08bb31a58854b86aa3db4193c92b0ea429921c6585412
+SHA512: 884eb4ae2d3d032aef995f2aa66d4785e785131798d6412b7ed2bf3761348c5217fc731e43e29b56a357090ad8580cf60f92a7cc3ae3b3fd5643990af9d7c142
+Homepage: http://web.mit.edu/kerberos/
+Description: MIT Kerberos runtime libraries - krb5 GSS-API Mechanism
+Description-md5: 2dd7fe357b29d0ba6727171c01f0301c
+Multi-Arch: same
+Original-Maintainer: Sam Hartman <hartmans@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libhogweed6
+Architecture: arm64
+Version: 3.7.3-1build2
+Multi-Arch: same
+Priority: important
+Section: libs
+Source: nettle
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Magnus Holmgren <holmgren@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 330
+Depends: libc6 (>= 2.17), libgmp10 (>= 2:6.2.1+dfsg), libnettle8
+Filename: pool/main/n/nettle/libhogweed6_3.7.3-1build2_arm64.deb
+Size: 197036
+MD5sum: 7d26939161fc4bc8ca1e61d9ed3876a7
+SHA1: 97c225016c913bb7bd8aa9c3c6f8019b5783c5e9
+SHA256: 844e5d093dd3982a85c134d47a9e22b129123fb817eb3eea96e936805b0f5170
+SHA512: 1a062039c2fee7598fb5be063d25938a5c6d88fa88d2414858e3bdfdcde8be4a41a6872fc4cf1afb8ff8919fec0bbc472249f79c40f22e76df0b5877922b2d96
+Homepage: http://www.lysator.liu.se/~nisse/nettle/
+Description: low level cryptographic library (public-key cryptos)
+Description-md5: 2a20554eaadbd355079396956d5d3edb
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libidn2-0
+Architecture: arm64
+Version: 2.3.2-2build1
+Multi-Arch: same
+Priority: important
+Section: libs
+Source: libidn2
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian Libidn team <help-libidn@gnu.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 212
+Depends: libc6 (>= 2.17), libunistring2 (>= 0.9.7)
+Filename: pool/main/libi/libidn2/libidn2-0_2.3.2-2build1_arm64.deb
+Size: 66964
+MD5sum: 4023f70bd9aa575becc48313c151b602
+SHA1: 9c285f504ef2d4476a863445a80af35c1db8aaa2
+SHA256: aeb29cc8deedc0710a97e44088ef0271dfe1197e77c0a0fc0c5602e14aeb938f
+SHA512: b0312204daa345c2b0c48689437e178ac1910c1a9c38e94214b6d15affbb11cd8e18c71fee013e9e293c601c455fe62d58ff65d78e2fd1c906aeadb9564081ce
+Homepage: https://www.gnu.org/software/libidn/#libidn2
+Description: Internationalized domain names (IDNA2008/TR46) library
+Description-md5: 6db3016f9ad1788327b1e04cd1c8616e
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libk5crypto3
+Source: krb5
+Priority: required
+Section: libs
+Installed-Size: 291
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.19.2-2ubuntu0.13
+Suggests: krb5-doc, krb5-user
+Depends: libc6 (>= 2.33), libkrb5support0 (>= 1.16)
+Breaks: libgssapi-krb5-2 (<= 1.18~), libkrb5-3 (<= 1.18~)
+Filename: pool/main/k/krb5/libk5crypto3_1.19.2-2ubuntu0.13_arm64.deb
+Size: 91892
+MD5sum: f57351bcebf594c55ec610550b04a77a
+SHA1: 5a20ddaed949e6c8bfd126b21d8e285833b1de25
+SHA256: 73b89a1f6b5bb8f3c4febe1fb944b09fee24c944cec99b8e0e8a0961720c525b
+SHA512: 0239024e6d4f988616cef0692320f60d646e39d7d1110844b491629d886f8e20c266ae3864a5ea8cf92c45e0b99076eac6518efc6956a107eafcf71c05fea154
+Homepage: http://web.mit.edu/kerberos/
+Description: MIT Kerberos runtime libraries - Crypto Library
+Description-md5: 4b107bcb8481fee0b8b11744a386a6b0
+Multi-Arch: same
+Original-Maintainer: Sam Hartman <hartmans@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libkeyutils1
+Architecture: arm64
+Version: 1.6.1-2ubuntu3
+Multi-Arch: same
+Priority: required
+Section: misc
+Source: keyutils
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Christian Kastner <ckk@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 42
+Depends: libc6 (>= 2.17)
+Filename: pool/main/k/keyutils/libkeyutils1_1.6.1-2ubuntu3_arm64.deb
+Size: 10140
+MD5sum: 61d015db75d7a8ddca68beee40d62783
+SHA1: 9897eee88a364ee1f8bb2c87a4b0a31523ee0e23
+SHA256: fc26b34c487ea5187585ee0f2c67c738b97e8bae434cca4b546d86743b9e6c80
+SHA512: dbf051efdbccfc41bd0a6b7ab056af3e7c638e1dd9f20b971cf21379c8a3934c0930ed2660fcab835d41b467a2a2dc1135daae119d0969d3835a8e5646a9e6e5
+Homepage: https://people.redhat.com/~dhowells/keyutils/
+Description: Linux Key Management Utilities (library)
+Description-md5: 5c4d88a0a818e5ef897f2a9fa5c3ac2d
+Task: minimal, server-minimal
+
+Package: libkrb5-3
+Source: krb5
+Priority: required
+Section: libs
+Installed-Size: 1018
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.19.2-2ubuntu0.13
+Recommends: krb5-locales
+Suggests: krb5-doc, krb5-user
+Depends: libc6 (>= 2.34), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.18.2), libkeyutils1 (>= 1.5.9), libkrb5support0 (= 1.19.2-2ubuntu0.13), libssl3 (>= 3.0.0~~alpha1)
+Breaks: libapache2-mod-auth-kerb (<= 5.4-2.4), libsmbclient (<= 2:3.6.1-2), sssd (<= 1.2.1-4.3)
+Filename: pool/main/k/krb5/libkrb5-3_1.19.2-2ubuntu0.13_arm64.deb
+Size: 356580
+MD5sum: c52114ddd0470b78845462991f797615
+SHA1: 327baea7f8e61f7c22a3e3d3664a569e9c314fa2
+SHA256: 50809338ebe0474aafc79e7029a8cd1cae4c39c872a5e08c45d580814f406c21
+SHA512: be8a45c326d9c91501d9de1fa2aacdf12333e25406c95af5b2dee5c596764f8e8a7a85578fc11023ce3c3119ea2cf472776baad180b7aad6b45c9df52c9b8cc1
+Homepage: http://web.mit.edu/kerberos/
+Description: MIT Kerberos runtime libraries
+Description-md5: 07bb931a85fb24c6a0ef0f62a94bb26c
+Multi-Arch: same
+Original-Maintainer: Sam Hartman <hartmans@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libkrb5support0
+Source: krb5
+Priority: required
+Section: libs
+Installed-Size: 167
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.19.2-2ubuntu0.13
+Depends: libc6 (>= 2.34)
+Breaks: libgssapi-krb5-2 (<< 1.13~alpha1-1), libk5crypto3 (<< 1.16), libkadm5clnt-mit9 (<< 1.13~alpha1-1), libkadm5srv-mit9 (<< 1.13~alpha1-1), libkdb5-8 (<< 1.16)
+Filename: pool/main/k/krb5/libkrb5support0_1.19.2-2ubuntu0.13_arm64.deb
+Size: 34186
+MD5sum: 05664dfd4ab771f7c5657f05a8b891f1
+SHA1: 497de3c731e93436129d9b1101ca6afead7ec346
+SHA256: 380a91fedb5697280152eca0fe8c20f7d8de8404102cea63d632c79af006d667
+SHA512: 0dda18bdab7d26f18e6795daf718384e7e6522df6aa329772acf682ed43838f2fb9ad05630a38212dc75daebaec06e74d6cd61664148b54a45008de240de8f37
+Homepage: http://web.mit.edu/kerberos/
+Description: MIT Kerberos runtime libraries - Support library
+Description-md5: 4f3abf66dd7bfd20406fc400a05b0693
+Multi-Arch: same
+Original-Maintainer: Sam Hartman <hartmans@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: liblz4-1
+Architecture: arm64
+Version: 1.9.3-2build2
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: lz4
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Nobuhiro Iwamatsu <iwamatsu@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 132
+Depends: libc6 (>= 2.17)
+Breaks: liblz4-1a
+Replaces: liblz4-1a
+Filename: pool/main/l/lz4/liblz4-1_1.9.3-2build2_arm64.deb
+Size: 57640
+MD5sum: 2df0c4f7938941eb9b72491ec76ad3e0
+SHA1: 32c784043ab84237de58a234ab7f4bb0b5a9dd4f
+SHA256: 3e2274893e0963c758f0d18ba80d033736909373247a7deb211e9ff590a09133
+SHA512: fec252f133079d95ede4a8476eaed765acc0a4a2002adc3c1696823b55df8d3a6a910115b7025685cfab927c4be8ba84c1a2ee9b04ed5a3a8a55dbe2876cf476
+Homepage: https://github.com/Cyan4973/lz4
+Description: Fast LZ compression algorithm library - runtime
+Description-md5: c21cacb9494ced3b87993140a583422c
+Task: minimal, server-minimal
+
+Package: liblzma5
+Source: xz-utils
+Priority: required
+Section: libs
+Installed-Size: 278
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 5.2.5-2ubuntu1.2
+Depends: libc6 (>= 2.34)
+Breaks: liblzma2 (<< 5.1.1alpha+20110809-3~)
+Filename: pool/main/x/xz-utils/liblzma5_5.2.5-2ubuntu1.2_arm64.deb
+Size: 98546
+MD5sum: 183e6c40cb73d9cc3ba7117502dd328c
+SHA1: d58c2d58c4d37d868b4821dec15a3b088e3758e8
+SHA256: e98ef4ff8c23c34fd2fd13a341d69fd1240a0af790682c3afb93dac6c87d995a
+SHA512: 4a624cf3b6e23e5209eb6ac47da47414176cb25527c6d0a22528b56f2ca30ded3f54b3b686bb198a1017c32d22cc24f7dd09c5b696b7600548572f8b4f50edd3
+Homepage: https://tukaani.org/xz/
+Description: XZ-format compression library
+Description-md5: 0ceca09eb4ab99863be3578fa55e7d2b
+Multi-Arch: same
+Original-Maintainer: Jonathan Nieder <jrnieder@gmail.com>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libnettle8
+Architecture: arm64
+Version: 3.7.3-1build2
+Multi-Arch: same
+Priority: important
+Section: libs
+Source: nettle
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Magnus Holmgren <holmgren@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 340
+Depends: libc6 (>= 2.17)
+Filename: pool/main/n/nettle/libnettle8_3.7.3-1build2_arm64.deb
+Size: 169784
+MD5sum: f9401314baac187156abc7d1937fefa3
+SHA1: 3e971f6039ea090fe82b5a3d0a5d92616e238140
+SHA256: bcd667d9a51c2474f7ffc52807ab4a24f8b877b6da1a6f5b75e50e48ec4d634a
+SHA512: 54d756d003b22b39b318e760de4f816ffb56f6ef926b1a24876d8fff1239dd244740bb62916bddeb3d192635c5c58a11a9d6758eb5ab44dd706759f6d0fc91a4
+Homepage: http://www.lysator.liu.se/~nisse/nettle/
+Description: low level cryptographic library (symmetric and one-way cryptos)
+Description-md5: 9dcb77a61a93b06eb5b005f9c8c509a4
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libnsl2
+Architecture: arm64
+Version: 1.3.0-2build2
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libnsl
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 118
+Depends: libc6 (>= 2.33), libtirpc3 (>= 1.0.2)
+Filename: pool/main/libn/libnsl/libnsl2_1.3.0-2build2_arm64.deb
+Size: 41420
+MD5sum: c80243a8acf7684f280c01b13cd0fd7a
+SHA1: 228a84a42b6be672089bcec148467534b88acbef
+SHA256: ab2e58eed36da75635f248fad08a2dd3fbe92c9d1f5e44eb68a99db083e9a9c3
+SHA512: 729335990daedfbeea004bab8ac56cad59edeef248a277b3ae224c24b24637d0d1796e480462c2442314e85a8be471627d53ce772a43a07b47da46b73c03f06b
+Homepage: https://github.com/thkukuk/libnsl
+Description: Public client interface for NIS(YP) and NIS+
+Description-md5: 4c1cacf3967f03c84acb322d7186e004
+Task: minimal, server-minimal
+
+Package: libp11-kit0
+Source: p11-kit
+Priority: important
+Section: libs
+Installed-Size: 1292
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 0.24.0-6ubuntu0.1
+Depends: libc6 (>= 2.34), libffi8 (>= 3.4)
+Breaks: opencryptoki (<= 3.6.1+dfsg-1)
+Filename: pool/main/p/p11-kit/libp11-kit0_0.24.0-6ubuntu0.1_arm64.deb
+Size: 231238
+MD5sum: 0278aeef06bd7e1377a0a8cbb9e8642f
+SHA1: 0059dd5f456e88474d66dae22fdefbb3c77674ce
+SHA256: 0cfad0790be90ccb56de67e6c58a67d73e4769028eb19a2c0d799fa19478c2ff
+SHA512: 6e42655fb87c3e3efc557671d8d946f33f64fe6fb06316ceea39716c5070da0babb175a5e87de6ce9ef3744ca6126283b9e214283d2e52aab370b23aabe7b0eb
+Homepage: https://p11-glue.github.io/p11-glue/p11-kit.html
+Description: library for loading and coordinating access to PKCS#11 modules - runtime
+Description-md5: 35d0359f0f7422b8380df1a478394459
+Multi-Arch: same
+Original-Maintainer: Debian GnuTLS Maintainers <pkg-gnutls-maint@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libpam-modules
+Source: pam
+Priority: required
+Section: admin
+Installed-Size: 938
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.4.0-11ubuntu2.8
+Replaces: libpam-umask, libpam0g-util
+Provides: libpam-mkhomedir, libpam-motd, libpam-umask
+Conflicts: libpam-mkhomedir, libpam-motd, libpam-umask
+Pre-Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcrypt1 (>= 1:4.3.0), libdb5.3, libnsl2 (>= 1.0), libpam0g (>= 1.3.2), libselinux1 (>= 3.1~), libtirpc3 (>= 1.0.2), debconf (>= 0.5) | debconf-2.0, libpam-modules-bin (= 1.4.0-11ubuntu2.8)
+Filename: pool/main/p/pam/libpam-modules_1.4.0-11ubuntu2.8_arm64.deb
+Size: 278970
+MD5sum: 26f23f4814ac9d8eb47cf8e072fbab81
+SHA1: 6f704ae079450e64a8f7f776bfdd083a2b1ec0fc
+SHA256: a22db45b743fde8a2275cbaf64984baa055b277006bad1089a7c6fb28a677a01
+SHA512: 45b95dbada7256e95801502e376cb0f9b1e23ad964d6857ae96efa7b568202d4d6bf13d09b668cdc61c223bf1404121098707b74759d40e890f4048a9425a875
+Homepage: http://www.linux-pam.org/
+Description: Pluggable Authentication Modules for PAM
+Description-md5: ae68cd047dd83d2bfa182bc6628e0206
+Multi-Arch: same
+Original-Maintainer: Steve Langasek <vorlon@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libpam-modules-bin
+Source: pam
+Priority: required
+Section: admin
+Installed-Size: 222
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.4.0-11ubuntu2.8
+Replaces: libpam-modules (<< 1.1.3-8)
+Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcrypt1 (>= 1:4.3.0), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~)
+Filename: pool/main/p/pam/libpam-modules-bin_1.4.0-11ubuntu2.8_arm64.deb
+Size: 38586
+MD5sum: 9805789c0006a722397d9dd007197d7e
+SHA1: a49f9ca4d5ddb6a2e1de8344a34d55b0613bb469
+SHA256: c5ca3189e072d07d2f16a11bee8183de6fc5a4d60c0f0b6ded58bcea1dacd201
+SHA512: dc612aa294da6ccb8c520795b251afbcd03549e819b29f70a4233b6a918a7c635649952aba28dff81a23d5784446ba956563961c53b7ec638729b23adbf8057c
+Homepage: http://www.linux-pam.org/
+Description: Pluggable Authentication Modules for PAM - helper binaries
+Description-md5: 25d278fc7450d5202a9a137f71302e58
+Multi-Arch: foreign
+Original-Maintainer: Steve Langasek <vorlon@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libpam0g
+Source: pam
+Priority: required
+Section: libs
+Installed-Size: 221
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.4.0-11ubuntu2.8
+Replaces: libpam0g-util
+Suggests: libpam-doc
+Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), debconf (>= 0.5) | debconf-2.0
+Filename: pool/main/p/pam/libpam0g_1.4.0-11ubuntu2.8_arm64.deb
+Size: 59800
+MD5sum: 33b40cd49827a62533ff1e2128abbed3
+SHA1: 8de5d25a280fb23ba033af383e963f627f79c669
+SHA256: f61ae0342dfba2b6c6b61f3d46925371434a4719a251f7585f9baa1341fcc9e2
+SHA512: 0ebe141cfcaaefc6691d2d7a33eafac68e0f38391b0b4583010f556f90ed8e9ade1d3de97168507fc67f40cb3f8abaa2dd6ca976eaa522a549d63439fa1b1b53
+Homepage: http://www.linux-pam.org/
+Description: Pluggable Authentication Modules library
+Description-md5: af00a40029e1e1d2ad04c042c3b18095
+Multi-Arch: same
+Original-Maintainer: Steve Langasek <vorlon@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libpcre2-8-0
+Source: pcre2
+Priority: required
+Section: libs
+Installed-Size: 542
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 10.39-3ubuntu0.2
+Depends: libc6 (>= 2.17)
+Filename: pool/main/p/pcre2/libpcre2-8-0_10.39-3ubuntu0.2_arm64.deb
+Size: 203734
+MD5sum: 58083a1ae24394e64a3276bb7c3f903e
+SHA1: 3e519c7aaf8dd1107418219e17aa5d7bd403936f
+SHA256: fe4e89a79c959dc7df5f84133490c39230ada2f2949aa20638cfecbb1a0c52c4
+SHA512: 000d77945eae19080d7db62d62bfe279abb3968dc7fc45a13f772998c6fa93605cc0d56a550376df62c5e986197c77e79bd6d239febbb67056380a23bccdf90a
+Homepage: https://pcre.org/
+Description: New Perl Compatible Regular Expression Library- 8 bit runtime files
+Description-md5: c7a3d45ed09bfb032aada6998b70c4e1
+Multi-Arch: same
+Original-Maintainer: Matthew Vernon <matthew@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libseccomp2
+Source: libseccomp
+Priority: important
+Section: libs
+Installed-Size: 141
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 2.5.3-2ubuntu3~22.04.1
+Depends: libc6 (>= 2.17)
+Filename: pool/main/libs/libseccomp/libseccomp2_2.5.3-2ubuntu3~22.04.1_arm64.deb
+Size: 47926
+MD5sum: c78ac800caa61b9cd55172d2fa9af53a
+SHA1: 3bedcc5846d5ba8936c933941da4ac713ee472ad
+SHA256: cb80384b14df6cb3aec3e2cdc704f379310c8ef311aef5ae780a1aaed7ba0cf1
+SHA512: 9b516b168125c8a5a5e307d11e9a311590f3edcece2062d79237d461cacd3a9b090e600600ba95f8dc9becf89697cc4c221843be7d06788b6519d45ea4b92b44
+Homepage: https://github.com/seccomp/libseccomp
+Description: high level interface to Linux seccomp filter
+Description-md5: 7ee97a8161e83bfebc75870eb92bde51
+Multi-Arch: same
+Original-Maintainer: Kees Cook <kees@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libselinux1
+Architecture: arm64
+Version: 3.3-1build2
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libselinux
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian SELinux maintainers <selinux-devel@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 203
+Depends: libc6 (>= 2.34), libpcre2-8-0 (>= 10.22)
+Filename: pool/main/libs/libselinux/libselinux1_3.3-1build2_arm64.deb
+Size: 74408
+MD5sum: dc84efd674b61a9a8c95652aca1815b7
+SHA1: ea6548b5e1c886044164e17a82a8ad0491b58f41
+SHA256: 3a0726b2174a40fa28e74712867aa6e40d3d725543e8f668af9e9e59a28c817c
+SHA512: c283d24771adcfedd9891a434f9cea5dd8cb754dd5808b68f92ce6f2ce1d994f990cae2cff98986eb1872ee8f806b557b6f226fcca235d14bca6f67fb84a2b13
+Homepage: https://selinuxproject.org
+Description: SELinux runtime shared libraries
+Description-md5: 90f6e1cb06c527bc3fc11ec6f969c59c
+Task: minimal, server-minimal
+
+Package: libsemanage-common
+Architecture: all
+Version: 3.3-1build2
+Multi-Arch: foreign
+Priority: required
+Section: libs
+Source: libsemanage
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian SELinux maintainers <selinux-devel@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 37
+Filename: pool/main/libs/libsemanage/libsemanage-common_3.3-1build2_all.deb
+Size: 9874
+MD5sum: b0f04a6f724293448ac10fb4bc456404
+SHA1: 6edc395a76498f61833859020a4464c510cc5c7b
+SHA256: bb60d1049ed3d7838b395785cab09f2210c04878fcae9391ea3499f62d04ec2d
+SHA512: d99f5b358deba038304fc7e92427d44e49128c324910206e1705becaf05c4832af6108e31dc1a35d08135db59023fcfe694044c44ebf7bcb5b0e41b81959b7d6
+Homepage: https://selinuxproject.org
+Description: Common files for SELinux policy management libraries
+Description-md5: c7a0a093650c85e838f42492add9b46b
+Task: minimal, server-minimal
+
+Package: libsemanage2
+Architecture: arm64
+Version: 3.3-1build2
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libsemanage
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian SELinux maintainers <selinux-devel@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 279
+Depends: libsemanage-common (>= 3.3-1build2), libaudit1 (>= 1:2.2.1), libbz2-1.0, libc6 (>= 2.33), libselinux1 (>= 3.3), libsepol2 (>= 3.3)
+Breaks: policycoreutils (<< 3.0)
+Filename: pool/main/libs/libsemanage/libsemanage2_3.3-1build2_arm64.deb
+Size: 89298
+MD5sum: d63cb1090be55ef47c2d02d33baf1930
+SHA1: 28cf02e4316621a730224ef3501385a88c266cb3
+SHA256: 5f8792ee2ba7a3a8f455db43d8f76f575eb6966127bf94a40e247d969b8fac20
+SHA512: d09238316222129ef87b48087f66489ed7522ad733b2aaab2b64ba136041784bfdab9068838ced870db4618f271586e6bf2cda6b870e7b6b93bbbdd0c7564569
+Homepage: https://selinuxproject.org
+Description: SELinux policy management library
+Description-md5: 8998b538051f37f69c5f1bf9a005fa56
+Task: minimal, server-minimal
+
+Package: libsepol2
+Architecture: arm64
+Version: 3.3-1build1
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libsepol
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian SELinux maintainers <selinux-devel@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 699
+Depends: libc6 (>= 2.33)
+Filename: pool/main/libs/libsepol/libsepol2_3.3-1build1_arm64.deb
+Size: 274326
+MD5sum: a2eeb937da0e63678487f2e634bedd00
+SHA1: 6e5fda966761951ca0582139e059b826f70d7363
+SHA256: b4b44d8e1b6520217b7123f9a15073ab38704480fa8bf8949db988f21203c3d4
+SHA512: b7e512e1dee1cb4cc2d8bae6546f68949fff42b90b9dde1706daee727dc985a06a870981ff9aae9fc1be510f445129d133bfc77b21f75f288ac475a08499c18b
+Homepage: https://selinuxproject.org
+Description: SELinux library for manipulating binary security policies
+Description-md5: d569fae7efa3328b3d40879b104d9a63
+Task: minimal, server-minimal
+
+Package: libssl3
+Source: openssl
+Priority: required
+Section: libs
+Installed-Size: 5441
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 3.0.2-0ubuntu1.31
+Depends: libc6 (>= 2.34), debconf (>= 0.5) | debconf-2.0
+Filename: pool/main/o/openssl/libssl3_3.0.2-0ubuntu1.31_arm64.deb
+Size: 1810002
+MD5sum: 7f06d5994d00994e6a2ae236f1fab24d
+SHA1: 1ec04cfa59592300e7b55b85230fe138d8fbf7f8
+SHA256: 2d22fbeab7d42b8d1b380359d861f0fb5041978e1756c6fe3a2345c2b1c34b51
+SHA512: 8dd734fc3e6cf2646415905e0accaf1a49230cfcbc917a2f7b372f74690fc4353fbbaab6f72c61fea6e26ba8aa4d3b3ab6bc3b4d82ed207b71877637ee6df1b8
+Homepage: https://www.openssl.org/
+Description: Secure Sockets Layer toolkit - shared libraries
+Description-md5: 88547c6206c7fbc4fcc7d09ce100d210
+Multi-Arch: same
+Original-Maintainer: Debian OpenSSL Team <pkg-openssl-devel@alioth-lists.debian.net>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libstdc++6
+Source: gcc-12
+Priority: important
+Section: libs
+Installed-Size: 2691
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 12.3.0-1ubuntu1~22.04.5
+Replaces: libstdc++6-12-dbg (<< 4.9.0-3)
+Depends: gcc-12-base (= 12.3.0-1ubuntu1~22.04.5), libc6 (>= 2.34), libgcc-s1 (>= 4.5)
+Conflicts: scim (<< 1.4.2-1)
+Breaks: gcc-4.3 (<< 4.3.6-1), gcc-4.4 (<< 4.4.6-4), gcc-4.5 (<< 4.5.3-2)
+Filename: pool/main/g/gcc-12/libstdc++6_12.3.0-1ubuntu1~22.04.5_arm64.deb
+Size: 660858
+MD5sum: 4aac781a0986b4f85b22b628978521c3
+SHA1: 5782060b89a88bf030d529a11d33308cf36ec4f3
+SHA256: 411d9c59eff02773197a03e17966e9db0f257339d4a459e1a6cab0838277a3f8
+SHA512: 981af62a9d3327973ac65d706894fca03f5e0b918b901a6f6559c93c7cb587353185fb50fd319134b441700f72cf709411babce419811df62dd65beafaffa130
+Homepage: http://gcc.gnu.org/
+Description: GNU Standard C++ Library v3
+Description-md5: 724ab84919e0e220afb960e36463914d
+Multi-Arch: same
+Original-Maintainer: Debian GCC Maintainers <debian-gcc@lists.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libsystemd0
+Source: systemd
+Priority: required
+Section: libs
+Installed-Size: 1007
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 249.11-0ubuntu3.23
+Pre-Depends: libc6 (>= 2.34), libcap2 (>= 1:2.24-9~), libgcrypt20 (>= 1.9.0), liblz4-1 (>= 0.0~r122), liblzma5 (>= 5.1.1alpha+20120614), libzstd1 (>= 1.4.0)
+Filename: pool/main/s/systemd/libsystemd0_249.11-0ubuntu3.23_arm64.deb
+Size: 312454
+MD5sum: 9f8b9e4d88dbf7b1f05209cc5e1de6eb
+SHA1: 60b7e4f765bb796278c3bdb79c8e00f74c53512d
+SHA256: a50379fcab4a6b974c5ee983ab2abd4341768a857715f2e8b855d3610dd73389
+SHA512: 1b516d1e579ea19579793f30cd6ecc04a89496636b47844491813d4558c4e718b6aab9e2ec64469061b6250a1a8963e6dbf8cbdde202a3a1c43fbcbf32848f95
+Homepage: https://www.freedesktop.org/wiki/Software/systemd
+Description: systemd utility library
+Description-md5: 92180a6b506aa0eff52136aeb8212dc6
+Multi-Arch: same
+Original-Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libtasn1-6
+Priority: important
+Section: libs
+Installed-Size: 125
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 4.18.0-4ubuntu0.2
+Depends: libc6 (>= 2.17)
+Filename: pool/main/libt/libtasn1-6/libtasn1-6_4.18.0-4ubuntu0.2_arm64.deb
+Size: 43202
+MD5sum: b48fdb2c8886c39d85e2e026a84b8986
+SHA1: 0f0099b09ab14eb4b00a7833fdcc8168a7c1b304
+SHA256: d9f0ed3ca0cb86f6116bb59388aea92b021c05797b4fba7451a2fed594cb1e1e
+SHA512: 45f30f13b9922ae86d0edfc0f7a29410e9efcef085224075a89eb0133b3e52f981623482139d608f0e0467bc8117364452addec902debb645af68f123cbe73e9
+Homepage: https://www.gnu.org/software/libtasn1/
+Description: Manage ASN.1 structures (runtime)
+Description-md5: 30e58206970e536b50f4efb7e66940e1
+Multi-Arch: same
+Original-Maintainer: Debian GnuTLS Maintainers <pkg-gnutls-maint@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libtirpc-common
+Source: libtirpc
+Priority: required
+Section: libs
+Installed-Size: 32
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Version: 1.3.2-2ubuntu0.1
+Replaces: libtirpc1, libtirpc3 (<< 1.1.4-0.1~)
+Breaks: libtirpc1, libtirpc3 (<< 1.1.4-0.1~)
+Filename: pool/main/libt/libtirpc/libtirpc-common_1.3.2-2ubuntu0.1_all.deb
+Size: 7766
+MD5sum: 18833e0a44612341ffe2b47944d2a118
+SHA1: cf6d959365a50204726c687d2c23895a3a3f6b3f
+SHA256: cd7b220447999402e87d75f7cedcfad159a2e5d4236927a414d77f2932219bee
+SHA512: e752f0bb239c64e7e8dedddad483a0a7f04b3966badaab5d9360a7c2432a90ea4f17aaf8f0146c2507dbb69955ec17f582986d8a4d6d325288ced7c4dd273832
+Homepage: http://sourceforge.net/projects/libtirpc
+Description: transport-independent RPC library - common files
+Description-md5: f186b4d689860df1502b7e1917b6dad9
+Original-Maintainer: Josue Ortega <josue@debian.org>
+Multi-Arch: foreign
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libtirpc3
+Source: libtirpc
+Priority: required
+Section: libs
+Installed-Size: 215
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.3.2-2ubuntu0.1
+Depends: libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libtirpc-common (>= 1.3.2-2ubuntu0.1)
+Breaks: nfs-common (<< 1:1.2.8-7), nfs-kernel-server (<< 1:1.2.8-7)
+Filename: pool/main/libt/libtirpc/libtirpc3_1.3.2-2ubuntu0.1_arm64.deb
+Size: 82416
+MD5sum: d038a931f377c9cb7001b572090b5f7e
+SHA1: a4262f446f8c20147508ed5097190a3c68fd1fd9
+SHA256: 64b3eb9a689049c99e02d447b630879c5b2e0db50a18fe6c5dbf1db06d0833ec
+SHA512: 9992dbc5082636159c5f1ec743528390443bf2b5e0a613d8f733f7629ac41914bcb4600ed35f9f0ebe4034765cb8ae1ebc66e1817c8a2ccf218f8baf6be536ce
+Homepage: http://sourceforge.net/projects/libtirpc
+Description: transport-independent RPC library
+Description-md5: 604bfb6c9b5f2aed27c76dfa111bffcf
+Original-Maintainer: Josue Ortega <josue@debian.org>
+Multi-Arch: same
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libudev1
+Source: systemd
+Priority: required
+Section: libs
+Installed-Size: 346
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 249.11-0ubuntu3.23
+Depends: libc6 (>= 2.34)
+Filename: pool/main/s/systemd/libudev1_249.11-0ubuntu3.23_arm64.deb
+Size: 73462
+MD5sum: ac87784dcc303595f964f435db70ac24
+SHA1: 460f9ca1bf48ad4cf6817483fc9126ccd5aeb9c5
+SHA256: 23f6d546ce43012ddc5b24bf9428fd74be20e161f90058287af612f590e82731
+SHA512: 9716d3631f07766c8934e17fe43ee4a73da3d1dd664c4b644f302605a7e6e8efaa3645765a63e933e68b4abac2a8cb1aafa45bf6ee2c1e7f13c96c6825205116
+Homepage: https://www.freedesktop.org/wiki/Software/systemd
+Description: libudev shared library
+Description-md5: ace5b83d7b48187416c90173a93255b6
+Multi-Arch: same
+Original-Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: libunistring2
+Architecture: arm64
+Version: 1.0-1
+Multi-Arch: same
+Priority: important
+Section: libs
+Source: libunistring
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Jörg Frings-Fürst <debian@jff.email>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 1713
+Depends: libc6 (>= 2.34)
+Filename: pool/main/libu/libunistring/libunistring2_1.0-1_arm64.deb
+Size: 543770
+MD5sum: 9f448b59560ae3176440e4d8e01aba8f
+SHA1: d2460bd0c6038e4e21dbe024bcf2bfcb18693580
+SHA256: 59e4af5c1fac70d1fbc19f3c732331ace8449f1f7112887e7b56b8370bd8942b
+SHA512: b5952db27afb00427adc5fab3e0e3a04af24edbb54ca232d445abf009f7fe7d7154aa93c7fb24d61c90f3eb7f051395442bd08a9f6325c6fa442e168e06abe91
+Homepage: https://www.gnu.org/software/libunistring/
+Description: Unicode string library for C
+Description-md5: b202dbec3da512fe5ff554ac46cd2451
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libxxhash0
+Architecture: arm64
+Version: 0.8.1-1
+Multi-Arch: same
+Priority: important
+Section: libs
+Source: xxhash
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Josue Ortega <josue@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 56
+Depends: libc6 (>= 2.17)
+Filename: pool/main/x/xxhash/libxxhash0_0.8.1-1_arm64.deb
+Size: 20106
+MD5sum: a912d121a8a3f132ff23ca873e4df35c
+SHA1: 37f6daa09cd05986b2d90c2facd832cd14f88462
+SHA256: b8a08b708e903ca865ad74b8236e0e7092bbfd5b3754d862ff553ca8b4a6c95b
+SHA512: 01f523001b2b8c84a177c7644e2758703ca011f23e3cfc83d869961556cb8a1b554e8cd8eae6b0177e7cf5f695b129291f39264c77ec2f9706f241e200effea4
+Homepage: https://cyan4973.github.io/xxHash
+Description: shared library for xxhash
+Description-md5: 6bd5146e7d8c018b3155cacf897b1233
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: libzstd1
+Architecture: arm64
+Version: 1.4.8+dfsg-3build1
+Multi-Arch: same
+Priority: required
+Section: libs
+Source: libzstd
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Debian Med Packaging Team <debian-med-packaging@lists.alioth.debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 737
+Depends: libc6 (>= 2.17)
+Filename: pool/main/libz/libzstd/libzstd1_1.4.8+dfsg-3build1_arm64.deb
+Size: 311026
+MD5sum: d580fde9071824087797bdc265f0edce
+SHA1: 88a106a28cd29cfe0805b69b1564c412c3233678
+SHA256: 0102eb80384c2432c4be819663341a1c4e511d05f13ec1467643696531ec6491
+SHA512: 2e73ca6928fd7ec49ba6d28d876f9aa670e927b64a272c2b52efe1bc9a83bb95ee686b43ce774f05a7766efe1a275c199ece56616a9ad2cd940a563496d29725
+Homepage: https://github.com/facebook/zstd
+Description: fast lossless compression algorithm
+Description-md5: 5529781042229a3d4fc1e69daa94d736
+Task: minimal, server-minimal
+
+Package: passwd
+Source: shadow
+Priority: required
+Section: admin
+Installed-Size: 2185
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1:4.8.1-2ubuntu2.3
+Recommends: sensible-utils
+Depends: libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcrypt1 (>= 1:4.1.0), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libsemanage2 (>= 2.0.3), libpam-modules
+Filename: pool/main/s/shadow/passwd_4.8.1-2ubuntu2.3_arm64.deb
+Size: 762188
+MD5sum: 525097cb098fc02e77ac48e9f473377d
+SHA1: dc80987aac01b32921a78118fd744cd8f15dc3cd
+SHA256: 13abf2272fb7c4ab9e3d30adc7ff117f27098ff50dbeb3ad9528da473a09a845
+SHA512: 784d8ea316be04768761a4d6dcd0ff639393103f486516626c4a8bda2c51309c03ec089225a344cb47378a03baf0aa4ef611209ab2429aeb5b51908090c896b0
+Homepage: https://github.com/shadow-maint/shadow
+Description: change and administer password and group data
+Description-md5: 5bbd70e421ed3367a8299e53bd7afed4
+Multi-Arch: foreign
+Original-Maintainer: Shadow package maintainers <pkg-shadow-devel@lists.alioth.debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: perl-base
+Source: perl
+Priority: required
+Section: perl
+Installed-Size: 7518
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 5.34.0-3ubuntu1.13
+Replaces: libfile-path-perl (<< 2.18), libfile-temp-perl (<< 0.2311), libio-socket-ip-perl (<< 0.41), libscalar-list-utils-perl (<< 1:1.55), libsocket-perl (<< 2.031), libxsloader-perl (<< 0.30), perl (<< 5.10.1-12), perl-modules (<< 5.20.1-3)
+Suggests: perl, sensible-utils
+Provides: libfile-path-perl (= 2.18), libfile-temp-perl (= 0.2311), libio-socket-ip-perl (= 0.41), libscalar-list-utils-perl (= 1:1.55), libsocket-perl (= 2.031), libxsloader-perl (= 0.30), perlapi-5.34.0
+Conflicts: defoma (<< 0.11.12), doc-base (<< 0.10.3), mono-gac (<< 2.10.8.1-3), safe-rm (<< 0.8), update-inetd (<< 4.41)
+Pre-Depends: libc6 (>= 2.35), libcrypt1 (>= 1:4.1.0), dpkg (>= 1.17.17)
+Breaks: amanda-common (<< 1:3.3.9-2), backuppc (<< 3.3.1-2), bucardo (<< 5.5.0-1.1), debconf (<< 1.5.61), dh-haskell (<< 0.3), intltool (<< 0.51.0-4), kio-perldoc (<< 20.04.1-1), latexml (<< 0.8.4-2), libdevel-mat-dumper-perl (<< 0.42-3), libencode-arabic-perl (<< 14.2-2), libexception-class-perl (<< 1.42), libfile-path-perl (<< 2.18), libfile-spec-perl (<< 3.8000), libfile-temp-perl (<< 0.2311), libio-socket-ip-perl (<< 0.41), libmp3-tag-perl (<< 1.13-1.2), libsbuild-perl (<< 0.67.0-1), libscalar-list-utils-perl (<< 1:1.55), libsocket-perl (<< 2.031), libxsloader-perl (<< 0.30), mailagent (<< 1:3.1-81-2), perl (<< 5.34.0~), perl-modules (<< 5.34.0~), pod2pdf (<< 0.42-5.1), slic3r (<< 1.2.9+dfsg-6.1), slic3r-prusa (<< 1.37.0+dfsg-1.1), texinfo (<< 6.1.0.dfsg.1-8)
+Essential: yes
+Filename: pool/main/p/perl/perl-base_5.34.0-3ubuntu1.13_arm64.deb
+Size: 1712522
+MD5sum: 0978c0848c3c01bf239f3cc591c0ac70
+SHA1: caecfcec9a3e38850f943367c311abf239cb6146
+SHA256: 669c78ac95e08da128905b41c4427a38302bd5593a98395c1e110a406e006e71
+SHA512: 8a5bf1e805f522d0f70a954c9fd0f9fded3267202d27fb88d2ccf152acd15c3aa7bd3bba2711e107bf97d3ae93c98d66a35455d9743cb7be950c69d303a5e28b
+Homepage: http://dev.perl.org/perl5/
+Description: minimal Perl system
+Description-md5: 741b6438850603dbbe8e2d13289eb481
+Original-Maintainer: Niko Tyni <ntyni@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: sensible-utils
+Architecture: all
+Version: 0.0.17
+Multi-Arch: foreign
+Priority: required
+Section: utils
+Origin: Ubuntu
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Original-Maintainer: Anibal Monsalve Salazar <anibal@debian.org>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 59
+Replaces: debianutils (<= 2.32.3), manpages-pl (<= 20060617-3~)
+Filename: pool/main/s/sensible-utils/sensible-utils_0.0.17_all.deb
+Size: 20076
+MD5sum: 39e3738c0a7e1aac8620f57799aa9c95
+SHA1: 86c85ad82e05036d6809729012bf1d51f4f97d6e
+SHA256: 68fa82f5a319ffe48f51ea874117be3d6781c5f6b2ac4f172485fa690ebde4a3
+SHA512: 8ac30b9f392e11fcbebb4fa0bb4c44e50180a9715b81e4adb36471dc00395b8e2e514279d2395815871484f53eae502d3bc63133abb11969f292dc268048eefb
+Description: Utilities for sensible alternative selection
+Description-md5: 762f81736340b99921c41ac6bb08e2b1
+Task: minimal, server-minimal
+
+Package: tar
+Priority: required
+Section: utils
+Installed-Size: 936
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1.34+dfsg-1ubuntu0.1.22.04.7
+Replaces: cpio (<< 2.4.2-39)
+Suggests: bzip2, ncompress, xz-utils, tar-scripts, tar-doc
+Conflicts: cpio (<= 2.4.2-38)
+Pre-Depends: libacl1 (>= 2.2.23), libc6 (>= 2.34), libselinux1 (>= 3.1~)
+Breaks: dpkg-dev (<< 1.14.26)
+Essential: yes
+Filename: pool/main/t/tar/tar_1.34+dfsg-1ubuntu0.1.22.04.7_arm64.deb
+Size: 293322
+MD5sum: e96991323838e080b81eb9730d32db49
+SHA1: 328cd22497268bdf7a17e878986dd8ec446df431
+SHA256: 5c62ed34784cae3c596a0110c21a73cd2f827f82f8559af8626081741029d69f
+SHA512: b5f19c61595d039be202903ebe4797a1c9e03c435330593581d1ae86eb6a1a5d80849f13a24ea31c00ae4df3b8b38165c7d734696f8e2c0de73f34d55b0910f7
+Homepage: https://www.gnu.org/software/tar/
+Description: GNU version of the tar archiving utility
+Description-md5: 48033bf96442788d1f697785773ad9bb
+Multi-Arch: foreign
+Original-Maintainer: Janos Lenart <ocsi@debian.org>
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+
+Package: ubuntu-keyring
+Architecture: all
+Version: 2021.03.26
+Multi-Arch: foreign
+Priority: important
+Section: misc
+Origin: Ubuntu
+Maintainer: Dimitri John Ledkov <dimitri.ledkov@canonical.com>
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Installed-Size: 41
+Breaks: ubuntu-cloudimage-keyring (<< 2018.02.05)
+Replaces: ubuntu-cloudimage-keyring (<< 2018.02.05)
+Filename: pool/main/u/ubuntu-keyring/ubuntu-keyring_2021.03.26_all.deb
+Size: 20856
+MD5sum: 58f3369957565acd8a6cd32dbf2e4cbe
+SHA1: 414f97d1158a02564344f9a513668c7f3c56f37a
+SHA256: 0d0e7ed6b112f5d03eabf3c7eb01ebdacf9c57714b279e90495cfc58c8c4520f
+SHA512: 5ed5d515ae71d37af486a51f53ca061f1c89aa33a6db360ee94021c31014b7a80a7f8b1e10519990052a8853c669968b6c2beeb28d6e2da6157669a443ee4134
+Description: GnuPG keys of the Ubuntu archive
+Description-md5: 50b1d2c58bfd75a47173455de2fe5cfe
+Task: minimal, server-minimal
+Build-Essential: yes
+
+Package: zlib1g
+Source: zlib
+Priority: required
+Section: libs
+Installed-Size: 160
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: arm64
+Version: 1:1.2.11.dfsg-2ubuntu9.2
+Provides: libz1
+Depends: libc6 (>= 2.17)
+Conflicts: zlib1 (<= 1:1.0.4-7)
+Breaks: libxml2 (<< 2.7.6.dfsg-2), texlive-binaries (<< 2009-12)
+Filename: pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9.2_arm64.deb
+Size: 57006
+MD5sum: 6bbef0a6e9fcd76049a4fc71840c338b
+SHA1: 7dbd140f3047b896b9608ba343e5e4e897015e84
+SHA256: cfd99d1ca41e710fdd3f68bfdc4d36dd24e14377656764f00b215b89cf6976e8
+SHA512: 24f12b20f900108835ab0f89f0dd2653c1d305fad0b65e1eab32aecce7eca58b881c45fb1a4bb73271dfb9260146e87229cbbb1e5b99cf0eb8ee4a3b8e41b2d7
+Homepage: http://zlib.net/
+Description: compression library - runtime
+Description-md5: 567f396aeeb2b2b63295099aed237057
+Original-Maintainer: Mark Brown <broonie@debian.org>
+Multi-Arch: same
+Origin: Ubuntu
+Bugs: https://bugs.launchpad.net/ubuntu/+filebug
+Task: minimal, server-minimal
+

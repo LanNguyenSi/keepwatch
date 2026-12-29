@@ -1,0 +1,96 @@
+Package: kwalt
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwalt_1.0.deb
+Size: 648
+SHA256: ff06a210d98128daf5c863255f768ba27e9eb772a0d23713c5898e67f3538716
+
+Package: kwapp
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Pre-Depends: kwpre
+Depends: kwlib (>= 1.0), kwvirt, kwmissing | kwalt
+Recommends: kwrec
+Description: test package
+Description-md5: 
+Filename: pool/trixie-updates/kwapp_1.1.deb
+Size: 704
+SHA256: 5a3831df7d58e5b6991a3304c4cff5cf2a3da0d57d41cd6460531be93df5b203
+
+Package: kwdeep
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwdeep_1.0.deb
+Size: 652
+SHA256: 04726bce5c648ca31f7767109958084f14b5c137f98e94c49e23438f787714c9
+
+Package: kwf
+Version: 1.1
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Depends: kwfdep
+Description: test package
+Description-md5: 
+Filename: pool/trixie-updates/kwf_1.1.deb
+Size: 660
+SHA256: 0c25e122e38006863d2f2aa470615a396a541a9c1b6e671c692c42f6631c058e
+
+Package: kwfdep
+Version: 1.0
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwfdep_1.0.deb
+Size: 652
+SHA256: a977b56b565302f014c600434f9dc7d12d663ad471757287409ba592ca7148dd
+
+Package: kwlib
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwdeep
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwlib_1.0.deb
+Size: 660
+SHA256: c64f5e8b7c42c5f0fb40a011d13b487a4da3e4b716ced85310bfed47405062c1
+
+Package: kwpre
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwpre_1.0.deb
+Size: 648
+SHA256: 3f615db60498b795bde6d852fcbe10b3ad1b92541ffdffcb6fb3dc3852b7e866
+
+Package: kwprov
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Provides: kwvirt (= 1.0)
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwprov_1.0.deb
+Size: 668
+SHA256: a50f0b29beeeb6e4043fb985a4cc634b7736848a93e9edfe2eb346228c5ea9db
+
+Package: kwrec
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/trixie-security/kwrec_1.0.deb
+Size: 648
+SHA256: b1dfc15f4be90e37cac48358f01b1f23b5a7d0eeaed5f039780b37f967c51732
+
