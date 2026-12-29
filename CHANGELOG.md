@@ -8,6 +8,10 @@ report.
 
 ## [Unreleased]
 
+### Security
+
+- The redaction hides every password of a list of URL addresses in one pass (`tcp://h1, a:p1@h2, b:p2@h3`, parted by spaces, tabs or a comma and a space), where before each pass hid one; the host names between the passwords are replaced along with them. An entry with two such gaps before its user and password (`tcp://h1, a:p1@h2, h3, b:p2@h4`) is still shown; where another rule replaces a quoted value that held one of the gaps, a later pass can hide it.
+
 ## [0.10.0] - 2026-12-28
 
 The disk check copes with a very large mount table, secret flag values in

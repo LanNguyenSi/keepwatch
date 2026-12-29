@@ -105,6 +105,12 @@ var positives = []struct {
 	{"url scheme after an underscore", "_ssh://bob:s3cret@host.example", "s3cret", "_ssh://[REDACTED]@host.example"},
 
 	{"url second credential behind the first", "tcp://u:p@h1.example, bob:s3cret@h2.example", "s3cret", "tcp://[REDACTED]@h2.example"},
+	// A list of addresses is hidden as a whole in one pass, the host names
+	// between the passwords included.
+	{"url list, comma and space", "tcp://h1, a:s3cret1@h2, b:s3cret2@h3, c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, space", "tcp://h1 a:s3cret1@h2 b:s3cret2@h3 c:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, tab", "tcp://h1\ta:s3cret1@h2\tb:s3cret2@h3\tc:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
+	{"url list, a password in the first of four", "tcp://a:s3cret0@h1, b:s3cret1@h2, c:s3cret2@h3, d:s3cret3@h4", "s3cret", "tcp://[REDACTED]@h4"},
 	{"url after a word that looks like a mailto link", "https://example.com mailto:admin@example.com", "mailto:admin", "https://[REDACTED]@example.com"},
 	{"authorization after a color sequence", "\x1b[31mAuthorization: Bearer abcdef0123456789abcdef", "abcdef0123456789", "\x1b[31mAuthorization: [REDACTED]"},
 	{"cookie after a color sequence", "\x1b[0mCookie: sid=abcdef", "abcdef", "\x1b[0mCookie: [REDACTED]"},
@@ -1179,6 +1185,7 @@ func TestBuiltinPatternsOnAdversarialText(t *testing.T) {
 		"urls":                {strings.Repeat("a://@", 5000), false},
 		"user info, no @":     {"https://" + strings.Repeat("a:", 20000), false},
 		"scheme hops":         {strings.Repeat("a:// b ", 5000) + "x", false},
+		"address list":        {"tcp://h, " + strings.Repeat("a:hunter2@h, ", 5000), true},
 		"scheme, hop, colon":  {strings.Repeat("a://b, c:", 5000), false},
 		"control sequences":   {strings.Repeat("\x1b[", 20000) + fakeAWS, false},
 		"long PEM headers":    {strings.Repeat("-----begin ", 5000), false},

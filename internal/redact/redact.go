@@ -230,10 +230,13 @@ var builtin = []rule{
 	// space or a tab ("tcp://host, user:password@host"), when the user info
 	// has the form user:password; it comes first, so that a second
 	// credential behind the first one ("tcp://u:p@h1, bob:pw@h2") is covered
-	// too. A token alone behind such text ("tcp://host, token@host") is not,
-	// because it cannot be told from an address in a list of hosts. The
-	// second alternative is the user info right behind the scheme.
-	{re: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@|[^\s\x00/?#]+@)`), repl: "${1}" + Replacement + "@"},
+	// too. It repeats, so one match takes a whole list of addresses, host
+	// names between them included; the list ends before an entry that has two
+	// such gaps in front of its user:password ("tcp://u:p@h1, h2, bob:pw@h3").
+	// A token alone behind such text ("tcp://host, token@host") is not
+	// covered, because it cannot be told from an address in a list of hosts.
+	// The second alternative is the user info right behind the scheme.
+	{re: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@)+|[^\s\x00/?#]+@)`), repl: "${1}" + Replacement + "@"},
 	// An Authorization header as a quoted argument ends at its closing quote.
 	quotedHeader(`"`),
 	quotedHeader(`'`),
@@ -671,9 +674,10 @@ func replacementSpans(s string) [][2]int {
 
 // Clean returns s as safe to show: redacted, escaped (see Escape), redacted
 // again over the escaped text, cut to MaxFieldRunes. The result is one line
-// of valid UTF-8, and a fixed point of Clean, except where the user info of a
-// URL holds white space: there a second Clean can hide more. nil uses the
-// built-in patterns.
+// of valid UTF-8, and a fixed point of Clean, with one exception: a URL entry
+// with two gaps (runs of spaces or tabs) before its user and password stays
+// uncovered, and where another rule replaces a quoted value that held one of
+// the gaps, a later Clean can hide it. nil uses the built-in patterns.
 func (r *Redactor) Clean(s string) string {
 	if r == nil {
 		r = defaultRedactor
