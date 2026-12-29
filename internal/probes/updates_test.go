@@ -1086,7 +1086,7 @@ func TestSecurityUpdatesDependencyLookupFails(t *testing.T) {
 		"no installed package":      {Stdout: []byte("b\t\tnot-installed\nb\t1\tconfig-files\n")},
 		"the last line cut off":     {Stdout: []byte(noClash + "b\t2\tinstalled")},
 		"a field too few":           {Stdout: []byte(noClash + "b\t1\n")},
-		"a field too many":          {Stdout: []byte(noClash + "b\t1\tinstalled\tx\n")},
+		"a field too many":          {Stdout: []byte(noClash + "c\t1\tinstalled\tx\n")},
 		"an unknown status":         {Stdout: []byte(noClash + "b\t1\tsomething\n")},
 		"installed without source":  {Stdout: []byte(noClash + "\t1\tinstalled\n")},
 		"installed without version": {Stdout: []byte(noClash + "c\t\tinstalled\n")},
@@ -1190,7 +1190,8 @@ func TestSecurityUpdatesDependencyLookupBounds(t *testing.T) {
 }
 
 // A failure of a later batch counts every package, also when the security
-// update that pulls b in is only in that batch.
+// update that pulls b in is only in that batch and the failed answer can be
+// read but lacks its dependency.
 func TestSecurityUpdatesDependencyLookupLaterBatchFails(t *testing.T) {
 	pkgs := []depPkg{dep("a normal|:Depends: b"), dep("b new"), dep("z security|:Depends: b")}
 	for i := 0; i < 120; i++ {
@@ -1200,7 +1201,7 @@ func TestSecurityUpdatesDependencyLookupLaterBatchFails(t *testing.T) {
 	records := strings.SplitAfter(show, "\n\n")
 	r := depRunner(sim, policy, upgraded).
 		AddResult(showArgv(all[:100]...), inline(strings.Join(records[:100], ""), 0)).
-		AddResult(showArgv(all[100:]...), inline("", 100))
+		AddResult(showArgv(all[100:]...), inline(strings.ReplaceAll(strings.Join(records[100:], ""), "Depends: b\n", ""), 100))
 	o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
 	wantStatus(t, o, result.Fail)
 	if !eq(subjects(o), []string{"b", "z"}) || strings.Contains(o.Summary, "not counted") {
