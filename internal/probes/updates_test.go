@@ -806,7 +806,8 @@ func TestSecurityUpdatesDependenciesOfTheRealArchive(t *testing.T) {
 // are installed packages whose update is from -updates or -security,
 // "superseded" is one whose -updates candidate has superseded a security fix,
 // "new" and "new-updates" are not installed and come from -security or from
-// -updates only. relations are record lines such as "Depends: b".
+// -updates only, "kept" is installed, has a security fix and is kept back (it
+// has no Inst line). relations are record lines such as "Depends: b".
 type depPkg struct {
 	name, kind string
 	relations  []string
@@ -834,7 +835,12 @@ func depSimulation(pkgs []depPkg) (sim, policy, show string, upgraded, all []str
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].name < sorted[j].name })
 	var inst, pol, sh strings.Builder
 	installed := 0
+	var kept []depPkg
 	for _, p := range sorted {
+		if p.kind == "kept" {
+			kept = append(kept, p)
+			continue
+		}
 		pocket := "x-security"
 		if p.kind == "normal" || p.kind == "superseded" || p.kind == "new-updates" {
 			pocket = "x-updates"
@@ -860,7 +866,15 @@ func depSimulation(pkgs []depPkg) (sim, policy, show string, upgraded, all []str
 		}
 		sh.WriteString("Description: test\n  more: text\n .\n\n")
 	}
-	return aptOut(len(upgraded), installed, inst.String()), pol.String(), sh.String(), upgraded, all
+	sim = aptOut(len(upgraded), installed, inst.String())
+	for _, p := range kept {
+		// kept back packages are looked up behind the upgraded ones
+		upgraded = append(upgraded, p.name)
+		pol.WriteString(policyText(p.name, "2@x-security", "*1@dpkg"))
+		sim = strings.Replace(sim, "0 to remove and 0 not upgraded.", "0 to remove and 1 not upgraded.", 1)
+		sim = strings.Replace(sim, "Calculating upgrade...\n", "Calculating upgrade...\nThe following packages have been kept back:\n  "+p.name+"\n", 1)
+	}
+	return sim, pol.String(), sh.String(), upgraded, all
 }
 
 func depRunner(sim, policy string, upgraded []string) *fake.FakeRunner {
@@ -905,11 +919,13 @@ func TestSecurityUpdatesNewDependencies(t *testing.T) {
 		{"no puller", []string{"a normal", "n new"}, []string{"n"}},
 		{"new packages that need each other", []string{"a normal", "m new|:Depends: n", "n new|:Depends: m"}, []string{"m", "n"}},
 		{"only suggested", []string{"a normal|:Suggests: n", "n new"}, []string{"n"}},
+		{"pulled in only by new packages of -updates that need each other", []string{"a normal", "l new-updates|:Depends: m, n", "m new-updates|:Depends: l", "n new"}, []string{"n"}},
 		{"only of another architecture", []string{"a normal|:Depends: n", "n:armhf new"}, []string{"n:armhf"}},
 		{"needed by a new package without a puller", []string{"a normal|:Depends: n", "m new|:Depends: n", "n new"}, []string{"m", "n"}},
 		{"needed by a new package of -updates without a puller", []string{"a normal|:Depends: n", "m new-updates|:Depends: n", "n new"}, []string{"n"}},
 		// an installed package with a security update stays counted
 		{"installed package", []string{"a normal|:Depends: s", "s security"}, []string{"s"}},
+		{"kept back package", []string{"a normal|:Depends: b", "b new", "h kept"}, []string{"h"}},
 	}
 	// kernel packages are counted whoever pulls them in
 	for _, name := range []string{
@@ -958,6 +974,14 @@ func TestSecurityUpdatesNewDependencies(t *testing.T) {
 	}
 }
 
+// Only new packages of a security pocket are named as not counted.
+func TestSecurityUpdatesNotCountedNames(t *testing.T) {
+	sim, policy, show, upgraded, all := depSimulation([]depPkg{dep("a normal|:Depends: b, c"), dep("b new"), dep("c new-updates")})
+	o := execAt(updatesProbe(t, nil), depRunner(sim, policy, upgraded).AddResult(showArgv(all...), inline(show, 0)), lists(time.Hour), t0)
+	wantStatus(t, o, result.Pass)
+	wantSummary(t, o, "3 other upgrade(s) pending; 1 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: b;")
+}
+
 // Without an answer that can be read and that describes exactly the packages of
 // the simulation, every new security package is counted, and the check fails:
 // it does not report an error.
@@ -992,6 +1016,7 @@ func TestSecurityUpdatesDependencyLookupFails(t *testing.T) {
 		"another package":           {Stdout: []byte(join(recordA, recordB, strings.Replace(recordB, "Package: b", "Package: c", 1)))},
 		"a package instead":         {Stdout: []byte(change("Package: b", "Package: c"))},
 		"described twice":           {Stdout: []byte(join(recordA, recordB, recordB))},
+		"one twice for the other":   {Stdout: []byte(join(recordA, recordA))},
 		"another version":           {Stdout: []byte(change("Version: 2", "Version: 3"))},
 		"another architecture":      {Stdout: []byte(change("Architecture: amd64", "Architecture: armhf"))},
 		"a continuation first":      {Stdout: []byte(" x\n" + show)},

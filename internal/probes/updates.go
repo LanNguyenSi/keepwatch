@@ -799,7 +799,8 @@ func excludeNormalDependencies(ctx context.Context, env *Env, sim *aptSim) []str
 	for i := range sim.pkgs {
 		p := &sim.pkgs[i]
 		base, _, _ := strings.Cut(p.name, ":")
-		if p.oldVer == "" && p.security && normal[p.name] && !other[p.name] && !aptKernelRe.MatchString(base) {
+		// normal holds new packages only
+		if p.security && normal[p.name] && !other[p.name] && !aptKernelRe.MatchString(base) {
 			p.security = false
 			excluded = append(excluded, p.name)
 		}
