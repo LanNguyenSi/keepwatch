@@ -154,14 +154,18 @@ adjacent ones stop short.
     prefix stands in front of the quote (`[b'--password', b'secret']`); a
     doubled quote in a single-quoted YAML value (`'it''s secret'`) ends the
     value, and what follows it is shown;
-  - a URL entry with two gaps (runs of spaces or tabs) before its user and
-    password stays uncovered, also behind the addresses of a list that are
-    hidden (`tcp://u:p@h1, h2, bob:pw@h3` keeps `bob:pw`); where another rule
-    replaces a quoted value that held one of the gaps, a later `Clean` can hide
-    the entry (`internal/redact/redact.go:231#"it comes first, so that a second"`);
+  - in a list of URL addresses, an entry with two gaps (runs of spaces or tabs)
+    before its user and password stays uncovered, also behind the entries that
+    are hidden (`tcp://u:p@h1, h2, bob:pw@h3` keeps `bob:pw`), and a list also
+    ends at an address or password that holds a `/`, `?` or `#`; the further
+    entries are taken after all other redaction
+    (`internal/redact/redact.go:265#"listRule takes the further user:password entries"`);
+  - a URL that holds a value with white space which another rule replaces (an
+    `Authorization` or `Cookie` header, say): a second `Clean` can take what is
+    left as user info and hide more;
   - a name or a flag that is taken as a value asks for the value behind it
     (the values of the rules are matched together and followed on, see
-    `internal/redact/redact.go:270#"var valueRules"`); where only a NUL byte
+    `internal/redact/redact.go:284#"var valueRules"`); where only a NUL byte
     stands between the two (`pwd: password=` NUL `secret`), the second name is
     replaced and the value behind it is shown;
   - `redact.patterns` see the text after the built-in rules, so a longer

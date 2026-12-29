@@ -230,13 +230,11 @@ var builtin = []rule{
 	// space or a tab ("tcp://host, user:password@host"), when the user info
 	// has the form user:password; it comes first, so that a second
 	// credential behind the first one ("tcp://u:p@h1, bob:pw@h2") is covered
-	// too. It repeats, so one match takes a whole list of addresses, host
-	// names between them included; the list ends before an entry that has two
-	// such gaps in front of its user:password ("tcp://u:p@h1, h2, bob:pw@h3").
-	// A token alone behind such text ("tcp://host, token@host") is not
-	// covered, because it cannot be told from an address in a list of hosts.
-	// The second alternative is the user info right behind the scheme.
-	{re: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@)+|[^\s\x00/?#]+@)`), repl: "${1}" + Replacement + "@"},
+	// too. A token alone behind such text ("tcp://host, token@host") is not,
+	// because it cannot be told from an address in a list of hosts. The
+	// second alternative is the user info right behind the scheme. Further
+	// addresses of a list are taken by listRule.
+	{re: regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@|[^\s\x00/?#]+@)`), repl: "${1}" + Replacement + "@"},
 	// An Authorization header as a quoted argument ends at its closing quote.
 	quotedHeader(`"`),
 	quotedHeader(`'`),
@@ -262,6 +260,22 @@ var builtin = []rule{
 	{re: regexp.MustCompile(tokenStart + `[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b`), repl: "${1}" + Replacement},
 	// JSON web tokens
 	{re: regexp.MustCompile(tokenStart + `eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), repl: "${1}" + Replacement},
+}
+
+// listRule takes the further user:password entries of a list of URLs
+// ("tcp://h, u:p@h1, v:q@h2"), all in one match. It is not in builtin: it runs
+// after everything else, in Clean after the second redaction. Run earlier it
+// would take the start of a later secret for user info ("password:s3cr@t"), or
+// remove the context that the second redaction needs to hide more, and show
+// what is hidden without it. An entry that reads "name:[REDACTED]" by then, a
+// user name that ends in a secret word, is stepped over. A list ends before an
+// entry that has two gaps (runs of spaces or tabs) in front of its
+// user:password ("u:p@h1, h2, v:q@h3"), and at a "/", "?" or "#".
+var listRule = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)(?:[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:(?:[^\s\x00/?#]*@|\[REDACTED\]))*[^\s\x00/?#]*[ \t][ \t]*[^\s\x00/?#]*:[^\s\x00/?#]*@`)
+
+// hideList applies listRule.
+func hideList(s string) string {
+	return listRule.ReplaceAllString(s, "${1}"+Replacement+"@")
 }
 
 // valueRules are matched on the same text, not one after the other: a value
@@ -402,6 +416,11 @@ func New(extra []string) (*Redactor, error) {
 // character alone, control characters included: use Clean for text that is
 // going to be shown.
 func (r *Redactor) Redact(s string) string {
+	return hideList(r.redact(s))
+}
+
+// redact is Redact without listRule.
+func (r *Redactor) redact(s string) string {
 	for _, b := range builtin {
 		if b.values != nil {
 			s = replaceValues(b.values, s)
@@ -673,16 +692,16 @@ func replacementSpans(s string) [][2]int {
 }
 
 // Clean returns s as safe to show: redacted, escaped (see Escape), redacted
-// again over the escaped text, cut to MaxFieldRunes. The result is one line
-// of valid UTF-8, and a fixed point of Clean, with one exception: a URL entry
-// with two gaps (runs of spaces or tabs) before its user and password stays
-// uncovered, and where another rule replaces a quoted value that held one of
-// the gaps, a later Clean can hide it. nil uses the built-in patterns.
+// again over the escaped text, further list entries hidden (see listRule), cut
+// to MaxFieldRunes. The result is one line
+// of valid UTF-8, and a fixed point of Clean, except where a rule replaces a
+// value that held white space inside a URL: a second Clean can then take what
+// is left as user info and hide more. nil uses the built-in patterns.
 func (r *Redactor) Clean(s string) string {
 	if r == nil {
 		r = defaultRedactor
 	}
-	return truncate(r.Redact(Escape(r.Redact(s))), MaxFieldRunes)
+	return truncate(hideList(r.redact(Escape(r.redact(s)))), MaxFieldRunes)
 }
 
 // truncate cuts s to runes characters and ends a cut text with "...". The
