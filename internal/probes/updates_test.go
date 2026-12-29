@@ -1089,7 +1089,7 @@ func TestSecurityUpdatesDependencyLookupFails(t *testing.T) {
 		"a field too many":          {Stdout: []byte(noClash + "b\t1\tinstalled\tx\n")},
 		"an unknown status":         {Stdout: []byte(noClash + "b\t1\tsomething\n")},
 		"installed without source":  {Stdout: []byte(noClash + "\t1\tinstalled\n")},
-		"installed without version": {Stdout: []byte(noClash + "b\t\tinstalled\n")},
+		"installed without version": {Stdout: []byte(noClash + "c\t\tinstalled\n")},
 	} {
 		t.Run("dpkg-query "+name, func(t *testing.T) {
 			wantCounted(t, run(depRunner(sim, policy, upgraded).AddResult(argv, inline(show, 0)).AddResult(dpkgArgv, res)))
