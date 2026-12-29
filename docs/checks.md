@@ -205,7 +205,9 @@ have yet, and Ubuntu puts the version of a security upload into `-security` and
   package is the `Source:` field of its record (without one, the package
   itself), the installed side is what `dpkg-query -W` lists with files on the
   host (not `not-installed`, not `config-files`). What a package counted for
-  this reason needs is counted like what a security update needs.
+  this reason needs is counted like what a security update needs. This also
+  counts a package that a normal update splits off its own source package:
+  until that update is installed, the source is installed in the older version.
 
 Every alternative of a dependency and every `Provides` of a virtual package
 counts as a possible puller, on both sides; version constraints are ignored.
