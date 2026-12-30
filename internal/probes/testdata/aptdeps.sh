@@ -4,8 +4,9 @@
 # <release>-updates, in which the updates of installed packages depend on
 # packages that are not installed, and replaces the package sources of the host
 # with it. It adds a foreign architecture (armhf on arm64, else i386). The
-# Release files carry a Version, as the archives do: apt then prints an origin
-# as "kwtest:<version>/<suite>", and reads the pocket behind the slash.
+# Release files carry a Version, as the archives do (not in "noversion"): apt
+# then prints an origin as "kwtest:<version>/<suite>", and the pocket is behind
+# the slash.
 #
 #   aptdeps.sh <scenario>    build the repository for a scenario and install the packages
 #   aptdeps.sh restore       put the host's package sources back
@@ -19,6 +20,10 @@
 #             are in -security (kwlib also in -updates): no security fix is pending
 #   security  the same, with kwapp 1.1 and kwf 1.1 in -security
 #   mixed     as normal, and kwsec 1.1 in -security needs kwvirt
+#   noversion as mixed, with Release files without a Version: apt prints an
+#             origin as "kwtest:<suite>"
+#   nosuite   as mixed, with Release files without a Suite: apt prints the site
+#             in its place, "kwtest:localhost" for a file: source
 #
 # The other scenarios install kwbar 1.0 and kwold1 2.0 or 1.0 (both of the
 # source kwsrc); kwbar 1.1 in -updates needs kwnew1 2.0 (also of kwsrc), which
@@ -27,6 +32,10 @@
 #             under a new package name, and kwold1 stays installed
 #   replaced  as renamed, and kwnew1 replaces kwold1, which apt removes
 #   samesrc   kwold1 2.0 is installed: kwsrc is up to date
+#
+# In "removed", kwbar 1.0 and kwgone 1.0 are installed. kwbar 1.1 in -updates
+# needs kwnew1, which conflicts with and replaces kwgone, so apt removes
+# kwgone although -security has kwgone 1.1.
 set -eu
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 save=/etc/apt/kwsave
@@ -35,7 +44,7 @@ release=$(. /etc/os-release; echo "$VERSION_ID")
 arch=$(dpkg --print-architecture)
 if [ "$arch" = arm64 ]; then foreign=armhf; else foreign=i386; fi
 drop() {
-  dpkg --purge kwapp kwsec "kwf:$foreign" kwbar kwold1 >/dev/null 2>&1 || true
+  dpkg --purge kwapp kwsec "kwf:$foreign" kwbar kwold1 kwgone >/dev/null 2>&1 || true
 }
 if [ "${1:-}" = restore ]; then
   if [ -e $save/done ]; then
@@ -50,7 +59,7 @@ if [ "${1:-}" = restore ]; then
   exit 0
 fi
 sc=${1:?usage: aptdeps.sh <scenario>|restore}
-case $sc in normal | security | mixed | renamed | replaced | samesrc) ;; *) echo "aptdeps.sh: unknown scenario $sc" >&2; exit 2 ;; esac
+case $sc in normal | security | mixed | noversion | nosuite | renamed | replaced | samesrc | removed) ;; *) echo "aptdeps.sh: unknown scenario $sc" >&2; exit 2 ;; esac
 dpkg --add-architecture "$foreign"
 rm -rf /srv/kwdeps /tmp/kwpkg; mkdir -p /tmp/kwpkg
 mk() { # name version architecture [control line...]
@@ -80,11 +89,13 @@ mk kwbar 1.0 all
 mk kwbar 1.1 all 'Depends: kwnew1'
 mk kwold1 1.0 all 'Source: kwsrc'
 mk kwold1 2.0 all 'Source: kwsrc'
-if [ "$sc" = replaced ]; then
-  mk kwnew1 2.0 all 'Source: kwsrc' 'Conflicts: kwold1' 'Replaces: kwold1'
-else
-  mk kwnew1 2.0 all 'Source: kwsrc'
-fi
+mk kwgone 1.0 all
+mk kwgone 1.1 all
+case $sc in
+  replaced) mk kwnew1 2.0 all 'Source: kwsrc' 'Conflicts: kwold1' 'Replaces: kwold1' ;;
+  removed) mk kwnew1 2.0 all 'Source: kwsrc' 'Conflicts: kwgone' 'Replaces: kwgone' ;;
+  *) mk kwnew1 2.0 all 'Source: kwsrc' ;;
+esac
 suite() { # suite name_version...
   local s=$1
   shift
@@ -104,7 +115,10 @@ suite() { # suite name_version...
         echo; } >>"$dir/Packages"
     done
   done
-  { printf 'Origin: kwtest\nLabel: kwtest\nVersion: %s\nSuite: %s\nCodename: %s\nDate: %s\nArchitectures: %s %s\nComponents: main\nSHA256:\n' "$release" "$s" "$s" "$(date -Ru)" "$arch" "$foreign"
+  { printf 'Origin: kwtest\nLabel: kwtest\n'
+    [ "$sc" = noversion ] || printf 'Version: %s\n' "$release"
+    [ "$sc" = nosuite ] || printf 'Suite: %s\n' "$s"
+    printf 'Codename: %s\nDate: %s\nArchitectures: %s %s\nComponents: main\nSHA256:\n' "$s" "$(date -Ru)" "$arch" "$foreign"
     for a in "$arch" "$foreign"; do
       file=/srv/kwdeps/dists/$s/main/binary-$a/Packages
       echo " $(sha256sum "$file" | cut -d' ' -f1) $(stat -c %s "$file") main/binary-$a/Packages"
@@ -116,12 +130,16 @@ install="kwapp_1.0 kwsec_1.0 kwf_1.0"
 case $sc in
   normal) upd="$upd kwapp_1.1 kwf_1.1" ;;
   security) sec="$sec kwapp_1.1 kwf_1.1" ;;
-  mixed) upd="$upd kwapp_1.1 kwf_1.1"; sec="$sec kwsec_1.1" ;;
+  mixed | noversion | nosuite) upd="$upd kwapp_1.1 kwf_1.1"; sec="$sec kwsec_1.1" ;;
   renamed | replaced | samesrc)
     sec="kwnew1_2.0" upd="kwnew1_2.0 kwbar_1.1"
     old=1.0
     [ "$sc" != samesrc ] || old=2.0
     install="kwbar_1.0 kwold1_$old"
+    ;;
+  removed)
+    sec="kwnew1_2.0 kwgone_1.1" upd="kwnew1_2.0 kwbar_1.1"
+    install="kwbar_1.0 kwgone_1.0"
     ;;
 esac
 # the lists are split into words on purpose

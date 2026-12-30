@@ -1,0 +1,16 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following packages will be REMOVED:
+  kwgone*
+The following NEW packages will be installed:
+  kwnew1
+The following packages will be upgraded:
+  kwbar
+1 upgraded, 1 newly installed, 1 to remove and 0 not upgraded.
+Purg kwgone [1.0]
+Inst kwnew1 (2.0 kwtest:22.04/jammy-security, kwtest:22.04/jammy-updates [all])
+Inst kwbar [1.0] (1.1 kwtest:22.04/jammy-updates [all])
+Conf kwnew1 (2.0 kwtest:22.04/jammy-security, kwtest:22.04/jammy-updates [all])
+Conf kwbar (1.1 kwtest:22.04/jammy-updates [all])

@@ -1,0 +1,107 @@
+Package: kwalt
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwalt_1.0.deb
+Size: 454
+SHA256: c5e474be4e5bb62fe0eed6300fb7f5fda7088509ab82f01796cafb457178c5ee
+
+Package: kwapp
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Pre-Depends: kwpre
+Depends: kwlib (>= 1.0), kwvirt, kwmissing | kwalt
+Recommends: kwrec
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-updates/kwapp_1.1.deb
+Size: 516
+SHA256: 1a865f264cdd5217a916c7629a32a481f4527daebb3038dc121dedebaf05af44
+
+Package: kwdeep
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwdeep_1.0.deb
+Size: 458
+SHA256: 3fba2bf7bfeecbc0660e79c577f3f3f5133b1e05ff28b24a5819261b62921936
+
+Package: kwf
+Version: 1.1
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Depends: kwfdep
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-updates/kwf_1.1.deb
+Size: 468
+SHA256: 62b3f48cc5c5096482c5ac2fade5d2b941971cf7806bc2168b844409335a603c
+
+Package: kwfdep
+Version: 1.0
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwfdep_1.0.deb
+Size: 462
+SHA256: 9ba9bc4b8cd9386992e03731a2c78fae1770f1c8c1d99c14965ad4fec9255150
+
+Package: kwlib
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwdeep
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwlib_1.0.deb
+Size: 468
+SHA256: 6b5fe886774a3be80d3ba3b41b1a915f18292841096c86fc6e165e71557f7c6c
+
+Package: kwpre
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwpre_1.0.deb
+Size: 456
+SHA256: e1f3c4f8b91f2e2f581825b81305986145b1df05d0617c066abc959262bd8eed
+
+Package: kwprov
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Provides: kwvirt (= 1.0)
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwprov_1.0.deb
+Size: 476
+SHA256: 940d1a826779cd9348c3b7c8ad1ff10873d81c118e0f9c7b1c3b374bbb228f4c
+
+Package: kwrec
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwrec_1.0.deb
+Size: 454
+SHA256: 641a8f59c2cc87ac3fc1157905abc4c34f37e320bef293f59201c32380006deb
+
+Package: kwsec
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwvirt
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwsec_1.1.deb
+Size: 466
+SHA256: 2f86019e334d6bcbac9e12d8f9e7a2ff20ceced467ff629553291ff34bafc41a
+

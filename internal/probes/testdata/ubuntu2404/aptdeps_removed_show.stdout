@@ -1,0 +1,24 @@
+Package: kwbar
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwnew1
+Description: test package
+Description-md5: 
+Filename: pool/noble-updates/kwbar_1.1.deb
+Size: 472
+SHA256: 53a46d481a8229a0c6e06348a29fde95fa7078ad5bc00efe8dd67e1e1dd13a86
+
+Package: kwnew1
+Version: 2.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Source: kwsrc
+Conflicts: kwgone
+Replaces: kwgone
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwnew1_2.0.deb
+Size: 492
+SHA256: ea26dd45faa854edceac9f93d9546c27ecc0286802f377c128a90459942c6124
+

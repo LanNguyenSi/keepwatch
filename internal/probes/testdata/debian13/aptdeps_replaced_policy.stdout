@@ -9,3 +9,11 @@ kwbar:
         500 file:/srv/kwdeps trixie/main arm64 Packages
         500 file:/srv/kwdeps trixie/main armhf Packages
         100 /var/lib/dpkg/status
+kwold1:
+  Installed: 1.0
+  Candidate: 1.0
+  Version table:
+ *** 1.0 500
+        500 file:/srv/kwdeps trixie/main arm64 Packages
+        500 file:/srv/kwdeps trixie/main armhf Packages
+        100 /var/lib/dpkg/status
