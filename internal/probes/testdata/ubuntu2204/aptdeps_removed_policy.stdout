@@ -1,0 +1,22 @@
+kwbar:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps jammy-updates/main arm64 Packages
+        500 file:/srv/kwdeps jammy-updates/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps jammy/main arm64 Packages
+        500 file:/srv/kwdeps jammy/main armhf Packages
+        100 /var/lib/dpkg/status
+kwgone:
+  Installed: 1.0
+  Candidate: 1.1
+  Version table:
+     1.1 500
+        500 file:/srv/kwdeps jammy-security/main arm64 Packages
+        500 file:/srv/kwdeps jammy-security/main armhf Packages
+ *** 1.0 500
+        500 file:/srv/kwdeps jammy/main arm64 Packages
+        500 file:/srv/kwdeps jammy/main armhf Packages
+        100 /var/lib/dpkg/status

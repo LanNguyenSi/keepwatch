@@ -134,7 +134,7 @@ func TestSecurityUpdatesLocalRepositoryScenarios(t *testing.T) {
 		scenario string
 		want     want
 	}{
-		{"plain", want{result.Fail, "the security version 1.1 from", ""}},
+		{"plain", want{result.Fail, "1.0 -> 1.1 from", ""}},
 		{"superseded", want{result.Fail, "the security version 1.1 from", ""}},
 		{"phased", want{result.Fail, "", ""}},
 		{"phasedonly", want{result.Pass, "", ""}},

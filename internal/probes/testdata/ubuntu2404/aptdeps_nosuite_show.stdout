@@ -1,0 +1,107 @@
+Package: kwalt
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwalt_1.0.deb
+Size: 460
+SHA256: dd5e8a90954d8bde5347449826ab9a878b187e5cad0c5e47cfd43f2c92ed226e
+
+Package: kwapp
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Pre-Depends: kwpre
+Depends: kwlib (>= 1.0), kwvirt, kwmissing | kwalt
+Recommends: kwrec
+Description: test package
+Description-md5: 
+Filename: pool/noble-updates/kwapp_1.1.deb
+Size: 518
+SHA256: 91f520d65fdbd491eca3e03ae9c18f9485ca3d76cc87ce69159ed34edd093156
+
+Package: kwdeep
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwdeep_1.0.deb
+Size: 462
+SHA256: efeb30ddfd01068013206a4a1b5f0bc3f1af8f565e5c030f960533d8a8211a05
+
+Package: kwf
+Version: 1.1
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Depends: kwfdep
+Description: test package
+Description-md5: 
+Filename: pool/noble-updates/kwf_1.1.deb
+Size: 472
+SHA256: 2f6ab79848437ce5f2d8d0b2bdaf62d9ed3511ef70acc42c8981e5b91e3d7f68
+
+Package: kwfdep
+Version: 1.0
+Architecture: armhf
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwfdep_1.0.deb
+Size: 462
+SHA256: 2eb0f04087ec3f7f3b744a14492a7c29219e1578eab8cc39f76b459b389522b0
+
+Package: kwlib
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwdeep
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwlib_1.0.deb
+Size: 472
+SHA256: 0a7eac43602e2af825bc2a14987fc9dbebd94fb97be1760e3b40ca83cdee36e8
+
+Package: kwpre
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwpre_1.0.deb
+Size: 460
+SHA256: 193f0aaa048922c2c5c252de2c3e9df3379d0c4870efdf8020867f45c19764c1
+
+Package: kwprov
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Provides: kwvirt (= 1.0)
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwprov_1.0.deb
+Size: 480
+SHA256: 7c2b2b1ba994f8b5896fa336546f1a8985ed96f6ce5de8975e2b84b3d8d4be1a
+
+Package: kwrec
+Version: 1.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwrec_1.0.deb
+Size: 460
+SHA256: 9d89a4d3806b27b1be4d34bc584caf1d82e57e6433736a9ef4f72c836e00d1b2
+
+Package: kwsec
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwvirt
+Description: test package
+Description-md5: 
+Filename: pool/noble-security/kwsec_1.1.deb
+Size: 472
+SHA256: 92adaaefff5a5ef046ca83990dc14fc004e8e43213232416d0246c18018b8548
+

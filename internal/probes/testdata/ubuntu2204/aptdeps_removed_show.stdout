@@ -1,0 +1,24 @@
+Package: kwbar
+Version: 1.1
+Architecture: all
+Maintainer: kw <kw@example.test>
+Depends: kwnew1
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-updates/kwbar_1.1.deb
+Size: 468
+SHA256: bf5c23c597d4bfc06320378d3aa6bded41c4fcaf29d895fb793f8560cb885528
+
+Package: kwnew1
+Version: 2.0
+Architecture: all
+Maintainer: kw <kw@example.test>
+Source: kwsrc
+Conflicts: kwgone
+Replaces: kwgone
+Description: test package
+Description-md5: 4a5dac7bfe21c4e5a37d14def7973424
+Filename: pool/jammy-security/kwnew1_2.0.deb
+Size: 486
+SHA256: 88c151a792d2c15fad4713a8a1ce5ffd458fa1ac98c76a9acbf1e3a39a1c7bac
+

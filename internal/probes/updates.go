@@ -49,9 +49,9 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 //	        fail. It works with /var/cache/apt and /var/lib/apt mounted
 //	        read-only (as a systemd unit with ProtectSystem=strict has them).
 //	apt-cache policy -- <package>...
-//	        for the packages the simulation upgrades and for the ones it
-//	        keeps back: the versions each package has, newest first, with the
-//	        pockets that carry them. No lock, no write, exit status 0;
+//	        for the packages the simulation upgrades, for the ones it keeps
+//	        back and for the installed ones it removes: the versions each
+//	        package has, newest first, with the pockets that carry them. No lock, no write, exit status 0;
 //	        apt-cache exits 100 on every error ("E: ..." on stderr), which is
 //	        error here. The packages are named in batches of at most 100,
 //	        after "--", each name matched against a strict pattern first; at
@@ -145,10 +145,27 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // security pocket carries a version newer than the installed one, it is a
 // pending security update whose detail says that apt keeps it back.
 // The simulation leaves such a package alone, so a fix for it would otherwise
-// never be seen.
+// never be seen. The same holds for a package that the upgrade removes (a
+// "Remv" line, "Purg" when the host purges): one with an installed version is
+// looked up, and with a newer security version it is a pending security update
+// whose detail says that apt would remove it. A "Remv" or "Purg" line of
+// another form is error; one without a version names a package that is not
+// installed and is not looked up.
 //
-// New packages. A package that is newly installed from a security pocket is
-// not always a security fix: a normal update can need a package that the host
+// The pockets of an Inst line. apt prints an origin of the candidate as
+// "<label>:<version>/<suite>", "<label>:<suite>" (a repository whose Release
+// file has no Version) or without the "<label>:", and where it knows no suite
+// it prints the site, or "localhost", in the place of the suite
+// (PkgFileIteratorToRelString in apt-pkg/pkgcache.cc). The pocket is the text
+// after the last "/" and then after the last ":". A newly installed package
+// with an origin that shows only a site (aptShowsNoSuite) may come from a
+// security pocket, so it counts, with a detail that says that the pocket is
+// unclear. For an installed package such an origin changes nothing: it is
+// judged by the versions apt-cache policy lists, which find no pocket in a
+// repository that is named without a suite.
+//
+// New packages. A package that is newly installed from a security pocket (or
+// from an unclear one, see above) is not always a security fix: a normal update can need a package that the host
 // does not have yet, and Ubuntu puts the version of a security upload into
 // "-security" and "-updates" alike. Such a package is not counted only when
 // all of this holds: an installed package whose own update is not a security
@@ -172,9 +189,8 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // that apt only installs because a security update forces it is not told apart
 // from any other normal update; only the dependencies of the candidate are
 // followed, not those of a security version that the candidate has superseded;
-// a source package that was renamed together with the fix has no installed
-// package to be compared with; and a package that the upgrade would remove
-// ("Remv") is not looked up at all, so its own security fix is not seen.
+// and a source package that was renamed together with the fix has no installed
+// package to be compared with.
 //
 // The dependencies and the source come from "apt-cache show
 // --no-all-versions", which prints the record of the candidate. ("show
@@ -194,7 +210,9 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 //
 // Result: fail with one evidence item per package (subject: the package name,
 // detail: old and new version, the pocket and the security version when the
-// candidate does not come from it), sorted and limited to 100 items. The age
+// candidate does not come from it; for a package that apt keeps back or would
+// remove, and for an unclear pocket, the detail says so), sorted and limited
+// to 100 items. The age
 // of the package lists is that of the newest
 // /var/lib/apt/lists/*InRelease (the time of its publication, see
 // aptListsGlob), so it cannot tell a host that was never updated since from one
@@ -421,13 +439,16 @@ func durationText(d time.Duration) string {
 	return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
 }
 
-// aptPkg is one package "Inst" line of the simulation.
+// aptPkg is one package of the simulation: an "Inst" line, or a kept back or
+// removed package that has a newer security version.
 type aptPkg struct {
 	name, oldVer, newVer string
 	arch                 string   // the architecture of the candidate
 	pockets              []string // the "-security" pockets of the candidate, sorted
 	security             bool
 	kept                 bool   // apt keeps the package back; it is not in the simulation's Inst lines
+	removed              bool   // the upgrade removes the package; it is not in the simulation's Inst lines
+	unclear              bool   // newly installed, with an origin that shows no suite and none of a security pocket
 	secVer, secPocket    string // the newest security version above the installed one (see lookupPolicy)
 }
 
@@ -436,6 +457,12 @@ type aptPkg struct {
 func (p aptPkg) detail() string {
 	if p.kept {
 		return fmt.Sprintf("kept back by apt (held, or blocked by a dependency); installed %s, the security version %s from %s is newer", p.oldVer, p.secVer, p.secPocket)
+	}
+	if p.removed {
+		return fmt.Sprintf("apt's dist-upgrade would remove it; installed %s, the security version %s from %s is newer", p.oldVer, p.secVer, p.secPocket)
+	}
+	if p.unclear {
+		return fmt.Sprintf("(new) -> %s, the pocket is unclear (apt shows a site and no suite for its origin), so it counts as a security update", p.newVer)
 	}
 	if len(p.pockets) > 0 {
 		return fmt.Sprintf("%s -> %s from %s", orNone(p.oldVer), p.newVer, strings.Join(p.pockets, ", "))
@@ -446,6 +473,7 @@ func (p aptPkg) detail() string {
 type aptSim struct {
 	pkgs        []aptPkg
 	keptBack    []string // names under the headings of aptKeptHeadings, sorted
+	removed     []string // names of the "Remv" and "Purg" lines with a version, sorted
 	notUpgraded int
 }
 
@@ -464,14 +492,17 @@ var aptKeptHeadings = map[string]bool{
 var (
 	aptSummaryRe = regexp.MustCompile(`^(\d+) upgraded, (\d+) newly installed(?:, (\d+) reinstalled)?(?:, (\d+) downgraded)?, (\d+) to remove and (\d+) not upgraded\.$`)
 	aptInstRe    = regexp.MustCompile(`^Inst (\S+) (?:\[(\S+)\] )?\((\S+) (.+) \[(\S+)\]\)(?: \[[^\[\]]*\])*$`)
-	aptNameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$`)
-	aptPocketRe  = regexp.MustCompile(`^[a-z][a-z0-9.]*(-infra|-apps)?-security$`)
-	aptLinePfx   = []string{
+	// "Remv <name> [<installed version>]", followed by the lists of packages
+	// that the removal leaves broken for a moment (pkgSimulate::ShortBreaks).
+	aptRemoveRe = regexp.MustCompile(`^(?:Remv|Purg) (\S+)(?: \[([^\[\]\s]+)\])?(?: \[[^\[\]]*\])*$`)
+	aptNameRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$`)
+	aptPocketRe = regexp.MustCompile(`^[a-z][a-z0-9.]*(-infra|-apps)?-security$`)
+	aptLinePfx  = []string{
 		"Reading package lists", "Building dependency tree", "Reading state information",
 		"Calculating upgrade", "Correcting dependencies", "Done",
 		"The following ", "Suggested packages:", "Recommended packages:", "Use 'apt autoremove'",
 		"NOTE: This is only a simulation!",
-		"Conf ", "Remv ", "Purg ",
+		"Conf ",
 	}
 )
 
@@ -482,6 +513,7 @@ func parseAptSimulation(out string) (aptSim, error) {
 	var upgraded, installed, reinstalled int
 	inKept := false
 	seenKept := map[string]bool{}
+	seenRemoved := map[string]bool{}
 	for i, line := range strings.Split(out, "\n") {
 		line = strings.TrimRight(line, "\r")
 		if inKept && line != "" && line[0] == ' ' {
@@ -517,6 +549,17 @@ func parseAptSimulation(out string) (aptSim, error) {
 			}
 			sim.pkgs = append(sim.pkgs, p)
 			continue
+		case strings.HasPrefix(line, "Remv ") || strings.HasPrefix(line, "Purg "):
+			m := aptRemoveRe.FindStringSubmatch(line)
+			if m == nil || !aptNameRe.MatchString(m[1]) {
+				return aptSim{}, fmt.Errorf("line %d: cannot read the removal line %s", i+1, quoted(line))
+			}
+			// without a version there is no installed package to look up
+			if m[2] != "" && !seenRemoved[m[1]] {
+				seenRemoved[m[1]] = true
+				sim.removed = append(sim.removed, m[1])
+			}
+			continue
 		}
 		known := false
 		for _, pfx := range aptLinePfx {
@@ -540,6 +583,7 @@ func parseAptSimulation(out string) (aptSim, error) {
 	}
 	sort.Slice(sim.pkgs, func(i, j int) bool { return sim.pkgs[i].name < sim.pkgs[j].name })
 	sort.Strings(sim.keptBack)
+	sort.Strings(sim.removed)
 	return sim, nil
 }
 
@@ -558,14 +602,33 @@ func parseAptInst(line string) (aptPkg, error) {
 	seen := map[string]bool{}
 	for _, origin := range strings.Split(m[4], ", ") {
 		pocket := origin[strings.LastIndexByte(origin, '/')+1:]
-		if aptPocketRe.MatchString(pocket) && !seen[pocket] {
-			seen[pocket] = true
-			p.pockets = append(p.pockets, pocket)
+		pocket = pocket[strings.LastIndexByte(pocket, ':')+1:]
+		if aptPocketRe.MatchString(pocket) {
+			if !seen[pocket] {
+				seen[pocket] = true
+				p.pockets = append(p.pockets, pocket)
+			}
+		} else if p.oldVer == "" && aptShowsNoSuite(origin) {
+			p.unclear = true
 		}
 	}
 	sort.Strings(p.pockets)
-	p.security = len(p.pockets) > 0
+	p.unclear = p.unclear && len(p.pockets) == 0
+	p.security = len(p.pockets) > 0 || p.unclear
 	return p, nil
+}
+
+// aptShowsNoSuite reports whether an origin of an Inst line has a site, or
+// "localhost", in the place of the suite. An origin with a "/" behind the label
+// has a version and a suite. Without one, "<label>:<suite>" and "<label>:<site>"
+// look alike: a site is "localhost", a name with a dot, or an IPv6 address
+// (more than one ":"). A host name of one word is not told from a suite.
+func aptShowsNoSuite(origin string) bool {
+	rest := origin[strings.LastIndexByte(origin, ':')+1:]
+	if strings.Contains(rest, "/") {
+		return false
+	}
+	return rest == "localhost" || strings.Contains(rest, ".") || strings.Count(origin, ":") > 1
 }
 
 var (
@@ -661,10 +724,10 @@ func classifyAptPolicyLine(line string) aptLine {
 }
 
 // lookupPolicy asks apt-cache policy for the packages the simulation
-// upgrades and for the packages it keeps back, and marks as security updates
-// those that have a newer version in a security pocket than the installed one
-// (see securityUpdates). A kept back package with such a version is added to
-// the packages as a pending security update. It returns a non-nil outcome (an
+// upgrades, keeps back and removes, and marks as security updates those that
+// have a newer version in a security pocket than the installed one (see
+// securityUpdates). A kept back or removed package with such a version is added
+// to the packages as a pending security update. It returns a non-nil outcome (an
 // error) when the answer cannot be had or understood.
 func lookupPolicy(ctx context.Context, env *Env, sim *aptSim) *Outcome {
 	var names []string
@@ -682,8 +745,14 @@ func lookupPolicy(ctx context.Context, env *Env, sim *aptSim) *Outcome {
 			names = append(names, name)
 		}
 	}
+	for _, name := range sim.removed {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
 	if len(names) > aptPolicyMax {
-		return errorOutcome("%d packages are to be upgraded or are kept back, more than the %d whose security versions are looked up", len(names), aptPolicyMax)
+		return errorOutcome("%d packages are to be upgraded or removed or are kept back, more than the %d whose security versions are looked up", len(names), aptPolicyMax)
 	}
 	newer := map[string]aptNewerSecurity{}
 	for len(names) > 0 {
@@ -721,6 +790,17 @@ func lookupPolicy(ctx context.Context, env *Env, sim *aptSim) *Outcome {
 			sim.pkgs = append(sim.pkgs, aptPkg{name: name, oldVer: f.installed, kept: true, security: true, secVer: f.version, secPocket: f.pocket})
 		}
 	}
+	// a removed package that also has an Inst line or is kept back is there
+	// already, and is judged as such
+	listed := map[string]bool{}
+	for _, p := range sim.pkgs {
+		listed[p.name] = true
+	}
+	for _, name := range sim.removed {
+		if f, ok := newer[name]; ok && !listed[name] {
+			sim.pkgs = append(sim.pkgs, aptPkg{name: name, oldVer: f.installed, removed: true, security: true, secVer: f.version, secPocket: f.pocket})
+		}
+	}
 	sort.Slice(sim.pkgs, func(i, j int) bool { return sim.pkgs[i].name < sim.pkgs[j].name })
 	return nil
 }
@@ -750,7 +830,7 @@ func excludeNormalDependencies(ctx context.Context, env *Env, sim *aptSim) []str
 	var names []string          // their names, sorted as sim.pkgs is
 	wanted := false             // a package that the rule could leave out
 	for _, p := range sim.pkgs {
-		if _, seen := pkgs[p.name]; seen || p.kept {
+		if _, seen := pkgs[p.name]; seen || p.kept || p.removed {
 			continue
 		}
 		pkgs[p.name] = p

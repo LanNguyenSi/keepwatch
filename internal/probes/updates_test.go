@@ -31,11 +31,14 @@ var policyHead = len(policyHeadArgv)
 
 var instUpgrade = regexp.MustCompile(`^Inst (\S+) \[(\S+)\] \((\S+) (.+?) \[[^\]]*\]\)`)
 
+var removeLine = regexp.MustCompile(`^(?:Remv|Purg) (\S+) \[\S+\]`)
+
 // instNames returns the names the probe asks apt-cache about for a
 // simulation: the upgraded packages that have an installed version, sorted,
-// then the kept back packages, sorted.
+// then the kept back packages, sorted, then the removed packages that have a
+// version, sorted.
 func instNames(sim string) []string {
-	var names, kept []string
+	var names, kept, removed []string
 	inKept := false
 	for _, l := range strings.Split(sim, "\n") {
 		if inKept && strings.HasPrefix(l, " ") {
@@ -46,10 +49,14 @@ func instNames(sim string) []string {
 		if m := instUpgrade.FindStringSubmatch(l); m != nil {
 			names = append(names, m[1])
 		}
+		if m := removeLine.FindStringSubmatch(l); m != nil {
+			removed = append(removed, m[1])
+		}
 	}
 	sort.Strings(names)
 	sort.Strings(kept)
-	return append(names, kept...)
+	sort.Strings(removed)
+	return append(append(names, kept...), removed...)
 }
 
 // withPolicy registers, for the upgraded packages of a simulation, an
@@ -296,14 +303,135 @@ func TestSecurityUpdatesPockets(t *testing.T) {
 		out = strings.Replace(out, "1 reinstalled", "0 reinstalled", 1)
 		wantStatus(t, execAt(updatesProbe(t, nil), aptRunner(out), lists(time.Hour), t0), result.Error)
 	})
-	t.Run("removals are noted, kept-back packages are looked up", func(t *testing.T) {
+	t.Run("removed and kept-back packages are looked up", func(t *testing.T) {
 		out := "Reading package lists...\nThe following packages have been kept back:\n  held-pkg\nThe following packages will be REMOVED:\n  old\n" +
 			"0 upgraded, 0 newly installed, 1 to remove and 1 not upgraded.\nRemv old [1]\n"
 		r := newRunner().AddResult(aptArgv, inline(out, 0)).
-			AddResult(policyArgv("held-pkg"), inline(policyText("held-pkg", "2.0@noble-updates", "*1.0@dpkg"), 0))
+			AddResult(policyArgv("held-pkg", "old"), inline(policyText("held-pkg", "2.0@noble-updates", "*1.0@dpkg")+policyText("old", "*1@dpkg"), 0))
 		o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
 		wantStatus(t, o, result.Pass)
 		wantSummary(t, o, "1 package(s) not upgraded")
+	})
+}
+
+// The origins of a newly installed package: the pocket is the text after the
+// last "/" and then after the last ":", and an origin that shows a site and no
+// suite may be a security pocket. apt-cache show is not registered, so a new
+// package of a security or an unclear pocket stays counted.
+func TestSecurityUpdatesNewPackageOrigins(t *testing.T) {
+	const unclear = "(new) -> 1.1, the pocket is unclear (apt shows a site and no suite for its origin), so it counts as a security update"
+	cases := []struct {
+		origin string
+		detail string // empty: not counted
+	}{
+		{"Ubuntu:noble-security", "(new) -> 1.1 from noble-security"},
+		{"noble-security", "(new) -> 1.1 from noble-security"},
+		{"a/b:noble-security", "(new) -> 1.1 from noble-security"},
+		{"a:noble-security, b:noble-security", "(new) -> 1.1 from noble-security"},
+		{"kwtest:noble-updates", ""},
+		{"kwtest:1.0/stable", ""},
+		{"kwtest:stable", ""},
+		// a host name of one word is not told from a suite
+		{"kwtest:mirror", ""},
+		{"localhost", unclear},
+		{"kwtest:localhost", unclear},
+		{"repo.example.com", unclear},
+		{"kwtest:repo.example.com", unclear},
+		{"a/b:repo.example.com", unclear},
+		{"127.0.0.1", unclear},
+		{"fd00::1", unclear},
+		{"kwtest:fd00::1", unclear},
+		{"Ubuntu:24.04/noble-updates, localhost", unclear},
+		{"localhost, Ubuntu:24.04/noble-updates", unclear},
+		{"localhost, kwtest:noble-security", "(new) -> 1.1 from noble-security"},
+	}
+	for _, c := range cases {
+		t.Run(c.origin, func(t *testing.T) {
+			sim := aptOut(0, 1, fmt.Sprintf("Inst pkg-a (1.1 %s [amd64])\n", c.origin))
+			o := execAt(updatesProbe(t, nil), aptRunner(sim), lists(time.Hour), t0)
+			if c.detail == "" {
+				wantStatus(t, o, result.Pass)
+				return
+			}
+			wantStatus(t, o, result.Fail)
+			if !eq(subjects(o), []string{"pkg-a"}) || o.Evidence[0].Detail != c.detail {
+				t.Fatalf("evidence %+v", o.Evidence)
+			}
+		})
+	}
+}
+
+// The packages that the upgrade removes: "Remv" lines, "Purg" when the host
+// purges. want maps the counted packages to the start of their detail.
+func TestSecurityUpdatesRemovals(t *testing.T) {
+	fix := func(name string) string { return policyText(name, "2.0@noble-security", "*1.0@dpkg") }
+	const removed = "apt's dist-upgrade would remove it; installed 1.0, the security version 2.0 from noble-security is newer"
+	simOf := func(lines ...string) string { return aptOut(0, 0, strings.Join(lines, "\n")+"\n") }
+	cases := []struct {
+		name   string
+		sim    string
+		asked  []string // the names apt-cache policy is asked about, none: not run
+		policy string
+		want   map[string]string
+	}{
+		{"a newer security version", simOf("Remv old [1.0]"), []string{"old"}, fix("old"), map[string]string{"old": removed}},
+		{"purged", simOf("Purg old [1.0]"), []string{"old"}, fix("old"), map[string]string{"old": removed}},
+		{"with the packages left broken", simOf("Remv old [1.0] [a:amd64 b:amd64 ]"), []string{"old"}, fix("old"), map[string]string{"old": removed}},
+		{"a foreign architecture", simOf("Remv old:armhf [1.0] []"), []string{"old:armhf"}, fix("old:armhf"), map[string]string{"old:armhf": removed}},
+		{"a newer version in -updates only", simOf("Remv old [1.0]"), []string{"old"}, policyText("old", "2.0@noble-updates", "*1.0@dpkg"), nil},
+		{"the security version is installed", simOf("Remv old [1.0]"), []string{"old"}, policyText("old", "*1.0@noble-security dpkg"), nil},
+		{"without a version", simOf("Purg old"), nil, "", nil},
+		{"without a version, with the packages left broken", simOf("Purg old [a:amd64 ]"), nil, "", nil},
+		{"named twice", simOf("Remv old [1.0]", "Purg old [1.0]"), []string{"old"}, fix("old"), map[string]string{"old": removed}},
+		{"also upgraded", aptOut(1, 0, "Remv old [1.0]\nInst old [1.0] (2.0 Ubuntu:24.04/noble-security [amd64])\n"), []string{"old"}, fix("old"), map[string]string{"old": "1.0 -> 2.0 from noble-security"}},
+		{
+			"also kept back",
+			"Reading package lists...\nThe following packages have been kept back:\n  old\n0 upgraded, 0 newly installed, 1 to remove and 1 not upgraded.\nRemv old [1.0]\n",
+			[]string{"old"}, fix("old"), map[string]string{"old": "kept back by apt"},
+		},
+		{
+			"asked about after the upgraded and the kept back ones",
+			"Reading package lists...\nThe following packages have been kept back:\n  mid\n1 upgraded, 0 newly installed, 2 to remove and 1 not upgraded.\n" +
+				"Remv beta [1.0]\nRemv alpha [1.0]\nInst zeta [1.0] (2.0 Ubuntu:24.04/noble-security [amd64])\n",
+			[]string{"zeta", "mid", "alpha", "beta"}, fix("zeta") + fix("mid") + fix("alpha") + fix("beta"),
+			map[string]string{"alpha": removed, "beta": removed, "mid": "kept back by apt", "zeta": "1.0 -> 2.0 from noble-security"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRunner().AddResult(aptArgv, inline(c.sim, 0))
+			calls := 1
+			if len(c.asked) > 0 {
+				r.AddResult(policyArgv(c.asked...), inline(c.policy, 0))
+				calls = 2
+			}
+			o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
+			if len(r.Calls()) != calls {
+				t.Fatalf("calls %+v", r.Calls())
+			}
+			if len(c.want) == 0 {
+				wantStatus(t, o, result.Pass)
+				return
+			}
+			wantStatus(t, o, result.Fail)
+			if len(o.Evidence) != len(c.want) {
+				t.Fatalf("evidence %+v", o.Evidence)
+			}
+			for _, e := range o.Evidence {
+				if d, ok := c.want[e.Subject]; !ok || !strings.HasPrefix(e.Detail, d) {
+					t.Fatalf("evidence %+v", o.Evidence)
+				}
+			}
+			if !sort.StringsAreSorted(subjects(o)) {
+				t.Fatalf("subjects %v", subjects(o))
+			}
+		})
+	}
+	// a lookup that fails is an error: it never passes for a package that may
+	// have a security fix
+	t.Run("the lookup fails", func(t *testing.T) {
+		r := newRunner().AddResult(aptArgv, inline(simOf("Remv old [1.0]"), 0)).AddResult(policyArgv("old"), inline(fix("old"), 100))
+		wantStatus(t, execAt(updatesProbe(t, nil), r, lists(time.Hour), t0), result.Error)
 	})
 }
 
@@ -339,6 +467,16 @@ func TestSecurityUpdatesUnderstandsOrErrors(t *testing.T) {
 		"summary glued to text":    "Reading package lists...\nx 1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n",
 		"negative count":           "Reading package lists...\n-1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n",
 		"html":                     "<html><body>503</body></html>",
+	}
+	for name, removal := range map[string]string{
+		"removal: text behind the version":   "Remv old [1.0] extra",
+		"removal: version without brackets":  "Remv old 1.0",
+		"removal: version not closed":        "Purg old [1.0",
+		"removal: version in parentheses":    "Remv old (1.0)",
+		"removal: two blanks before name":    "Purg  old [1.0]",
+		"removal: two blanks before version": "Remv old  [1.0]",
+	} {
+		bad[name] = aptOut(0, 0, removal+"\n")
 	}
 	for name, out := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -665,6 +803,10 @@ func TestSecurityUpdatesPolicyBatches(t *testing.T) {
 	o = execAt(updatesProbe(t, nil), newRunner().AddResult(aptArgv, inline(aptOut(2001, 0, many.String()), 0)), lists(time.Hour), t0)
 	wantStatus(t, o, result.Error)
 	wantSummary(t, o, "2000")
+	// removed packages are looked up too and count against the bound
+	o = execAt(updatesProbe(t, nil), newRunner().AddResult(aptArgv, inline(aptOut(2000, 0, edge.String()+"Remv old [1]\n"), 0)), lists(time.Hour), t0)
+	wantStatus(t, o, result.Error)
+	wantSummary(t, o, "2000")
 }
 
 func TestSecurityUpdatesSamePackageTwice(t *testing.T) {
@@ -694,6 +836,14 @@ func TestSecurityUpdatesNamesAreCheckedBeforeTheyReachAptCache(t *testing.T) {
 				if c.Argv[0] == "apt-cache" {
 					t.Fatalf("apt-cache was run with %q", c.Argv)
 				}
+			}
+			// the same for the name of a removal line
+			sim = aptOut(0, 0, fmt.Sprintf("Remv %s [1.0]\n", name))
+			r = newRunner().AddResult(aptArgv, inline(sim, 0)).
+				AddResult(policyArgv(name), inline(policyText(name, "3.0@noble-updates", "*1.0@dpkg"), 0))
+			wantStatus(t, execAt(updatesProbe(t, nil), r, lists(time.Hour), t0), result.Error)
+			if len(r.Calls()) != 1 {
+				t.Fatalf("calls %+v", r.Calls())
 			}
 		})
 	}
@@ -730,38 +880,55 @@ func inSimulation(sim string) []string {
 // that are not installed, on a local repository (see the script).
 func TestSecurityUpdatesNewDependenciesCaptured(t *testing.T) {
 	every := []string{"kwalt", "kwapp", "kwdeep", "kwf:armhf", "kwfdep:armhf", "kwlib", "kwpre", "kwprov", "kwrec"}
+	const six = "6 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwalt, kwdeep, kwfdep:armhf, kwlib, kwpre, ..."
 	cases := []struct {
 		scenario   string
 		status     result.Status
 		subjects   []string
 		notCounted string
+		detail     string // in the detail of the first item
 	}{
-		{"normal", result.Pass, nil, "7 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwalt, kwdeep, kwfdep:armhf, kwlib, kwpre, ..."},
-		{"security", result.Fail, every, ""},
-		{"mixed", result.Fail, []string{"kwprov", "kwsec"}, "6 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwalt, kwdeep, kwfdep:armhf, kwlib, kwpre, ..."},
+		{"normal", result.Pass, nil, "7 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwalt, kwdeep, kwfdep:armhf, kwlib, kwpre, ...", ""},
+		{"security", result.Fail, every, "", ""},
+		{"mixed", result.Fail, []string{"kwprov", "kwsec"}, six, ""},
+		// as mixed, with Release files without a Version, and without a Suite
+		{"noversion", result.Fail, []string{"kwprov", "kwsec"}, six, "(new) -> 1.0 from "},
+		{"nosuite", result.Fail, []string{"kwprov", "kwsec"}, six, "(new) -> 1.0, the pocket is unclear"},
 		// a security fix under a new package name, next to the installed
 		// unfixed package (renamed) and replacing it (replaced, with a Remv line)
-		{"renamed", result.Fail, []string{"kwnew1"}, ""},
-		{"replaced", result.Fail, []string{"kwnew1"}, ""},
+		{"renamed", result.Fail, []string{"kwnew1"}, "", ""},
+		{"replaced", result.Fail, []string{"kwnew1"}, "", ""},
 		// the same simulation with the source installed in the new version
-		{"samesrc", result.Pass, nil, "1 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwnew1;"},
+		{"samesrc", result.Pass, nil, "1 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwnew1;", ""},
+		// apt removes a package that has a security fix, as Remv and, on a
+		// host that purges, as Purg
+		{"removed", result.Fail, []string{"kwgone"}, "1 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwnew1;", "would remove it; installed 1.0, the security version 1.1 from "},
+		{"removed_purge", result.Fail, []string{"kwgone"}, "1 new package(s) from a security pocket not counted, pulled in only by updates that are not security updates: kwnew1;", "would remove it; installed 1.0, the security version 1.1 from "},
 	}
 	for _, v := range []string{"ubuntu2204", "ubuntu2404", "debian12", "debian13"} {
 		for _, c := range cases {
 			t.Run(v+"/"+c.scenario, func(t *testing.T) {
-				name := v + "/aptdeps_" + c.scenario
-				sim := fixtureFile(t, name+".stdout")
-				r := newRunner().Add(aptArgv, name).
+				// the purge simulation has the other answers of its scenario
+				name := v + "/aptdeps_" + strings.TrimSuffix(c.scenario, "_purge")
+				simName := v + "/aptdeps_" + c.scenario
+				sim := fixtureFile(t, simName+".stdout")
+				r := newRunner().Add(aptArgv, simName).
 					Add(policyArgv(instNames(sim)...), name+"_policy").
 					Add(showArgv(inSimulation(sim)...), name+"_show").
 					Add(dpkgArgv, name+"_dpkg")
-				if got := strings.Contains(sim, "\nRemv "); got != (c.scenario == "replaced") {
+				if got := strings.Contains(sim, "\nRemv "); got != (c.scenario == "replaced" || c.scenario == "removed") {
 					t.Fatalf("Remv line: %v", got)
+				}
+				if got := strings.Contains(sim, "\nPurg "); got != (c.scenario == "removed_purge") {
+					t.Fatalf("Purg line: %v", got)
 				}
 				o := execAt(updatesProbe(t, nil), r, lists(time.Hour), t0)
 				wantStatus(t, o, c.status)
 				if !eq(subjects(o), c.subjects) {
 					t.Fatalf("subjects %v", subjects(o))
+				}
+				if c.detail != "" && !strings.Contains(o.Evidence[0].Detail, c.detail) {
+					t.Fatalf("detail %q", o.Evidence[0].Detail)
 				}
 				if c.notCounted != "" {
 					wantSummary(t, o, c.notCounted)

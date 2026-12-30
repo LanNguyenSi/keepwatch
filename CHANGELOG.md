@@ -15,6 +15,7 @@ report.
 ### Fixed
 
 - `updates.security_pending` no longer fails for a package that is not installed and that only a normal update brings in: a new package from a security pocket is left out when an installed package whose own update is not a security update pulls it in, no security update does, and no installed package of its source package has another source version (so that a security fix under a new package name is still counted), and the summary names it. To find that out, `apt-cache show --no-all-versions` is run for the packages of the simulation and `dpkg-query -W` for the installed ones, only when there is such a package. Kernel image, modules and headers packages are always counted, and so is every new package when a lookup fails or cannot be read.
+- `updates.security_pending` no longer misses two kinds of pending security update. A package that the upgrade would remove (a `Remv` or `Purg` line) is looked up like a kept back one and fails the check when a security pocket has a newer version than the installed one. The pocket of an `Inst` line is now also read from `<label>:<suite>`, which apt prints for a repository whose `Release` file has no `Version`. A new package whose origin shows only a site or `localhost` and no suite now counts, with a detail that says that the pocket is unclear, so a new package from a third party repository without a suite can now fail the check. A removal line that cannot be read makes the result `error`.
 
 ## [0.10.0] - 2026-12-28
 

@@ -19,7 +19,7 @@ deviation: nothing failed, but something needs a look.
 | `listeners` | `ss -Hltn` and `ss -Hlun`, compared with `listeners.allow`; `ss -Hltnp` and `ss -Hlunp` only to name the processes | `allow_loopback` (default true), `protos` (list, default tcp and udp) |
 | `reboot_required` | `/var/run/reboot-required` and `.pkgs`, and `needrestart -b -k -r l` when installed | none |
 | `firewall_default` | `nft -j list ruleset`, `iptables -V` and `-S INPUT`, `ip6tables -V` and `-S INPUT`; `ufw status verbose` for the explanation | none |
-| `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, `apt-cache show --no-all-versions -- <packages>` and `dpkg-query -W` (source names and versions of the installed packages) when it adds a new package from a security pocket, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48), `max_security_list_age_hours` (default 336) |
+| `security_updates` | `apt-get -s -o Debug::NoLocking=true dist-upgrade`, `apt-cache policy -- <packages>` for the packages it upgrades, keeps back or removes, `apt-cache show --no-all-versions -- <packages>` and `dpkg-query -W` (source names and versions of the installed packages) when it adds a new package from a security pocket, and the age of `/var/lib/apt/lists/*InRelease` | `max_list_age_hours` (default 48), `max_security_list_age_hours` (default 336) |
 | `docker_exposure` | `/etc/docker/daemon.json`, the command lines of the host's running dockerd processes (found through the pid file and `/proc`), `docker ps` and `docker inspect` | none |
 | `docker_health` | `docker ps` and `docker inspect` (`State.Health.Status` of each running container) | none |
 | `failed_units` | `systemctl --system list-units --all --state=failed --no-pager --output=json`, the units of the system manager that are in the state `failed` | none |
@@ -125,7 +125,7 @@ drop still drops the packet (measured on both releases).
 
 `security_updates` simulates `apt-get dist-upgrade` (nothing is installed, no lock
 is taken, and `apt-get update` is not run) and asks `apt-cache policy` about the
-packages it upgrades; `apt-cache show` and `dpkg-query` run only for [new
+packages it upgrades, keeps back or removes; `apt-cache show` and `dpkg-query` run only for [new
 packages](#new-packages-of-an-update). The apt commands all run with `-o Dir::Cache::pkgcache= -o
 Dir::Cache::srcpkgcache=`, which keeps apt from writing its cache files under
 `/var/cache/apt` (about 130 MB when the distribution's `docker-clean` snippet
@@ -176,16 +176,43 @@ version fails the check, and its detail says apt keeps it back. The output of
 both apt commands must be understood line by line (the phased marker
 ` (phased N%)` that apt prints on a version row is one of the known shapes); a
 line of any other shape, or a kept back list that does not match the count in
-the summary, makes the result `error`. Together at most 2000 upgraded and kept
-back packages are looked up; with more the result is `error`. Limit: an
+the summary, makes the result `error`. Together at most 2000 upgraded, kept
+back and removed packages are looked up; with more the result is `error`. Limit: an
 administrator's apt pin on a `-security` pocket (`Pin-Priority` below 100, or
 -1) keeps the security version out of apt's candidates, so the check passes;
 that is the administrator's choice and the check does not second-guess it.
 
+Packages that the upgrade would remove (a `Remv` line of the simulation,
+`Purg` when the host sets `APT::Get::Purge`) are looked up the same way when
+the line names an installed version: with a newer version in a security pocket
+the package fails the check, and its detail says that apt's `dist-upgrade`
+would remove it. A removal line of any other form makes the result `error`; a
+line without a version names a package that is not installed and is not looked
+up.
+
+For a newly installed package the pocket is read from the origins on its `Inst`
+line: the text after the last `/` and then after the last `:`, so
+`<label>:<version>/<suite>`, `<label>:<suite>` (a repository whose `Release`
+file has no `Version`) and `<suite>` all count. Where apt knows no suite it
+prints the site, or `localhost`, in its place (`<label>:localhost`,
+`repo.example.com`). Such a package may come from a security pocket, so it
+counts, and its detail says that the pocket is unclear; [the rule for new
+packages](#new-packages-of-an-update) applies to it as well. Without a version,
+`<label>:<suite>` and `<label>:<site>` look alike, so what follows the last `:`
+is taken for a site when it is `localhost` or holds a dot, and so is an origin
+with more than one `:` (an IPv6 address; a label that holds a `:` is counted
+that way too). Limit: a host name of one word (`http://mirror/`) is not told
+from a suite, so a new package from it is not counted. Limit: for an installed
+package an origin without a suite changes nothing. It is judged by the pockets
+that `apt-cache policy` shows, which are the suite names of the sources list, so
+a security fix in a flat repository (`deb <url> ./`), which names none there, is
+not seen for it.
+
 #### New packages of an update
 
-A package that the simulation newly installs from a security pocket is not
-always a security fix: a normal update can need a package the host does not
+A package that the simulation newly installs from a security pocket (or from an
+unclear one, see above; the summary does not tell the two apart) is not always
+a security fix: a normal update can need a package the host does not
 have yet, and Ubuntu puts the version of a security upload into `-security` and
 `-updates` alike. Such a package is not counted only when all of this holds:
 
@@ -235,10 +262,7 @@ Limits that can leave a security fix out of the count:
 - only the dependencies of the candidate are followed, not those of a security
   version that the candidate has superseded;
 - a source package that was renamed together with the fix is not seen: no
-  installed package has its name;
-- a package that the upgrade would remove (a `Remv` line of the simulation) is
-  not looked up, with or without a new package beside it, so its own fix in a
-  security pocket is not seen.
+  installed package has its name.
 
 The watch service records the pending packages as one `posture` incident per check, not
 one per package; see "Posture" under [The five rules](running.md#the-five-rules).
