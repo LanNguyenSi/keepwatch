@@ -8,6 +8,15 @@ report.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
+The updates check no longer fails for a new package that only a normal update
+brings in, sees packages an upgrade would remove, and reads the pocket of more
+repositories; a new package from a repository without a suite can now fail it.
+Every password of a list of URLs is redacted in one pass. Replace the binary
+and restart `keepwatch-watch.service` where it runs; the unit files, the
+configuration keys and the state file did not change.
+
 ### Security
 
 - The redaction hides every password of a list of URL addresses in one pass (`tcp://h1, a:p1@h2, b:p2@h3`, parted by spaces, tabs or a comma and a space), where before each pass hid one; the host names between the passwords, and every word there that holds an `@` or a redacted value, are replaced along with them. A secret value behind a listed address is still redacted as before. An entry with two such gaps before its user and password and no such word between them (`tcp://h1, a:p1@h2, h3, b:p2@h4`) is still shown, and a list also ends at an address or password that holds a `/`, `?` or `#`.
@@ -497,7 +506,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.7.0...v0.8.0
