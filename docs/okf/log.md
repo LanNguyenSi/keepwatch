@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2026-12-30T10:17:08Z, release 0.11.0 changes the version in the install docs and the changelog only. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
+
 - 2026-12-29T11:00:19Z, the check of pending security updates leaves out a new package that only a normal update brings in (`internal/probes/updates.go`, `docs/checks.md`), and one sentence on tabs in a list was corrected: no other claim of the bundle rests on the check. Re-stamped: limit-known-limits.md.
 
 - 2026-12-29T09:33:35Z, the redaction hides every password of a list of URL addresses in one pass, in a step of `Clean` before the cut (`internal/redact/redact.go`, `docs/running.md`): the order of `Clean` and the limits of a list follow the change, the claims on the audit chain, the watch module and the run order do not touch the patterns and hold. Re-stamped: invariant-audit-chain.md, invariant-single-transformation.md, limit-known-limits.md, module-watch.md, overview-run.md.
