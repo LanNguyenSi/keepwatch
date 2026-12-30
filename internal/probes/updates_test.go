@@ -327,6 +327,9 @@ func TestSecurityUpdatesNewPackageOrigins(t *testing.T) {
 		{"Ubuntu:noble-security", "(new) -> 1.1 from noble-security"},
 		{"noble-security", "(new) -> 1.1 from noble-security"},
 		{"a/b:noble-security", "(new) -> 1.1 from noble-security"},
+		// a label can hold both separators: only the last one of each counts
+		{"a/b:24.04/noble-security", "(new) -> 1.1 from noble-security"},
+		{"a:b:noble-security", "(new) -> 1.1 from noble-security"},
 		{"a:noble-security, b:noble-security", "(new) -> 1.1 from noble-security"},
 		{"kwtest:noble-updates", ""},
 		{"kwtest:1.0/stable", ""},
@@ -338,6 +341,7 @@ func TestSecurityUpdatesNewPackageOrigins(t *testing.T) {
 		{"repo.example.com", unclear},
 		{"kwtest:repo.example.com", unclear},
 		{"a/b:repo.example.com", unclear},
+		{"a:b/c:localhost", unclear},
 		{"127.0.0.1", unclear},
 		{"fd00::1", unclear},
 		{"kwtest:fd00::1", unclear},

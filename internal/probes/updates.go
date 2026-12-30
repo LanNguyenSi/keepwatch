@@ -32,8 +32,8 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // It takes no list parameters.
 //
 // Two read-only apt commands are run, and a third one and dpkg-query when the
-// simulation adds a new package from a security pocket. The apt commands all
-// run with the options
+// simulation adds a new package from a security pocket or with an unclear
+// origin. The apt commands all run with the options
 // "-o APT::Get::Always-Include-Phased-Updates=true" (see "Phased updates"
 // below) and "-o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=" (an empty value
 // tells apt to build its cache in memory; without it apt writes
@@ -51,15 +51,15 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 //	apt-cache policy -- <package>...
 //	        for the packages the simulation upgrades, for the ones it keeps
 //	        back and for the installed ones it removes: the versions each
-//	        package has, newest first, with the pockets that carry them. No lock, no write, exit status 0;
-//	        apt-cache exits 100 on every error ("E: ..." on stderr), which is
+//	        package has, newest first, with the pockets that carry them. No
+//	        lock, no write, exit status 0; apt-cache exits 100 on every error ("E: ..." on stderr), which is
 //	        error here. The packages are named in batches of at most 100,
 //	        after "--", each name matched against a strict pattern first; at
 //	        most 2000 packages are looked up (more is error). A package
 //	        apt-cache prints nothing for is error.
 //	apt-cache show --no-all-versions -- <package>...
 //	        only when the simulation newly installs a package from a security
-//	        pocket (other than a kernel package): the dependencies of every
+//	        pocket or with an unclear origin (other than a kernel package): the dependencies of every
 //	        package of its Inst lines, see "New packages" below. The same
 //	        batches and limit. Any failure leaves every package counted.
 //	dpkg-query -W -f=<source name, source version, status>
@@ -165,8 +165,8 @@ const aptListsGlob = "/var/lib/apt/lists/*InRelease"
 // repository that is named without a suite.
 //
 // New packages. A package that is newly installed from a security pocket (or
-// from an unclear one, see above) is not always a security fix: a normal update can need a package that the host
-// does not have yet, and Ubuntu puts the version of a security upload into
+// from an unclear one, see above) is not always a security fix: a normal
+// update can need a package that the host does not have yet, and Ubuntu puts the version of a security upload into
 // "-security" and "-updates" alike. Such a package is not counted only when
 // all of this holds: an installed package whose own update is not a security
 // update pulls it in (Depends, Pre-Depends or Recommends, directly or through
