@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,9 +11,11 @@ import (
 	"github.com/LanNguyenSi/keepwatch/internal/catalog"
 	"github.com/LanNguyenSi/keepwatch/internal/config"
 	"github.com/LanNguyenSi/keepwatch/internal/engine"
+	"github.com/LanNguyenSi/keepwatch/internal/execx"
 	"github.com/LanNguyenSi/keepwatch/internal/execx/fake"
 	"github.com/LanNguyenSi/keepwatch/internal/probes/probestest"
 	"github.com/LanNguyenSi/keepwatch/internal/redact"
+	"github.com/LanNguyenSi/keepwatch/internal/result"
 )
 
 // The example that `keepwatch init` writes must work with the catalog it
@@ -36,10 +39,14 @@ func TestExampleConfigPassesEnginePrepare(t *testing.T) {
 	if _, err := engine.Prepare(cat, cfg, deps); err != nil {
 		t.Fatalf("the example configuration does not pass engine.Prepare:\n%v", err)
 	}
-	// The example really configures checks and an exception, so the test
-	// above exercises the id and parameter validation.
-	if len(cfg.Checks) == 0 || len(cfg.Exceptions) == 0 {
-		t.Errorf("the example configures %d checks and %d exceptions", len(cfg.Checks), len(cfg.Exceptions))
+	// The example really configures checks, so the test above exercises the id
+	// and parameter validation. It ships no exception; TestExampleExceptions-
+	// BlockIsValidWhenUncommented covers the exception id validation.
+	if len(cfg.Checks) == 0 {
+		t.Errorf("the example configures %d checks", len(cfg.Checks))
+	}
+	if len(cfg.Exceptions) != 0 {
+		t.Errorf("the example must ship no exception, got %+v", cfg.Exceptions)
 	}
 	for id := range cfg.Checks {
 		if !cat.Has(id) {
@@ -112,5 +119,94 @@ func TestExampleRedactBlockIsValidWhenUncommented(t *testing.T) {
 		if got := red.Redact(in); got != want {
 			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The exceptions block of the example is commented out, so a config written
+// by `keepwatch init` and left unedited suppresses no finding. Uncommented as
+// it stands it must load and pass the engine, as the redact block does.
+func TestExampleExceptionsBlockIsValidWhenUncommented(t *testing.T) {
+	text := uncommentBlock(t, string(config.Example()), "# exceptions:")
+	dir := t.TempDir()
+	main := filepath.Join(dir, "keepwatch.yaml")
+	if err := os.WriteFile(main, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(main)
+	if err != nil {
+		t.Fatalf("the example with its exceptions block uncommented does not load: %v", err)
+	}
+	if len(cfg.Exceptions) != 1 {
+		t.Fatalf("exceptions = %+v, want the one of the example", cfg.Exceptions)
+	}
+	e := cfg.Exceptions[0]
+	if e.Check != "network.listeners" || e.Match != "tcp/0.0.0.0:8080" || e.Reason == "" {
+		t.Errorf("exception = %+v", e)
+	}
+	cat, err := catalog.Base()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := engine.Deps{Runner: fake.New(nil), FS: probestest.MemFS{}, Now: time.Now}
+	if _, err := engine.Prepare(cat, cfg, deps); err != nil {
+		t.Fatalf("engine.Prepare: %v", err)
+	}
+}
+
+// The example as written configures no exception, so a listener that is not on
+// its allowlist stays a failure under it: nothing the example holds suppresses
+// it. Restoring the commented exception would turn this into an exception.
+func TestLoadedExampleDoesNotSuppressAListener(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "keepwatch.yaml")
+	if err := os.WriteFile(main, config.Example(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Exceptions) != 0 {
+		t.Fatalf("the loaded example holds an exception: %+v", cfg.Exceptions)
+	}
+	// A tcp listener on 0.0.0.0:8080, which is not on the example allowlist.
+	out := func(s string) execx.Result { return execx.Result{Stdout: []byte(s), ExitCode: 0} }
+	r := fake.New(nil).
+		AddResult([]string{"ss", "-Hltn"}, out("LISTEN 0 5 0.0.0.0:8080 0.0.0.0:*\n")).
+		AddResult([]string{"ss", "-Hlun"}, out("")).
+		AddResult([]string{"ss", "-Hltnp"}, out("LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:((\"web\",pid=1,fd=3))\n")).
+		AddResult([]string{"ss", "-Hlunp"}, out(""))
+	cat, err := catalog.Base()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := engine.Deps{Runner: r, FS: probestest.MemFS{}, Now: func() time.Time { return time.Date(2026, 11, 9, 12, 0, 0, 0, time.Local) }}
+	rs, err := engine.Run(context.Background(), cat, cfg, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *result.Result
+	for i := range rs {
+		if rs[i].CheckID == "network.listeners" {
+			got = &rs[i]
+		}
+	}
+	if got == nil {
+		t.Fatal("no network.listeners result")
+	}
+	if got.Status != result.Fail {
+		t.Fatalf("network.listeners status = %s, want fail under an exception-free example", got.Status)
+	}
+	var found bool
+	for _, ev := range got.Evidence {
+		if ev.Subject == "tcp/0.0.0.0:8080" {
+			found = true
+			if ev.Excepted || ev.ExceptionReason != "" {
+				t.Fatalf("the listener was suppressed: %+v", ev)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the tcp/0.0.0.0:8080 subject is not a failure: %+v", got.Evidence)
 	}
 }

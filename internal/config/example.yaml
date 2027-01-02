@@ -69,11 +69,11 @@ authorized_keys:
 # narrows the suppression, reason is required and must not be empty, and
 # expires is a YYYY-MM-DD date. An exception is active through its
 # expiry date and reported as expired from the day after.
-exceptions:
-  - check: network.listeners
-    match: tcp/0.0.0.0:8080
-    reason: temporary jump host
-    expires: 2099-12-31
+# exceptions:
+#   - check: network.listeners
+#     match: tcp/0.0.0.0:8080
+#     reason: temporary jump host
+#     expires: 2099-12-31
 
 # Redaction. Secrets in the output of a check (tokens, passwords, private
 # keys, URLs with credentials, ...) are replaced by [REDACTED] before

@@ -2,6 +2,8 @@
 
 <!-- Add new entries at the top, newest first. -->
 
+- 2027-01-02T06:37:51Z, the install guide says what happens to a schedule flag that is left out; the example configuration ships no active exception. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
+
 - 2026-12-30T10:17:08Z, release 0.11.0 changes the version in the install docs and the changelog only. Re-stamped: invariant-doctor-effective-unit.md, invariant-placement.md, limit-known-limits.md.
 
 - 2026-12-29T11:00:19Z, the check of pending security updates leaves out a new package that only a normal update brings in (`internal/probes/updates.go`, `docs/checks.md`), and one sentence on tabs in a list was corrected: no other claim of the bundle rests on the check. Re-stamped: limit-known-limits.md.

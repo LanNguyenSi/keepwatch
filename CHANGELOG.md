@@ -8,6 +8,15 @@ report.
 
 ## [Unreleased]
 
+### Changed
+
+- The example configuration that `keepwatch init` writes no longer ships an active `exceptions` entry: the `exceptions` block is commented out, so a configuration that is left unedited suppresses no finding (uncomment the block to add a suppression). A configuration written by an earlier `keepwatch init` still holds that exception and should be checked and removed if it is no longer wanted.
+- `docs/install.md` now says that `keepwatch install` rewrites the timers from the flags it is given: each of `--interval` and `--weekly-report` that a run leaves out goes back to its own default (`6h`, `Mon 08:00`), so pass every custom value again.
+
+### Fixed
+
+- The release workflow no longer installs the unused cosign signing tool; the permissions and the build provenance attestation are unchanged.
+
 ## [0.11.0] - 2026-12-30
 
 The updates check no longer fails for a new package that only a normal update
