@@ -11,7 +11,7 @@ report.
 ### Changed
 
 - The example configuration that `keepwatch init` writes no longer ships an active `exceptions` entry: the `exceptions` block is commented out, so a configuration that is left unedited suppresses no finding (uncomment the block to add a suppression). A configuration written by an earlier `keepwatch init` still holds that exception and should be checked and removed if it is no longer wanted.
-- `docs/install.md` now says that `keepwatch install` rewrites the timers from the flags it is given: a run without `--interval` or `--weekly-report` sets the schedule back to the defaults (`6h`, `Mon 08:00`), so a custom schedule has to be passed again.
+- `docs/install.md` now says that `keepwatch install` rewrites the timers from the flags it is given: each of `--interval` and `--weekly-report` that a run leaves out goes back to its own default (`6h`, `Mon 08:00`), so pass every custom value again.
 
 ### Fixed
 
