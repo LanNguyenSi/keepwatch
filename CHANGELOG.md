@@ -8,6 +8,14 @@ report.
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-02
+
+The example configuration that `keepwatch init` writes no longer hides a
+listener on port 8080. Replace the binary and restart `keepwatch-watch.service`
+where it runs; the unit files, the configuration keys and the state file did not
+change. A configuration that an earlier `keepwatch init` wrote keeps its
+exception until you remove it.
+
 ### Changed
 
 - The example configuration that `keepwatch init` writes no longer ships an active `exceptions` entry: the `exceptions` block is commented out, so a configuration that is left unedited suppresses no finding (uncomment the block to add a suppression). A configuration written by an earlier `keepwatch init` still holds that exception and should be checked and removed if it is no longer wanted.
@@ -515,7 +523,8 @@ reports of what changed, notifications and a scheduled install.
 - Release archives for linux/amd64 and linux/arm64 with SHA-256 checksums and
   a build-provenance attestation.
 
-[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/LanNguyenSi/keepwatch/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/LanNguyenSi/keepwatch/compare/v0.8.0...v0.9.0
