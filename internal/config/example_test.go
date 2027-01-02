@@ -22,8 +22,8 @@ func TestExamplePassesConfigCheck(t *testing.T) {
 	if cfg.StateDir != DefaultStateDir {
 		t.Errorf("example StateDir = %q", cfg.StateDir)
 	}
-	if len(cfg.Exceptions) != 1 {
-		t.Errorf("example Exceptions = %+v", cfg.Exceptions)
+	if len(cfg.Exceptions) != 0 {
+		t.Errorf("the example must configure no exception, got %+v", cfg.Exceptions)
 	}
 }
 

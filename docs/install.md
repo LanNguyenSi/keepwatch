@@ -54,7 +54,7 @@ created stays, empty, and the next run finds it. The probe runs on every real
 `install`, also when the units are up to date. Then `install` runs
 `systemctl daemon-reload` and
 `systemctl enable --now` for both timers, and restarts a timer whose schedule
-changed. The units run the binary that ran `install` (its path is written into
+changed. An `install` run without `--interval` or `--weekly-report` sets the schedule back to the defaults (`6h`, `Mon 08:00`), so a custom schedule has to be passed again. The units run the binary that ran `install` (its path is written into
 them), so install it where it stays, for example `/usr/local/bin`.
 
 The watch service file is written on every `install`, whatever the
