@@ -3,7 +3,7 @@ type: invariant
 title: doctor judges the unit systemd runs, not the file install wrote
 description: The file-equals-rendering comparison plus four properties asked of systemd per service, and the classification rule that tells a hostile drop-in from a host-wide one.
 tags: [doctor, systemd, units, invariants]
-timestamp: 2027-01-02T06:37:50Z
+timestamp: 2027-01-02T09:51:16Z
 sources:
   - internal/doctor/doctor.go
   - internal/doctor/watch.go
